@@ -36,7 +36,8 @@ Target response times: acknowledge within **72 hours**, confirm severity/scope w
 - Passwords/secrets in memory use `zeroize` wrappers (`SecretString`) so buffers are wiped on drop.
 - Any sensitive data persisted on Windows uses **DPAPI** (`CryptProtectData` / `CryptUnprotectData` in `crates/speed-network-watch-platform/src/dpapi.rs`) with a fail-closed contract (never silently fall back to plaintext on DPAPI error).
 - Clipboard copy of sensitive values supports auto-clear (`privacy.clipboard_clear_seconds`, default `30s`, max `300s`).
-- Never log Wi-Fi passphrases, `keyMaterial` XML, `Authorization` headers, or raw config secrets.
+- Daily logs (`logs/`, max 14 files) and panic reports (`crashes/`, max 20 files) pass through `crash::sanitize_text` before hitting disk, redacting credentials, Wi-Fi QR passwords, key/value secrets, hex blobs ≥ 32 chars, MAC/BSSID values, user directory names, and public IPv4 addresses.
+- Crash reports are never uploaded automatically. Users review the redacted excerpt on the About page and explicitly choose whether to open a pre-filled GitHub issue URL (`win32::open_github_url` restricts navigation strictly to this repository's HTTPS origin).
 
 ### 3. Safe HTTP / Speed Test Handling & TLS
 - `reqwest` uses `native-tls` → **Windows Schannel** (`secur32.dll`), validating certificates against the OS root trust store (including enterprise CAs) with no bundled third-party OpenSSL DLLs.
@@ -56,4 +57,4 @@ Target response times: acknowledge within **72 hours**, confirm severity/scope w
 
 ### 6. Release Artifact Integrity
 - Automated releases generate `SHA256SUMS.txt` alongside every artifact.
-- Until Authenticode / SignPath.io OSS signing secrets are configured in GitHub Actions, Windows binaries ship **unsigned** — always verify SHA-256 checksums before running downloaded builds.
+- Until Authenticode / SignPath.io OSS signing secrets are configured in GitHub Actions, Windows binaries ship **unsigned**. Always verify SHA-256 checksums before running downloaded builds.

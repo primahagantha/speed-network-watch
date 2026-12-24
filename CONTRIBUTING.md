@@ -17,7 +17,7 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Be resp
    rustup toolchain install stable --component rustfmt clippy
    ```
 2. **Visual Studio 2022 Build Tools** with the Desktop development with C++ workload and Windows 10/11 SDK.
-3. **Python 3.10+** (used by `scripts/check-policy.py`, `scripts/check-version-sync.py`, `scripts/generate-release-notes.py`, and `scripts/generate-icons.py` — standard library only).
+3. **Python 3.10+** (used by `scripts/check-policy.py`, `scripts/check-version-sync.py`, `scripts/generate-release-notes.py`, and `scripts/generate-icons.py`; standard library only).
 4. **Optional tools**:
    - `cargo install cargo-deny --locked` (runs `deny.toml` advisory/license/ban checks)
    - `node` / `npx` (optional for `commitlint`; `.githooks/commit-msg` works with Python alone)
@@ -88,7 +88,7 @@ Commits and PR titles follow [Conventional Commits](https://www.conventionalcomm
    - Never commit personal paths, usernames, drive letters, `raw/`, `LAPORAN-*.md`, `.env`, Wi-Fi keys, IP/MAC dumps, or AI session paths.
    - All environment overrides live in `speed-network-watch-services/src/config.rs`.
 6. **Clean-Room & Honest Features**:
-   - Implement solely from behavioral specs in `docs/spec/` — never copy proprietary source code or decompiled output.
+   - Implement solely from behavioral specs in `docs/spec/`. Never copy proprietary source code or decompiled output.
    - Never add telemetry, ads, paywalls, or fabricated metrics.
 7. **Bilingual Strings (`id` & `en`)**:
    - Add UI strings via `speed_network_watch_core::i18n::text` or `speed_network_watch_ui::t(lang, id, en)`.
@@ -113,4 +113,4 @@ cargo test --workspace
 2. Keep commits atomic and Conventional-Commit compliant.
 3. Run all verification commands above.
 4. Fill out [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
-5. Releases are gated exclusively by `release-gate.json` — do **not** flip `release_enabled` to `true` in routine feature PRs. See [`docs/releasing.md`](docs/releasing.md).
+5. Releases are gated exclusively by `release-gate.json`. Do **not** flip `release_enabled` to `true` in routine feature PRs. See [`docs/releasing.md`](docs/releasing.md).

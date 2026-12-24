@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 380" width="1280" height="380" role="img" aria-label="Speed Network Watch: Native Rust and GPUI network speed monitor for Windows">
+  <rect width="1280" height="380" rx="18" fill="#111316" />
+  <rect x="1" y="1" width="1278" height="378" rx="17" fill="none" stroke="#303842" stroke-width="2" />
+
+  <!-- Subtle instrument logo tile matching assets/logo.svg geometry -->
+  <g transform="translate(68, 92)">
+    <rect width="144" height="144" rx="28" fill="#1B1F24" stroke="#303842" stroke-width="3" />
+    <polygon points="38,24 62,24 62,74 78,74 50,120 22,74 38,74" fill="#2DD4BF" />
+    <polygon points="94,24 122,70 106,70 106,120 82,120 82,70 66,70" fill="#F59E0B" />
+  </g>
+
+  <!-- Title & value proposition -->
+  <text x="252" y="148" fill="#EEF1F4" font-family="Segoe UI, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-0.5">Speed Network Watch</text>
+  <text x="252" y="196" fill="#A1ABB8" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400">Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit.</text>
+  <text x="252" y="232" fill="#2DD4BF" font-family="Consolas, monospace" font-size="18" font-weight="600">Rust + GPUI (Direct3D 11)  |  Windows Schannel  |  Zero telemetry  |  No paywalls</text>
+
+  <!-- Measured spec strip (all verified on Windows x64 release build) -->
+  <g transform="translate(68, 286)">
+    <rect width="266" height="58" rx="8" fill="#1B1F24" stroke="#303842" stroke-width="1.5" />
+    <text x="20" y="24" fill="#A1ABB8" font-family="Segoe UI, Arial, sans-serif" font-size="13">Release Binary</text>
+    <text x="20" y="46" fill="#EEF1F4" font-family="Consolas, monospace" font-size="20" font-weight="700">19.85 MB single EXE</text>
+  </g>
+  <g transform="translate(360, 286)">
+    <rect width="266" height="58" rx="8" fill="#1B1F24" stroke="#303842" stroke-width="1.5" />
+    <text x="20" y="24" fill="#A1ABB8" font-family="Segoe UI, Arial, sans-serif" font-size="13">Live WorkingSet (3 s)</text>
+    <text x="20" y="46" fill="#2DD4BF" font-family="Consolas, monospace" font-size="20" font-weight="700">68.39 MB RAM</text>
+  </g>
+  <g transform="translate(652, 286)">
+    <rect width="266" height="58" rx="8" fill="#1B1F24" stroke="#303842" stroke-width="1.5" />
+    <text x="20" y="24" fill="#A1ABB8" font-family="Segoe UI, Arial, sans-serif" font-size="13">Live GetIfTable2 Snapshot</text>
+    <text x="20" y="46" fill="#F59E0B" font-family="Consolas, monospace" font-size="20" font-weight="700">1.42 ms (69 NICs)</text>
+  </g>
+  <g transform="translate(944, 286)">
+    <rect width="268" height="58" rx="8" fill="#1B1F24" stroke="#303842" stroke-width="1.5" />
+    <text x="20" y="24" fill="#A1ABB8" font-family="Segoe UI, Arial, sans-serif" font-size="13">Third-Party Runtime DLLs</text>
+    <text x="20" y="46" fill="#34D399" font-family="Consolas, monospace" font-size="20" font-weight="700">0 (no WebView2/OpenSSL)</text>
+  </g>
+</svg>

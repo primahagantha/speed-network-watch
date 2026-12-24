@@ -1,136 +1,190 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="Speed Network Watch Logo" width="112" height="112" />
+  <img src="assets/banner.svg" alt="Speed Network Watch: Native Rust and GPUI Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit" width="100%" />
 </p>
 
 <h1 align="center">Speed Network Watch</h1>
 
 <p align="center">
-  <strong>Free, Open-Source Native Rust + GPUI Network Speed Monitor &amp; Diagnostics Toolkit for Windows</strong><br />
-  <em>Zero paywalls · Zero ads · Zero telemetry · Zero bandwidth sharing</em>
+  Real-time Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit written in Rust and GPUI.<br />
+  One 19.85 MB executable. Free, open source, zero telemetry, zero paywalls, zero WebView2.
 </p>
 
 <p align="center">
-  <a href="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml"><img src="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="release-gate.json"><img src="https://img.shields.io/badge/version-v0.1.0-blue.svg" alt="Version v0.1.0" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" alt="License MIT OR Apache-2.0" /></a>
-  <img src="https://img.shields.io/badge/UI-GPUI%20Kit%201.1%20%2B%20D3D11-06B6D4.svg" alt="GPUI Kit 1.1 + D3D11" />
-  <img src="https://img.shields.io/badge/TLS-Windows%20Schannel-0EA5E9.svg" alt="Windows Schannel" />
-  <img src="https://img.shields.io/badge/telemetry-zero-10B981.svg" alt="Zero Telemetry" />
-  <img src="https://img.shields.io/badge/rust-1.85%2B-orange.svg" alt="Rust 1.85+" />
+  <a href="#install-and-try-it">Download Setup</a> ·
+  <a href="#what-is-inside">Features</a> ·
+  <a href="#measured-footprint">Footprint</a> ·
+  <a href="#comparison">Comparison</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="docs/architecture.md">Docs</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml"><img src="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+  <a href="release-gate.json"><img src="https://img.shields.io/badge/version-v0.1.0-0F766E.svg" alt="Version v0.1.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-334155.svg" alt="MIT or Apache-2.0 license" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-115E59.svg" alt="Windows 10 and 11 x64" />
+  <img src="https://img.shields.io/badge/telemetry-none-065F46.svg" alt="No telemetry" />
+  <img src="https://img.shields.io/badge/rust-1.85%2B-B45309.svg" alt="Rust 1.85+" />
 </p>
 
 ---
 
-## Why Speed Network Watch?
+Many Windows bandwidth meters lock floating layouts or quota alerts behind subscriptions, run a browser engine in the background, or double-count traffic when a VPN is active. **Speed Network Watch** is a native Windows desktop app built in Rust and GPUI (`Direct3D 11`) that keeps every monitoring and diagnostics tool free, runs without Administrator rights, and never phones home.
 
-Most Windows network speed meters lock basic layouts, history, or alerts behind subscriptions, nag users with browser promos, bundle heavy WebView/Electron runtimes, or phone home with device telemetry.
+## Install and Try It
 
-**Speed Network Watch** is a clean-room native Rust rewrite built around four rules:
+### Option 1: Windows Setup EXE (Recommended, no Admin prompt)
 
-1. **Single Native Rust + GPUI Binary** — Hardware-accelerated Direct3D 11 UI via `gpui-kit` (`gpui 0.3.0` + `gpui-component 1.1.0` + bundled Lucide assets). No Electron, no WebView2, no bundled .NET runtime, and no `libssl.dll`.
-2. **Windows-Native APIs & Zero OpenSSL** — Reads counters directly via Win32 IP Helper (`GetIfTable2`, `GetBestInterface`, `GetNetworkParams`), WLAN AutoConfig (`wlanapi.dll`), native ICMP (`IcmpSendEcho2`), DPAPI (`CryptProtectData`), and Schannel (`reqwest` `native-tls`).
-3. **Every Feature Unlocked, Free Forever** — Floating widget layouts (`TwoRow`, `OneRow`, `Mini`), 500 ms refresh, full data-plan alert thresholds (`50/75/90/100%` + custom), test history, Wi-Fi QR, adapter modes (`Auto`, `Manual`, `All`), and network tools are open to everyone.
-4. **Strict Zero-Telemetry & Honest Metrics** — Zero analytics, zero promotional browser redirects, zero third-party bandwidth-sharing SDKs. Where Windows requires kernel ETW + Admin (per-process B/s), the app explicitly says so and shows real CPU/RAM from `sysinfo` instead of fabricating numbers.
+Run `dist/SpeedNetworkWatch-Setup-0.1.0-windows-x64.exe` (built locally from [`scripts/installer.nsi`](scripts/installer.nsi)). It installs per-user into `%LOCALAPPDATA%\Programs\SpeedNetworkWatch`, creates Start Menu and Desktop shortcuts, and registers a standard uninstaller in Apps & Features.
 
----
-
-## Current Project Status (`v0.1.0` — Active Scaffolding)
-
-| Layer | Crate | Status |
-| :--- | :--- | :--- |
-| Domain logic & i18n (`id` / `en`) | `speed-network-watch-core` | Compiles · `#![forbid(unsafe_code)]` · **32/32 tests pass** |
-| Windows OS boundary | `speed-network-watch-platform` | Compiles · audited `// SAFETY:` comments · **9/9 tests pass** |
-| Async workers & persistence | `speed-network-watch-services` | Compiles · `#![forbid(unsafe_code)]` · **14/14 tests pass** |
-| GPUI dashboard & floating widget | `speed-network-watch-ui` | Compiles cleanly · `#![forbid(unsafe_code)]` · 14 pages + widget view |
-| Desktop binary, tray & CLI | `speed-network-watch-app` | Compiles & runs · `19.55 MB` release · **4/4 E2E tests pass** (`72.96 MB` RAM) |
-
-See [`docs/spec/features-matrix.md`](docs/spec/features-matrix.md) for the full feature-by-feature parity checklist and [`docs/benchmarks.md`](docs/benchmarks.md) for measured timings.
-
----
-
-## Architecture at a Glance
-
-Strict directed acyclic graph (DAG) with zero circular dependencies:
-
-```text
-speed-network-watch-core       (#![forbid(unsafe_code)] — pure domain, bytes/sec, i18n, settings, quality, units, Wi-Fi QR)
-   ▲          ▲          ▲
-   │          │          │
-platform   services      ui     (platform = Win32 FFI; services = Tokio workers + JSON atomic I/O; ui = GPUI views)
-   ▲          ▲          ▲
-   └──────────┴──────────┴─── speed-network-watch-app (single native binary: tray, Win32 shell, CLI, GPUI event loop)
-```
-
-- **Data flow**: Worker threads sample NIC counters, run ICMP probes, and execute HTTP speed tests off the UI thread, sending owned messages over `crossbeam-channel` to `AppState` on the GPUI main thread.
-- **Safety boundary**: `core`, `services`, and `ui` enforce `#![forbid(unsafe_code)]`. All `unsafe` Win32 calls live inside `platform` (and designated shell files in `app`) with explicit `// SAFETY:` proofs.
-
-Full design & tech stack rationale: [`docs/architecture.md`](docs/architecture.md) · [`docs/tech-stack.md`](docs/tech-stack.md) · [`docs/adr/`](docs/adr/).
-
----
-
-## Quick Start (Build from Source)
-
-### Prerequisites
-- **Windows 10 (1809+) or Windows 11 x64** (primary target; pure crates compile cross-platform)
-- **Rust** `1.85+` stable (`x86_64-pc-windows-msvc`) with `rustfmt` and `clippy`
-- **Visual Studio 2022 Build Tools** (MSVC C++ workload + Windows 10/11 SDK)
-- **Python 3.10+** (policy checks, version sync, release notes, icon generator)
-
-### Common Commands
+To rebuild the installer locally after installing [NSIS](https://nsis.sourceforge.io/):
 
 ```powershell
-# Enable repo-managed git hooks (already configured on initialized workspaces)
-git config core.hooksPath .githooks
-
-# Fast checks & tests (aliases live in .cargo/config.toml)
-cargo ck                                          # cargo check --workspace --all-targets
-cargo pure-test                                   # tests for core, platform, services
-cargo test --workspace                            # full workspace test suite
-cargo fmt --all -- --check                        # formatting gate
-cargo ci-gate                                     # clippy --workspace --all-targets -- -D warnings
-
-# Repository policy & version-sync gates
-python scripts/check-policy.py
-python scripts/check-version-sync.py
-
-# Regenerate brand icons (no external Python packages needed)
-python scripts/generate-icons.py
-
-# Build release binary
 cargo build --release -p speed-network-watch-app
+makensis scripts/installer.nsi
 ```
 
+### Option 2: Portable Mode
+
+Place an empty file named `speed-network-watch.portable` next to `speed-network-watch.exe`. Settings, usage history, logs, and crash reports stay inside `speed-network-watch-data\` beside the executable.
+
+### Option 3: Build from Source
+
+Requires Windows 10 (1809+) or 11 x64, Rust `1.85+` (`x86_64-pc-windows-msvc`), Visual Studio Build Tools (C++ workload + Windows SDK), and Python `3.10+`:
+
+```powershell
+git clone https://github.com/primahagantha/speed-network-watch.git
+cd speed-network-watch
+git config core.hooksPath .githooks
+
+cargo test --workspace
+cargo build --release -p speed-network-watch-app
+.\target\release\speed-network-watch.exe --self-test
+```
+
+### CLI Flags
+
+| Flag | Purpose |
+| :--- | :--- |
+| `--config-dir <PATH>` | Override settings, history, logs, and crash report directory |
+| `--minimized` | Start with the main dashboard hidden in the system tray |
+| `--no-widget` | Skip opening the floating speed widget on launch |
+| `--console` | Attach or allocate a console window for diagnostic logs |
+| `--self-test` | Run live OS checks (NICs, network info, Wi-Fi, processes), print JSON, and exit |
+| `--version` | Print package version and exit |
+
 ---
 
-## Runtime Environment Overrides
+## What Is Inside
 
-No secrets are required. Copy [`.env.example`](.env.example) to `.env` for local overrides (all read in `crates/speed-network-watch-services/src/config.rs`):
+All 14 sections ship unlocked in both **Indonesian (`id`)** and **English (`en`)**, with **Dark (Graphite Carbon)**, **Light (Calibrated Paper)**, and **System** themes verified to WCAG AA contrast (33/33 pairings ≥ 4.5:1 by unit test).
 
-| Variable | Default | Purpose |
+| Group | Tool | What It Actually Does |
 | :--- | :--- | :--- |
-| `SPEED_NETWORK_WATCH_CONFIG_DIR` | `%APPDATA%\SpeedNetworkWatch` (or portable dir) | Override settings/history/log directory |
-| `SPEED_NETWORK_WATCH_SPEEDTEST_BASE_URL` | Built-in public HTTP endpoints | Override speed test base URL (no `user:pass@` allowed; loopback permitted for tests) |
-| `SPEED_NETWORK_WATCH_ARTIFACT_DIR` | `%TEMP%\speed-network-watch-artifacts` | Diagnostic screenshots/artifacts output |
-| `RUST_LOG` | `info` (debug) / `warn` (release) | Tracing log filter |
+| **Monitor** | **Dashboard** | Live download/upload readout (`Consolas` tabular numbers), 60-sample traces with peak labels, monitored adapter summary, ping snapshot, and quota progress. |
+| **Monitor** | **Adapter Config** | `Auto`, `Manual`, and `All` modes via Win32 `GetIfTable2` and `GetBestInterface`, VPN/virtual exclusion to stop double-counting, `Active only (UP)` filter, and Copy MAC. |
+| **Monitor** | **Network Interface** | Compact table showing index, operational status, type, link speed (Mbps), cumulative RX/TX bytes, and MAC address across detected Windows adapters. |
+| **Diagnostics** | **Speed Test** | Phased HTTP download, upload, ping, jitter, and packet-loss test using Cloudflare public endpoints (or `SPEED_NETWORK_WATCH_SPEEDTEST_BASE_URL`) with instant cancellation and HTTP 429 reporting. |
+| **Diagnostics** | **Test History** | Local JSON log (up to 200 completed runs), instant Clear sync, and plain-text report export. |
+| **Diagnostics** | **Network Tools** | Native Win32 ICMP ping (`IcmpSendEcho2`, no Admin, no `cmd.exe` popup), automatically detected Default Gateway target, RTT bar chart, and bilingual service readiness estimates (4K streaming, online gaming, video calls) after a real ping runs. |
+| **Diagnostics** | **WiFi** | Live WLAN AutoConfig (`wlanapi.dll`) SSID, signal %, PHY standard, link RX/TX Mbps, BSSID copy, and **SSID-only QR code** (ISO 4-module quiet zone; never reads passwords silently). |
+| **Diagnostics** | **Network Info** | Local kernel snapshot: hostname, OS, primary adapter, IPv4, IPv6 (`AF_UNSPEC`), default gateway, and DNS servers with zero outbound packets, plus Copy per row and Copy All. |
+| **Diagnostics** | **Active Process** | Top 30 processes by resident RAM and CPU % via `sysinfo`. Explicitly notes that Windows per-process B/s requires kernel ETW + Admin rather than inventing fake speeds. |
+| **Usage** | **Usage Stats** | Session totals and 14-day bar chart built from local NIC counter deltas, with safe baseline resets when switching adapters. |
+| **Usage** | **Data Plan** | Monthly cap presets (`Unlimited`, `100 GB`, `250 GB`, `500 GB`, `1 TB`), billing cycle start day, and fire-once alerts (`50%`, `75%`, `90%`, `100%`, editable in `settings.json`). |
+| **Usage** | **Stop Watch** | Elapsed timer (`HH:MM:SS.cs`) capturing real session download and upload bytes plus per-lap splits. |
+| **System** | **Settings** | Floating widget layouts (`Two Row`, `One Row`, `Mini`), speed units (`Auto`, `Kbps`, `Mbps`, `Gbps`, `KB/s`, `MB/s`, `GB/s`), decimals (`0..3`), font size, bold, indicators, sparkline, lock position, always on top, `500/1000/2000 ms` refresh, HKCU Run autostart, and folder shortcuts. |
+| **System** | **About** | Version info, architecture notes, and **opt-in** redacted crash report review with a pre-filled GitHub Bug Report button. |
 
-Portable mode activates automatically when a `speed-network-watch.portable` marker file sits next to `speed-network-watch.exe` (stores data in `speed-network-watch-data/`).
+### Floating Always-On-Top Widget
+
+A compact borderless speed meter that stays above other windows without blocking work:
+- Supports `Two Row`, `One Row`, and `Mini` (combined `↓+↑`, download, or upload).
+- Drag anywhere on the header when unlocked, or lock position from Settings.
+- Dynamic `always_on_top` sync, optional mini sparkline, unit label toggle, semi-transparent mode, and customizable colors.
+- System tray icon (`Shell_NotifyIconW`) with double-click restore, toggle widget, and clean `NIM_DELETE` exit.
 
 ---
 
-## Documentation & Standards
+## Measured Footprint
 
-- **Product & Architecture**: [`docs/architecture.md`](docs/architecture.md) · [`docs/tech-stack.md`](docs/tech-stack.md) · [`docs/spec/product-spec.md`](docs/spec/product-spec.md) · [`docs/spec/features-matrix.md`](docs/spec/features-matrix.md) · [`docs/adr/`](docs/adr/)
-- **Release & Governance**: [`docs/releasing.md`](docs/releasing.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · [`SECURITY.md`](SECURITY.md) · [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)
-- **AI Agent Context**: [`AGENTS.md`](AGENTS.md) (canonical; [`CLAUDE.md`](CLAUDE.md) points there) · [`.agent/rules/`](.agent/rules/) · [`.agent/skills/`](.agent/skills/)
+Measured on Windows x64 (`rustc 1.99.0`, release build with thin LTO and `codegen-units = 1`). Full breakdown in [`docs/benchmarks.md`](docs/benchmarks.md).
+
+| Metric | Measured Value |
+| :--- | :--- |
+| Release executable | **19.85 MB** (`20,815,360` bytes) |
+| Third-party runtime DLLs | **0** (Windows OS DLLs only; `dumpbin /dependents` verified) |
+| Live WorkingSet RAM (3 s post-launch, `--no-widget`) | **68.39 MB** |
+| Startup CPU (first 3 s) | **0.39 s** |
+| Headless `--self-test` wall time | **872 ms** (69 NICs, 32 Up, Wi-Fi + `sysinfo` checked) |
+| Live `GetIfTable2` snapshot | **1.42 ms** (0.14% of a 1 s polling cycle) |
+| Steady-state `RateTracker::update` (69 NICs) | **10.26 us** |
 
 ---
 
-## Release Gatekeeper
+## Comparison
 
-Pushes to `master` run CI only and **never publish automatically**. Releases are authorized explicitly via [`release-gate.json`](release-gate.json) (`"release_enabled": true` with matching `"version"`). See [`docs/releasing.md`](docs/releasing.md).
+| Capability | Speed Network Watch | Typical Freemium / Electron Meters |
+| :--- | :--- | :--- |
+| Runtime & UI | Native Rust + GPUI (`Direct3D 11`) | Electron / WebView2 / bundled `.NET` |
+| TLS stack | Windows Schannel (`secur32.dll`) | Often bundled OpenSSL DLLs |
+| Widget layouts, 500 ms tick, quota alerts | Free in the single build | Often split across paid tiers |
+| VPN/virtual double-count prevention | On by default (`exclude_vpn`, `exclude_virtual`) | Often manual or missing |
+| Telemetry & bandwidth sharing | None | Often analytics or proxy SDKs |
+| Crash reports | Redacted locally; user opens GitHub Issue manually | Often auto-uploaded |
+| Admin privileges required | No (`asInvoker`, `HKCU` autostart, per-user installer) | Sometimes required |
+
+---
+
+## Privacy & Crash Reporting
+
+- **Zero silent telemetry**: No analytics, no ads, no upgrade popups, and no background uploads. Outbound traffic runs only when you trigger **Speed Test**, **ICMP Ping**, or click **Open GitHub**.
+- **Redacted local logs**: Daily rotating logs (max 14 files) under `<config_dir>\logs\` strip credentials, Wi-Fi QR passwords, tokens, long hex blobs, MACs, user paths, and public IPv4 addresses before writing to disk.
+- **Opt-in crash reporting**: Panics write a redacted Markdown summary to `<config_dir>\crashes\` (capped at 20 files). On next launch, you choose whether to inspect it, copy it, delete it, or open a pre-filled GitHub Bug Report URL.
+
+---
+
+## FAQ
+
+**Does Speed Network Watch require Administrator privileges?**
+No. Core monitoring (`GetIfTable2`), local network info, Wi-Fi status (`wlanapi.dll`), ICMP ping (`IcmpSendEcho2`), per-user setup, and startup (`HKCU\...\Run`) all work under a standard Windows user account.
+
+**Why does Active Process show RAM and CPU instead of per-app network B/s?**
+Windows requires kernel ETW tracing with Administrator rights to attribute live B/s per process. Rather than showing misleading estimates, the view reads real RAM and CPU from `sysinfo` and keeps total adapter speed accurate on the Dashboard.
+
+**Why does Windows SmartScreen warn when I run the Setup EXE?**
+Pre-1.0 builds ship unsigned until code-signing secrets (Authenticode / SignPath.io) are wired into CI. Verify the checksum against `SHA256SUMS.txt` on official releases or build from source.
+
+**How do I switch between Indonesian and English, or reset settings?**
+Open **Settings -> Appearance & Startup -> Language** (`Indonesia` / `English`). You can reset widget or monitoring sections individually, or delete `settings.json` to regenerate clean defaults. Settings save atomically with an automatic `.bak` backup.
+
+**Which environment variables are supported?**
+All overrides are read strictly in [`crates/speed-network-watch-services/src/config.rs`](crates/speed-network-watch-services/src/config.rs): `SPEED_NETWORK_WATCH_CONFIG_DIR`, `SPEED_NETWORK_WATCH_SPEEDTEST_BASE_URL` (no embedded `user:pass@` allowed), `SPEED_NETWORK_WATCH_ARTIFACT_DIR`, and `RUST_LOG`.
+
+---
+
+## Architecture & Documentation
+
+5-crate DAG with zero circular edges (`core`, `services`, and `ui` enforce `#![forbid(unsafe_code)]`):
+
+```text
+core <- { platform, services, ui } <- app (speed-network-watch.exe)
+```
+
+| Doc | What It Covers |
+| :--- | :--- |
+| [`docs/architecture.md`](docs/architecture.md) | Crate boundaries, threading model, config layout, invariants |
+| [`docs/tech-stack.md`](docs/tech-stack.md) | Why GPUI Kit, `windows 0.62`, Schannel, Tokio, `sysinfo`, and `jiff` |
+| [`docs/benchmarks.md`](docs/benchmarks.md) | Hot-path timings, binary size, RAM, CPU, and DLL audit |
+| [`docs/spec/features-matrix.md`](docs/spec/features-matrix.md) | Honest feature-by-feature implementation status |
+| [`docs/spec/product-spec.md`](docs/spec/product-spec.md) | Clean-room behavioral specification |
+| [`docs/releasing.md`](docs/releasing.md) | SemVer 2.0.0, Conventional Commits, and `release-gate.json` |
+| [`SECURITY.md`](SECURITY.md) | Threat model, redaction, DPAPI, and private vulnerability reporting |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Local setup, coding rules, hooks, and PR checklist |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release history and unreleased changes |
 
 ---
 
 ## License
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option (see [LICENSE](LICENSE)). Third-party dependency notices live in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option (see [LICENSE](LICENSE)). Third-party notices live in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

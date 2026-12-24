@@ -1,12 +1,12 @@
-# Tech Stack Rationale — Speed Network Watch
+# Tech Stack Rationale
 
-Every dependency in `Cargo.toml` is chosen for low footprint, zero DLL bloat, Windows-native reliability, and clean licensing. Versions reflect our audited `Cargo.lock`.
+Every dependency in `Cargo.toml` is chosen for low footprint, zero DLL bloat, Windows-native reliability, and clean licensing. Versions reflect the audited `Cargo.lock`.
 
 ---
 
 ## 1. UI Framework: GPUI Kit (`gpui-kit 1.1.0`)
 
-- **Components**: Upstream `gpui 0.3.0` (`gpui-pre` feature — NOT a prerelease fork), `gpui_platform_windows 0.3.0`, `gpui_renderer_d3d11 0.3.0` (Direct3D 11), `gpui-component 1.1.0`, `gpui-base 1.1.0`, and `gpui-kit-assets 1.1.0` (Lucide icons).
+- **Components**: Upstream `gpui 0.3.0` (`gpui-pre` feature, NOT a prerelease fork), `gpui_platform_windows 0.3.0`, `gpui_renderer_d3d11 0.3.0` (Direct3D 11), `gpui-component 1.1.0`, `gpui-base 1.1.0`, and `gpui-kit-assets 1.1.0`.
 - **Why over Electron / Tauri / WebView2**:
   - Zero Chromium or WebView2 runtime dependency.
   - Native GPU-accelerated rendering with sub-frame updates and crisp text via DirectWrite.
@@ -34,7 +34,7 @@ Every dependency in `Cargo.toml` is chosen for low footprint, zero DLL bloat, Wi
 
 | Crate | Version | Why Chosen |
 | :--- | :--- | :--- |
-| `tokio` | `1.55.0` | Minimal features (`rt`, `time`, `sync`, `net`, `io-util`, `macros`) owned solely by speed-test / network workers — never `"full"`. |
+| `tokio` | `1.55.0` | Minimal features (`rt`, `time`, `sync`, `net`, `io-util`, `macros`) owned solely by speed-test / network workers, never `"full"`. |
 | `tokio-util` | `0.7.20` | Clean `CancellationToken` support so users can cancel speed tests instantly. |
 | `reqwest` | `0.13.5` | `default-features = false`, `features = ["native-tls"]` → **Windows Schannel** (`secur32.dll`). Zero OpenSSL DLLs, zero `aws-lc-sys` C builds, honors enterprise Windows root CAs. |
 | `crossbeam-channel` | `0.5.17` | Fast lock-free/bounded message passing between workers and GPUI main thread. |
@@ -64,6 +64,7 @@ Every dependency in `Cargo.toml` is chosen for low footprint, zero DLL bloat, Wi
 ## 5. Build Profile & Tooling
 
 - `[profile.release]`: `opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`.
-- **Unwind panic strategy (default)** — intentionally NOT `abort`, so a background worker panic cannot strand a system tray icon or tear `settings.json`.
+- **Unwind panic strategy (default)**, intentionally NOT `abort`, so a background worker panic triggers the local crash hook and does not strand a tray icon or corrupt `settings.json`.
+- **Per-user NSIS installer (`scripts/installer.nsi`)**: compiles a zero-Admin Windows Setup EXE (`RequestExecutionLevel user`) installing to `%LOCALAPPDATA%\Programs\SpeedNetworkWatch`.
 - **Zero-dependency Python scripts** under `scripts/` (stdlib only) for policy checks, version sync, icon generation, and release notes.
 - **No external runtime deps**: `cargo-deny` (`deny.toml`) audits advisories, licenses, bans, and sources.

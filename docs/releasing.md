@@ -1,4 +1,4 @@
-# Releasing & Versioning — Speed Network Watch
+# Releasing & Versioning
 
 This project adheres to **[Semantic Versioning 2.0.0](https://semver.org/)**, **[Conventional Commits](https://www.conventionalcommits.org/)**, and an explicit **Release Gatekeeper** (`release-gate.json`).
 
@@ -26,7 +26,7 @@ Every version bump stays in lockstep (enforced by `python scripts/check-version-
 1. `Cargo.toml` → `[workspace.package].version` and internal `[workspace.dependencies]` entries
 2. `Cargo.lock` → all 5 `speed-network-watch-*` packages (updated via `cargo check --workspace`)
 3. `release-gate.json` → `"version"`
-4. `scripts/installer.nsi` → when added, `DisplayVersion` and `OutFile`
+4. `scripts/installer.nsi` → `APP_VERSION` (`SpeedNetworkWatch-Setup-${APP_VERSION}-windows-x64.exe`)
 
 ---
 
@@ -81,6 +81,13 @@ When `release_enabled` is `true`, `.github/workflows/release.yml` produces:
 - `speed-network-watch.exe` (standalone Windows x64 executable)
 - `SHA256SUMS.txt` (SHA-256 hashes of all release artifacts)
 - Categorized release notes via `scripts/generate-release-notes.py` + `.github/release.yml`
+
+To build the per-user Windows Setup EXE locally with NSIS 3:
+
+```powershell
+cargo build --release -p speed-network-watch-app
+makensis scripts/installer.nsi
+```
 
 ### Optional Code Signing (Future)
 When ready, configure either SignPath.io OSS signing (`SIGNPATH_API_TOKEN`, `SIGNPATH_ORGANIZATION_ID`) or an Authenticode PFX certificate (`WINDOWS_SIGNING_CERT_BASE64`, `WINDOWS_SIGNING_CERT_PASSWORD`) in GitHub repository secrets. Until then, releases ship unsigned with `SHA256SUMS.txt`.

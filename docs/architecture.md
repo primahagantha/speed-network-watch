@@ -1,12 +1,10 @@
-# Architecture — Speed Network Watch
+# Architecture
 
-Speed Network Watch is a single-process native Rust + GPUI desktop application for Windows 10 (1809+) and Windows 11 x64.
+Speed Network Watch is a single-process native Rust and GPUI desktop app for Windows 10 (1809+) and Windows 11 x64.
 
----
+## 1. Crate DAG and Isolation Rules
 
-## 1. Crate DAG & Isolation Rules
-
-Dependencies flow strictly downward — zero circular edges, zero upward imports:
+Dependencies flow strictly downward, with zero circular edges and zero upward imports:
 
 ```mermaid
 flowchart TD
@@ -31,7 +29,7 @@ flowchart TD
 | `speed-network-watch-platform` | Windows API boundary: IP Helper (`GetIfTable2`, `GetBestInterface`, `GetAdaptersAddresses`, `GetNetworkParams`), ICMP (`IcmpSendEcho2`), WLAN AutoConfig (`wlanapi.dll`), DPAPI (`CryptProtectData`/`CryptUnprotectData`), HKCU Run autostart. Non-Windows builds expose graceful `UnsupportedOs` stubs. | **Yes** (`// SAFETY:` required) | **Yes** (`cfg(windows)`) |
 | `speed-network-watch-services` | Worker orchestration & persistence: config/env boundary (`config.rs`), atomic JSON store + `.bak` recovery, sampling loop, HTTP speed test engine (Tokio + `reqwest` Schannel), usage/test history, `sysinfo` process snapshot, QR PNG export. | **Forbidden** | **No** |
 | `speed-network-watch-ui` | GPUI Kit views: `DashboardView` (14 sections), `FloatingWidgetView`, shared `AppState` view-model entity, theme tokens, reusable components (sparklines, badges, stat cards, progress bars, QR matrix), `UiCommand` events. | **Forbidden** | **No** |
-| `speed-network-watch-app` | Single Windows executable: CLI (`clap`), structured logging (`tracing` + daily appender), single-instance guard, Win32 tray icon + close-to-tray + global hotkeys, GPUI event loop, worker thread wiring, resource embedding (`build.rs`). | Shell files only (`// SAFETY:`) | **Yes** (`cfg(windows)`) |
+| `speed-network-watch-app` | Single Windows executable: CLI (`clap`), redacted daily logging (`tracing-appender`, max 14 files), panic crash capture (`crashes/`, max 20 files) with opt-in GitHub issue URL builder, single-instance guard, Win32 tray icon + close-to-tray, GPUI event loop, worker thread wiring, resource embedding (`build.rs`). | Shell files only (`// SAFETY:`) | **Yes** (`cfg(windows)`) |
 
 ---
 
@@ -54,9 +52,11 @@ Resolved **exclusively** in `crates/speed-network-watch-services/src/config.rs`:
 3. Default Windows path: `%APPDATA%\SpeedNetworkWatch` (or `$XDG_CONFIG_HOME/speed-network-watch` on Unix).
 
 Inside the config directory:
-- `settings.json` (+ atomic `.tmp` + `.bak` recovery on parse failure)
-- `logs/` (daily rotating `tracing-appender` logs; zero secrets logged)
-- History & data-plan JSON/binary files as features land
+- `settings.json` (atomic `.tmp` write + `.bak` recovery on parse failure)
+- `usage.json` and `test-history.json` (local NIC counter deltas and max 200 speed test entries)
+- `logs/` (daily rotating `tracing-appender` logs, max 14 files, redacted before disk write)
+- `crashes/` (local redacted Markdown panic reports, max 20 files; never uploaded automatically)
+- `exports/` (user-triggered plain-text summary reports)
 
 ---
 
