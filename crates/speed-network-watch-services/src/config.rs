@@ -104,6 +104,10 @@ pub fn resolve_logs_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("logs")
 }
 
+pub fn resolve_crashes_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("crashes")
+}
+
 pub fn config_file_path(dir: &Path) -> PathBuf {
     dir.join("settings.json")
 }

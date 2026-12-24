@@ -23,6 +23,11 @@ pub enum UiCommand {
     ClearUsageHistory,
     ExportReport,
     OpenConfigFolder,
+    OpenLogsFolder,
+    OpenCrashesFolder,
+    ReportCrashToGitHub,
+    ClearCrashReports,
+    OpenRepoUrl,
     QuitApplication,
 }
 

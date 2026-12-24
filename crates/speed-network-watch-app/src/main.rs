@@ -11,6 +11,7 @@
 )]
 
 mod cli;
+mod crash;
 mod logging;
 mod runtime;
 mod tray;
@@ -28,7 +29,7 @@ use speed_network_watch_services::settings_store;
 use speed_network_watch_ui::apply_theme;
 use speed_network_watch_ui::dashboard::DashboardView;
 use speed_network_watch_ui::events::UiCommand;
-use speed_network_watch_ui::state::AppState;
+use speed_network_watch_ui::state::{AppState, BannerKind, CrashReportView};
 use speed_network_watch_ui::widget::FloatingWidgetView;
 
 use crate::cli::CliArgs;
@@ -67,11 +68,22 @@ fn main() -> anyhow::Result<()> {
         }
     };
 
-    let _log_guard = logging::init_logging(&resolve_logs_dir(&config_dir));
+    let logs_dir = resolve_logs_dir(&config_dir);
+    let _log_guard = logging::init_logging(&logs_dir);
+    crash::install_panic_hook(config_dir.clone(), logs_dir);
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         "starting Speed Network Watch"
     );
+
+    let initial_crash = crash::latest_crash_report(&config_dir).map(|info| {
+        let github_url = crash::build_github_crash_issue_url(&info);
+        CrashReportView {
+            file_name: info.file_name,
+            excerpt: info.markdown,
+            github_url,
+        }
+    });
 
     let loaded = settings_store::load_from_dir(&config_dir);
     if loaded.recovered_from_backup {
@@ -122,6 +134,16 @@ fn main() -> anyhow::Result<()> {
                 st.usage_total_down = usage_total_down;
                 st.usage_total_up = usage_total_up;
                 st.test_history = initial_history;
+                if let Some(crash_view) = initial_crash.clone() {
+                    st.set_banner(
+                        BannerKind::Warning,
+                        format!(
+                            "Previous crash captured ({}). Open About to review or report on GitHub.",
+                            crash_view.file_name
+                        ),
+                    );
+                    st.last_crash = Some(crash_view);
+                }
                 st
             });
 
@@ -154,18 +176,21 @@ fn main() -> anyhow::Result<()> {
             let events_rx = runtime_for_pump.lock().events_rx.clone();
             let state_pump = state.clone();
             let widget_flag = std::rc::Rc::clone(&widget_open);
-            // Apply topmost once the popup HWND exists on screen.
+            // Keep z-order synchronized with `settings.widget.always_on_top`.
             let mut widget_topmost_pending = open_widget;
-            let topmost_desired = state.read(cx).settings.widget.always_on_top;
+            let mut last_topmost = state.read(cx).settings.widget.always_on_top;
             let executor = cx.background_executor().clone();
             cx.spawn(async move |cx: &mut AsyncApp| loop {
                 executor.timer(Duration::from_millis(80)).await;
                 let mut should_quit = false;
 
                 cx.update(|cx| {
-                    if widget_topmost_pending && win32::find_window_by_title(WIDGET_TITLE).is_some()
+                    let desired_topmost = state_pump.read(cx).settings.widget.always_on_top;
+                    if (widget_topmost_pending || desired_topmost != last_topmost)
+                        && win32::find_window_by_title(WIDGET_TITLE).is_some()
                     {
-                        win32::set_topmost(WIDGET_TITLE, topmost_desired);
+                        win32::set_topmost(WIDGET_TITLE, desired_topmost);
+                        last_topmost = desired_topmost;
                         widget_topmost_pending = false;
                     }
                     let mut changed = false;
@@ -190,8 +215,10 @@ fn main() -> anyhow::Result<()> {
                                 } else if win32::find_window_by_title(WIDGET_TITLE).is_some() {
                                     win32::show_window(WIDGET_TITLE);
                                     widget_flag.set(true);
+                                    widget_topmost_pending = true;
                                 } else {
                                     open_floating_widget(&state_pump, &widget_flag, cx);
+                                    widget_topmost_pending = true;
                                 }
                             }
                             UiCommand::CloseWidgetWindow => {
@@ -270,7 +297,10 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             st.usage_total_down = usage_total_down;
             st.usage_total_up = usage_total_up;
             if let Some(pct) = quota_alert_percent {
-                st.banner = Some(format!("Data plan alert: {pct}% of monthly quota used."));
+                st.set_banner(
+                    BannerKind::Warning,
+                    format!("Data plan alert: {pct}% of monthly quota used."),
+                );
             }
         }
         RuntimeEvent::NetworkInfo {
@@ -296,6 +326,30 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
         }
         RuntimeEvent::SpeedTestProgress(p) => st.record_speedtest_progress(p),
         RuntimeEvent::SpeedTestFinished(res) => st.record_speedtest_finished(res),
-        RuntimeEvent::Banner(msg) => st.banner = Some(msg),
+        RuntimeEvent::UsageCleared => {
+            st.usage_days.clear();
+            st.usage_total_down = 0;
+            st.usage_total_up = 0;
+            st.set_banner(BannerKind::Info, "Usage history cleared.");
+        }
+        RuntimeEvent::TestHistoryCleared => {
+            st.test_history.clear();
+            st.last_result = None;
+            st.set_banner(BannerKind::Info, "Test history cleared.");
+        }
+        RuntimeEvent::CrashReportsCleared => {
+            st.last_crash = None;
+            st.set_banner(BannerKind::Info, "Crash reports cleared.");
+        }
+        RuntimeEvent::Banner { text, is_error } => {
+            st.set_banner(
+                if is_error {
+                    BannerKind::Error
+                } else {
+                    BannerKind::Info
+                },
+                text,
+            );
+        }
     }
 }

@@ -9,6 +9,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Redacted daily logging (`max_log_files = 14`), local panic crash capture (`<config_dir>/crashes/`, capped at 20 reports), and strictly repo-scoped opt-in GitHub issue URL builder (`crates/speed-network-watch-app/src/crash.rs`, `logging.rs`, `win32.rs::open_github_url`). Zero silent telemetry.
+- Local IPv6 and primary adapter detection via `GetAdaptersAddresses(AF_UNSPEC)` in `speed-network-watch-platform/src/network_info.rs` (zero outbound packets).
+- Redesigned GPUI interface using Graphite Carbon (dark) and Calibrated Paper (light) palettes with 33/33 WCAG AA verified pairings (unit-tested in `speed-network-watch-ui/src/theme.rs`), grouped scrollable sidebar, focal live-throughput instrument panel, distinct tabular Network Interface view, UP-only adapter filter, Copy/Copy All buttons, and full floating-widget settings controls.
+
+### Security
+- Hardened `.github/workflows/ci.yml` and `.github/workflows/release.yml`: pinned all actions to 40-char commit SHAs, added `persist-credentials: false`, job `timeout-minutes`, least-privilege per-job `permissions`, `env:` indirection with strict SemVer tag validation to prevent script injection, pinned `@commitlint/cli@19` with `--ignore-scripts`, and added `--self-test` smoke checks.
+
+### Fixed
+- `NetworkTools`: replaced hardcoded `"Ping 1.1.1.1"` button label, set `ping_running` when clicking target chips, dynamically used the detected Default Gateway target, replaced raw Rust `{:?}` debug labels in `quality_card` with bilingual human labels, and stopped grading `0 ms` unmeasured pings as `Excellent`.
+- `SpeedTest`: read distinct `download_bps` / `upload_bps` from `last_result` when `Done` instead of showing the same value in both cards.
+- `UsageStats` & `TestHistory`: synchronized in-memory `UsageTracker` reset (`clear_usage_seq`) and emitted `UsageCleared` / `TestHistoryCleared` / `CrashReportsCleared` events so cleared history never reappears on the next tick.
+- `StopWatch`: tracked real session DL/UL bytes alongside elapsed time and per-lap splits.
+- `FloatingWidget`: synchronized `always_on_top` dynamically in `main.rs`, honored `lock_position`, `show_units`, and `sparkline`, aligned `IndicatorStyle` symbols, and fixed footer contrast (`#64748B` -> readable luminance fallback).
+- Removed em dashes (`—`) from UI strings and `i18n.rs`, and added `/.gemini/` to `.gitignore`.
+
+### Added (Desktop Runtime & Verification)
 - Full desktop binary runtime in `speed-network-watch-app`:
   - `cli.rs` (`clap` flags: `--config-dir`, `--minimized`, `--no-widget`, `--console`, `--self-test`).
   - `logging.rs` (daily rotating `tracing-appender` logs under `<config_dir>/logs`).

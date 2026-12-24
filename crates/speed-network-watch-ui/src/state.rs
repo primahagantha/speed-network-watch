@@ -66,6 +66,28 @@ pub struct NetworkInfoView {
     pub dns_servers: Vec<String>,
     pub default_gateway: Option<String>,
     pub local_ipv4: Option<String>,
+    pub local_ipv6: Option<String>,
+    pub primary_adapter: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CrashReportView {
+    pub file_name: String,
+    pub excerpt: String,
+    pub github_url: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BannerKind {
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub struct BannerMessage {
+    pub kind: BannerKind,
+    pub text: String,
 }
 
 #[derive(Debug, Clone)]
@@ -107,7 +129,8 @@ pub struct AppState {
     pub ping_result: Option<PingView>,
     pub ping_running: bool,
     pub ping_target: String,
-    pub banner: Option<String>,
+    pub banner: Option<BannerMessage>,
+    pub last_crash: Option<CrashReportView>,
     command_sink: CommandSink,
 }
 
@@ -141,6 +164,7 @@ impl AppState {
             ping_running: false,
             ping_target: "1.1.1.1".to_owned(),
             banner: None,
+            last_crash: None,
             command_sink,
         }
     }
@@ -219,6 +243,13 @@ impl AppState {
                 self.speedtest_error = Some(err);
             }
         }
+    }
+
+    pub fn set_banner(&mut self, kind: BannerKind, text: impl Into<String>) {
+        self.banner = Some(BannerMessage {
+            kind,
+            text: text.into(),
+        });
     }
 
     pub fn today_usage(&self) -> (u64, u64) {

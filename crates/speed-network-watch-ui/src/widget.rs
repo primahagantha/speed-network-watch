@@ -1,4 +1,4 @@
-//! Floating always-on-top mini speed widget (`FloatingWidgetView`).
+//! Floating always-on-top compact speed meter (`FloatingWidgetView`).
 
 use gpui_kit::{
     div, px, rgb, Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -10,7 +10,7 @@ use speed_network_watch_core::units::format_speed;
 
 use crate::events::UiCommand;
 use crate::state::AppState;
-use crate::theme::{bold_weight, hex_u32, NUMERIC_FONT};
+use crate::theme::{bold_weight, hex_u32, readable_muted_for_bg, Palette, NUMERIC_FONT};
 
 pub struct FloatingWidgetView {
     pub state: Entity<AppState>,
@@ -26,17 +26,31 @@ impl FloatingWidgetView {
         }
     }
 
-    fn indicator_pair(style: IndicatorStyle) -> (&'static str, &'static str) {
+    pub fn indicator_pair(style: IndicatorStyle) -> (&'static str, &'static str) {
         match style {
             IndicatorStyle::Arrows => ("↓", "↑"),
             IndicatorStyle::BoldArrows => ("⬇", "⬆"),
             IndicatorStyle::Chevrons => ("▾", "▴"),
-            IndicatorStyle::Angles => ("↓", "↑"),
+            IndicatorStyle::Angles => ("‹", "›"),
             IndicatorStyle::Triangles => ("▼", "▲"),
-            IndicatorStyle::Circles => ("◆", "●"),
+            IndicatorStyle::Circles => ("●", "○"),
             IndicatorStyle::Letters => ("D", "U"),
             IndicatorStyle::None => ("", ""),
         }
+    }
+}
+
+fn format_widget_speed(
+    bps: u64,
+    unit: speed_network_watch_core::units::SpeedUnit,
+    decimals: u8,
+    show_units: bool,
+) -> String {
+    let full = format_speed(bps, unit, decimals);
+    if show_units {
+        full
+    } else {
+        full.split_whitespace().next().unwrap_or(&full).to_owned()
     }
 }
 
@@ -44,32 +58,40 @@ impl Render for FloatingWidgetView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.state.read(cx).clone();
         let w = &s.settings.widget;
+        let p = Palette::current(cx);
         let (down_sym, up_sym) = Self::indicator_pair(w.indicator);
-        let down_text = format!(
-            "{}{}",
-            if down_sym.is_empty() {
-                String::new()
-            } else {
-                format!("{down_sym} ")
-            },
-            format_speed(s.tick.download_bps, w.speed_unit, w.decimals)
-        );
-        let up_text = format!(
-            "{}{}",
-            if up_sym.is_empty() {
-                String::new()
-            } else {
-                format!("{up_sym} ")
-            },
-            format_speed(s.tick.upload_bps, w.speed_unit, w.decimals)
-        );
 
-        let bg_hex = hex_u32(&w.colors.background, 0x0F172A);
-        let down_hex = hex_u32(&w.colors.download_text, 0x22D3EE);
-        let up_hex = hex_u32(&w.colors.upload_text, 0xA78BFA);
+        let dl_val =
+            format_widget_speed(s.tick.download_bps, w.speed_unit, w.decimals, w.show_units);
+        let ul_val = format_widget_speed(s.tick.upload_bps, w.speed_unit, w.decimals, w.show_units);
+        let down_text = if down_sym.is_empty() {
+            dl_val
+        } else {
+            format!("{down_sym} {dl_val}")
+        };
+        let up_text = if up_sym.is_empty() {
+            ul_val
+        } else {
+            format!("{up_sym} {ul_val}")
+        };
 
-        let font_size = (w.font_size_pt as f32 * 1.25).max(10.0);
+        let bg_hex = hex_u32(&w.colors.background, p.card_bg);
+        let muted_hex = readable_muted_for_bg(bg_hex);
+        let border_hex = p.border;
+        let down_hex = if w.colors.preset == "Custom" && w.colors.download_text == "#E5E7EB" {
+            p.download
+        } else {
+            hex_u32(&w.colors.download_text, p.download)
+        };
+        let up_hex = if w.colors.preset == "Custom" && w.colors.upload_text == "#E5E7EB" {
+            p.upload
+        } else {
+            hex_u32(&w.colors.upload_text, p.upload)
+        };
+
+        let font_size = (w.font_size_pt as f32 * 1.2).max(11.0);
         let weight = bold_weight(w.font_bold);
+        let locked = w.lock_position;
 
         let header = div()
             .flex()
@@ -83,16 +105,18 @@ impl Render for FloatingWidgetView {
                 div()
                     .flex_1()
                     .text_xs()
-                    .text_color(rgb(0x94A3B8))
-                    .cursor_pointer()
+                    .text_color(rgb(muted_hex))
+                    .when_else_cursor(locked)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _ev, _window, cx| {
-                            let st = this.state.clone();
-                            st.update(cx, |s, _| s.send(UiCommand::BeginWidgetDrag));
+                        cx.listener(move |this, _ev, _window, cx| {
+                            if !locked {
+                                let st = this.state.clone();
+                                st.update(cx, |s, _| s.send(UiCommand::BeginWidgetDrag));
+                            }
                         }),
                     )
-                    .child("Speed Network Watch"),
+                    .child(if locked { "SNW (locked)" } else { "SNW" }),
             )
             .child(
                 div()
@@ -103,7 +127,7 @@ impl Render for FloatingWidgetView {
                         div()
                             .px_1()
                             .text_xs()
-                            .text_color(rgb(0xE2E8F0))
+                            .text_color(rgb(muted_hex))
                             .cursor_pointer()
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -118,7 +142,7 @@ impl Render for FloatingWidgetView {
                         div()
                             .px_1()
                             .text_xs()
-                            .text_color(rgb(0xFB7185))
+                            .text_color(rgb(p.danger))
                             .cursor_pointer()
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -127,11 +151,11 @@ impl Render for FloatingWidgetView {
                                     st.update(cx, |s, _| s.send(UiCommand::CloseWidgetWindow));
                                 }),
                             )
-                            .child("✕"),
+                            .child("×"),
                     ),
             );
 
-        let speed_row = |down_first: bool, single_row: bool| {
+        let build_row = |down_first: bool, single_row: bool| {
             let dl = div()
                 .font_family(NUMERIC_FONT)
                 .text_color(rgb(down_hex))
@@ -144,9 +168,9 @@ impl Render for FloatingWidgetView {
                 .font_weight(weight)
                 .text_size(px(font_size))
                 .child(up_text.clone());
-            let mut row = div().px_2().flex().items_center().gap_2().justify_between();
+            let mut row = div().px_2().flex().justify_between();
             if single_row {
-                row = row.flex_row();
+                row = row.flex_row().items_center().gap_2();
             } else {
                 row = row.flex_col().items_start().gap_0();
             }
@@ -158,33 +182,8 @@ impl Render for FloatingWidgetView {
         };
 
         let content = match w.layout {
-            WidgetLayout::TwoRow => {
-                if w.download_first {
-                    speed_row(true, false)
-                } else {
-                    div()
-                        .px_2()
-                        .flex_col()
-                        .gap_0()
-                        .child(
-                            div()
-                                .font_family(NUMERIC_FONT)
-                                .text_color(rgb(up_hex))
-                                .font_weight(weight)
-                                .text_size(px(font_size))
-                                .child(up_text),
-                        )
-                        .child(
-                            div()
-                                .font_family(NUMERIC_FONT)
-                                .text_color(rgb(down_hex))
-                                .font_weight(weight)
-                                .text_size(px(font_size))
-                                .child(down_text),
-                        )
-                }
-            }
-            WidgetLayout::OneRow => speed_row(w.download_first, true),
+            WidgetLayout::TwoRow => build_row(w.download_first, false),
+            WidgetLayout::OneRow => build_row(w.download_first, true),
             WidgetLayout::Mini => {
                 let (val, color) = match w.mini_value {
                     MiniValue::Combined => (
@@ -200,39 +199,82 @@ impl Render for FloatingWidgetView {
                         .font_weight(weight)
                         .text_size(px(font_size + 2.0))
                         .text_color(rgb(color))
-                        .child(format_speed(val, w.speed_unit, w.decimals)),
+                        .child(format_widget_speed(
+                            val,
+                            w.speed_unit,
+                            w.decimals,
+                            w.show_units,
+                        )),
                 )
             }
         };
 
-        div()
+        let mut root = div()
             .size_full()
             .flex_col()
             .justify_between()
             .bg(rgb(bg_hex))
             .rounded_md()
             .border_1()
-            .border_color(rgb(down_hex))
+            .border_color(rgb(border_hex))
             .overflow_hidden()
             .child(header)
-            .child(
-                div()
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, _| {})
-                    .child(content),
-            )
-            .child(
+            .child(content);
+
+        if w.sparkline && !matches!(w.layout, WidgetLayout::Mini) {
+            let take_n = (w.sparkline_points as usize).min(24);
+            let pts: Vec<u64> = s
+                .download_history
+                .iter()
+                .rev()
+                .take(take_n)
+                .copied()
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            let max_v = pts.iter().copied().max().unwrap_or(1).max(1);
+            let mut bars = div()
+                .flex()
+                .flex_row()
+                .items_end()
+                .h(px(12.))
+                .gap(px(1.))
+                .px_2();
+            for v in pts {
+                let h = ((v as f64 / max_v as f64) * 10.0 + 2.0) as f32;
+                bars = bars.child(div().flex_1().h(px(h)).bg(rgb(down_hex)));
+            }
+            root = root.child(bars);
+        }
+
+        if !matches!(w.layout, WidgetLayout::Mini) {
+            root = root.child(
                 div()
                     .px_2()
                     .pb_1()
                     .text_xs()
-                    .text_color(rgb(0x64748B))
+                    .text_color(rgb(muted_hex))
                     .child(s.tick.mode_label.clone()),
-            )
-            .opacity(if w.colors.transparent_background {
-                0.92
-            } else {
-                1.0
-            })
+            );
+        }
+
+        root.opacity(if w.colors.transparent_background {
+            0.9
+        } else {
+            1.0
+        })
     }
 }
+
+trait CursorExt: Styled + Sized {
+    fn when_else_cursor(self, locked: bool) -> Self {
+        if locked {
+            self
+        } else {
+            self.cursor_pointer()
+        }
+    }
+}
+
+impl<T: Styled> CursorExt for T {}

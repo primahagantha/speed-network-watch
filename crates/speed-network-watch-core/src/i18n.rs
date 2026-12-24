@@ -47,8 +47,8 @@ pub fn text(lang: Language, key: StrKey) -> &'static str {
     use Language::*;
     use StrKey::*;
     match (lang, key) {
-        (Id, AppTagline) => "Pemantau kecepatan jaringan — privat, ringan, tanpa iklan",
-        (En, AppTagline) => "Network speed meter — private, lightweight, ad-free",
+        (Id, AppTagline) => "Pemantau kecepatan jaringan: privat, ringan, tanpa iklan",
+        (En, AppTagline) => "Network speed meter: private, lightweight, ad-free",
         (Id, NavDashboard) => "Dasbor",
         (En, NavDashboard) => "Dashboard",
         (Id, NavSettings) => "Pengaturan",
@@ -113,12 +113,12 @@ pub fn text(lang: Language, key: StrKey) -> &'static str {
         (En, Export) => "Export",
         (Id, Search) => "Cari",
         (En, Search) => "Search",
-        (Id, FreeAndOpenSource) => "Gratis & sumber terbuka — semua fitur terbuka tanpa langganan",
-        (En, FreeAndOpenSource) => "Free & open source — every feature unlocked, no subscription",
+        (Id, FreeAndOpenSource) => "Gratis & sumber terbuka, semua fitur aktif tanpa langganan",
+        (En, FreeAndOpenSource) => "Free & open source, every feature active with no subscription",
         (Id, NoTelemetry) => "Tanpa telemetri perangkat dan tanpa berbagi bandwidth",
         (En, NoTelemetry) => "No device telemetry and no bandwidth sharing",
-        (Id, FallbackBadge) => "Adapter manual tidak tersedia — memakai Auto",
-        (En, FallbackBadge) => "Manual adapter unavailable — using Auto",
+        (Id, FallbackBadge) => "Adapter manual tidak tersedia, memakai Auto",
+        (En, FallbackBadge) => "Manual adapter unavailable, using Auto",
     }
 }
 

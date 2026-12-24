@@ -32,6 +32,10 @@ pub struct NetworkInfoSnapshot {
     pub dns_servers: Vec<String>,
     pub default_gateway: Option<String>,
     pub local_ipv4: Option<String>,
+    #[serde(default)]
+    pub local_ipv6: Option<String>,
+    #[serde(default)]
+    pub primary_adapter: Option<String>,
 }
 
 /// Live Wi-Fi association summary queried via WLAN AutoConfig (`wlanapi.dll`).

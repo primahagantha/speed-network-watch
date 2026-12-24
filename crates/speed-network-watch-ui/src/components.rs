@@ -1,8 +1,8 @@
-//! Reusable pure-GPUI building blocks (no image buffers required for bars or QR matrices).
+//! Reusable pure-GPUI building blocks following the calm hardware-instrument design system.
 
-use gpui_kit::{div, px, rgb, AnyElement, Div, IntoElement, ParentElement, Styled};
+use gpui_kit::{div, px, rgb, AnyElement, Div, FontWeight, IntoElement, ParentElement, Styled};
 
-use crate::theme::{Palette, NUMERIC_FONT};
+use crate::theme::{Palette, TagColors, NUMERIC_FONT};
 
 pub fn card_shell(p: &Palette) -> Div {
     div()
@@ -13,48 +13,41 @@ pub fn card_shell(p: &Palette) -> Div {
         .p_4()
 }
 
-pub fn badge(label: impl Into<gpui_kit::SharedString>, bg_hex: u32, fg_hex: u32) -> Div {
+pub fn badge(label: impl Into<gpui_kit::SharedString>, colors: TagColors) -> Div {
     div()
         .px_2()
         .py(px(2.))
-        .rounded_md()
-        .bg(rgb(bg_hex))
-        .text_color(rgb(fg_hex))
+        .rounded_sm()
+        .bg(rgb(colors.bg))
+        .text_color(rgb(colors.fg))
         .text_xs()
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .font_weight(FontWeight::SEMIBOLD)
         .child(label.into())
 }
 
-pub fn stat_card(
+pub fn metric_readout(
     p: &Palette,
-    title: impl Into<gpui_kit::SharedString>,
+    label: impl Into<gpui_kit::SharedString>,
     value: impl Into<gpui_kit::SharedString>,
     subtitle: impl Into<gpui_kit::SharedString>,
-    accent_hex: u32,
+    value_color: u32,
 ) -> Div {
-    card_shell(p)
+    div()
         .flex_col()
-        .gap_2()
+        .gap_1()
         .child(
             div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(div().w(px(4.)).h(px(14.)).rounded_md().bg(rgb(accent_hex)))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(p.text_muted))
-                        .child(title.into()),
-                ),
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(p.text_muted))
+                .child(label.into()),
         )
         .child(
             div()
                 .font_family(NUMERIC_FONT)
                 .text_2xl()
-                .font_weight(gpui_kit::FontWeight::BOLD)
-                .text_color(rgb(p.text))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(value_color))
                 .child(value.into()),
         )
         .child(
@@ -65,7 +58,38 @@ pub fn stat_card(
         )
 }
 
-/// Bar-chart sparkline normalized to the maximum value in `values` (each bar is `flex_1`).
+pub fn compact_metric_cell(
+    p: &Palette,
+    label: impl Into<gpui_kit::SharedString>,
+    value: impl Into<gpui_kit::SharedString>,
+    note: impl Into<gpui_kit::SharedString>,
+) -> Div {
+    card_shell(p)
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(p.text_muted))
+                .child(label.into()),
+        )
+        .child(
+            div()
+                .font_family(NUMERIC_FONT)
+                .text_lg()
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(p.text))
+                .child(value.into()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(p.text_muted))
+                .child(note.into()),
+        )
+}
+
+/// Normalized bar trace for live throughput samples (crisp rectangular instrument bars).
 pub fn sparkline(p: &Palette, values: &[u64], color_hex: u32, height_px: f32) -> Div {
     let max_v = values.iter().copied().max().unwrap_or(1).max(1);
     let mut row = div()
@@ -77,7 +101,7 @@ pub fn sparkline(p: &Palette, values: &[u64], color_hex: u32, height_px: f32) ->
         .gap(px(1.))
         .bg(rgb(p.card_alt))
         .p(px(4.))
-        .rounded_md();
+        .rounded_sm();
     if values.is_empty() {
         return row;
     }
@@ -89,7 +113,7 @@ pub fn sparkline(p: &Palette, values: &[u64], color_hex: u32, height_px: f32) ->
                 .flex_1()
                 .h(px(h as f32))
                 .bg(rgb(color_hex))
-                .rounded_md(),
+                .rounded_sm(),
         );
     }
     row
@@ -99,17 +123,17 @@ pub fn progress_bar(track_hex: u32, fill_hex: u32, pct: f64) -> Div {
     let pct = pct.clamp(0.0, 100.0) as f32;
     div()
         .w_full()
-        .h(px(8.))
-        .rounded_md()
+        .h(px(6.))
+        .rounded_sm()
         .bg(rgb(track_hex))
         .flex()
         .flex_row()
+        .overflow_hidden()
         .child(
             div()
                 .w(gpui_kit::relative(pct / 100.0))
                 .h_full()
-                .bg(rgb(fill_hex))
-                .rounded_md(),
+                .bg(rgb(fill_hex)),
         )
 }
 
@@ -124,7 +148,9 @@ pub fn kv_row(
         .justify_between()
         .items_center()
         .gap_4()
-        .py_1()
+        .py_2()
+        .border_b_1()
+        .border_color(rgb(p.border))
         .child(
             div()
                 .text_sm()
@@ -148,11 +174,11 @@ pub fn section_header(
     div()
         .flex_col()
         .gap_1()
-        .mb_3()
+        .mb_1()
         .child(
             div()
-                .text_xl()
-                .font_weight(gpui_kit::FontWeight::BOLD)
+                .text_lg()
+                .font_weight(FontWeight::BOLD)
                 .text_color(rgb(p.text))
                 .child(title.into()),
         )
@@ -164,7 +190,7 @@ pub fn section_header(
         )
 }
 
-/// Renders a QR code with run-length-encoded rows to minimize element count.
+/// Renders a QR code with run-length-encoded rows and a 4-module ISO/IEC 18004 quiet zone.
 pub fn qr_matrix(payload: &str, module_px: f32) -> AnyElement {
     use qrcode::QrCode;
     let Ok(code) = QrCode::new(payload.as_bytes()) else {
@@ -180,9 +206,9 @@ pub fn qr_matrix(payload: &str, module_px: f32) -> AnyElement {
         .w(px(outer_px))
         .h(px(outer_px))
         .bg(rgb(0xFFFFFF))
-        .rounded_md()
+        .rounded_sm()
         .border_1()
-        .border_color(rgb(0xCBD5E1));
+        .border_color(rgb(0xCBD2DA));
 
     for y in 0..total {
         let mut row = div().flex().flex_row();
@@ -208,7 +234,7 @@ pub fn qr_matrix(payload: &str, module_px: f32) -> AnyElement {
             }
             let span = (x - start) as f32 * module_px;
             row = row.child(div().w(px(span)).h(px(module_px)).bg(rgb(if is_dark {
-                0x0F172A
+                0x111316
             } else {
                 0xFFFFFF
             })));

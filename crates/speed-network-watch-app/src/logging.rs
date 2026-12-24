@@ -1,17 +1,69 @@
-//! Daily rotating structured logging under `<config_dir>/logs`.
-//!
-//! Security rule: never log Wi-Fi passphrases, DPAPI blobs, Authorization headers, or raw secrets.
+//! Daily rotating structured logging under `<config_dir>/logs` with automatic redaction.
 
+use std::io::{self, Write};
 use std::path::Path;
 
-use tracing_appender::non_blocking::WorkerGuard;
+use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
+use tracing_appender::rolling::{RollingFileAppender, Rotation};
+use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::{fmt, EnvFilter};
+
+const MAX_LOG_FILES: usize = 14;
+
+struct RedactingMakeWriter {
+    inner: NonBlocking,
+}
+
+struct RedactingWriter<W: Write> {
+    inner: W,
+    buf: Vec<u8>,
+}
+
+impl<'a> MakeWriter<'a> for RedactingMakeWriter {
+    type Writer = RedactingWriter<<NonBlocking as MakeWriter<'a>>::Writer>;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        RedactingWriter {
+            inner: self.inner.make_writer(),
+            buf: Vec::new(),
+        }
+    }
+}
+
+impl<W: Write> Write for RedactingWriter<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if !self.buf.is_empty() {
+            let text = String::from_utf8_lossy(&self.buf);
+            let clean = crate::crash::sanitize_text(&text);
+            self.inner.write_all(clean.as_bytes())?;
+            self.buf.clear();
+        }
+        self.inner.flush()
+    }
+}
+
+impl<W: Write> Drop for RedactingWriter<W> {
+    fn drop(&mut self) {
+        let _ = self.flush();
+    }
+}
 
 pub fn init_logging(logs_dir: &Path) -> Option<WorkerGuard> {
     if std::fs::create_dir_all(logs_dir).is_err() {
         return None;
     }
-    let file_appender = tracing_appender::rolling::daily(logs_dir, "speed-network-watch.log");
+    let file_appender = RollingFileAppender::builder()
+        .rotation(Rotation::DAILY)
+        .filename_prefix("speed-network-watch")
+        .filename_suffix("log")
+        .max_log_files(MAX_LOG_FILES)
+        .build(logs_dir)
+        .ok()?;
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
     let default_level = if cfg!(debug_assertions) {
@@ -25,8 +77,44 @@ pub fn init_logging(logs_dir: &Path) -> Option<WorkerGuard> {
     let _ = fmt()
         .with_env_filter(filter)
         .with_ansi(false)
-        .with_writer(non_blocking)
+        .with_writer(RedactingMakeWriter {
+            inner: non_blocking,
+        })
         .try_init();
 
     Some(guard)
+}
+
+/// Reads the sanitized tail of the newest log file in `logs_dir`.
+pub fn latest_log_tail(logs_dir: &Path, max_lines: usize, max_bytes: usize) -> String {
+    let Ok(entries) = std::fs::read_dir(logs_dir) else {
+        return String::new();
+    };
+    let mut files: Vec<(String, std::path::PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("speed-network-watch") && name.contains(".log") {
+                Some((name, e.path()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    let Some((_, path)) = files.into_iter().next() else {
+        return String::new();
+    };
+    let Ok(bytes) = std::fs::read(path) else {
+        return String::new();
+    };
+    let slice = if bytes.len() > max_bytes {
+        &bytes[bytes.len() - max_bytes..]
+    } else {
+        &bytes
+    };
+    let text = String::from_utf8_lossy(slice);
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(max_lines);
+    crate::crash::sanitize_text(&lines[start..].join("\n"))
 }

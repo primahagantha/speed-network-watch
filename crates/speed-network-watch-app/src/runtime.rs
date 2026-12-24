@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -60,7 +60,13 @@ pub enum RuntimeEvent {
     },
     SpeedTestProgress(SpeedTestProgress),
     SpeedTestFinished(Result<SpeedTestResult, String>),
-    Banner(String),
+    UsageCleared,
+    TestHistoryCleared,
+    CrashReportsCleared,
+    Banner {
+        text: String,
+        is_error: bool,
+    },
 }
 
 /// Shared runtime state accessible from UI command callbacks and worker threads.
@@ -72,6 +78,7 @@ pub struct AppRuntime {
     test_history: Arc<Mutex<TestHistory>>,
     active_cancel: Arc<Mutex<Option<CancellationToken>>>,
     watching_processes: Arc<AtomicBool>,
+    clear_usage_seq: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     workers: Vec<JoinHandle<()>>,
     speedtest_base_url: Option<String>,
@@ -87,6 +94,7 @@ impl AppRuntime {
         let test_history = Arc::new(Mutex::new(TestHistory::load_from_file(&history_path)));
         let active_cancel = Arc::new(Mutex::new(None));
         let watching_processes = Arc::new(AtomicBool::new(false));
+        let clear_usage_seq = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let last_autostart = Arc::new(Mutex::new(initial_settings.launch_on_startup));
 
@@ -94,6 +102,7 @@ impl AppRuntime {
             spawn_sampler(
                 config_dir.clone(),
                 Arc::clone(&settings),
+                Arc::clone(&clear_usage_seq),
                 events_tx.clone(),
                 Arc::clone(&stop),
             ),
@@ -112,6 +121,7 @@ impl AppRuntime {
             test_history,
             active_cancel,
             watching_processes,
+            clear_usage_seq,
             stop,
             workers,
             speedtest_base_url: overrides.speedtest_base_url,
@@ -155,15 +165,18 @@ impl AppRuntime {
                 thread::spawn(move || {
                     if let Err(err) = settings_store::save_to_dir(&dir, &clean) {
                         tracing::error!(error = %err, "failed to save settings");
-                        let _ = tx
-                            .try_send(RuntimeEvent::Banner(format!("Settings save failed: {err}")));
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Settings save failed: {err}"),
+                            is_error: true,
+                        });
                     }
                     if autostart_changed {
                         if let Err(err) = apply_autostart(clean.launch_on_startup) {
                             tracing::warn!(error = %err, "failed to update autostart registry key");
-                            let _ = tx.try_send(RuntimeEvent::Banner(format!(
-                                "Autostart update failed: {err}"
-                            )));
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Autostart update failed: {err}"),
+                                is_error: true,
+                            });
                         }
                     }
                 });
@@ -196,18 +209,19 @@ impl AppRuntime {
             UiCommand::ClearTestHistory => {
                 let path = self.config_dir.join(TEST_HISTORY_FILE);
                 let history = Arc::clone(&self.test_history);
+                let tx = self.events_tx.clone();
                 thread::spawn(move || {
                     let mut h = history.lock();
                     h.clear();
                     let _ = h.save_to_file(&path);
+                    let _ = tx.try_send(RuntimeEvent::TestHistoryCleared);
                 });
             }
             UiCommand::ClearUsageHistory => {
+                self.clear_usage_seq.fetch_add(1, Ordering::Release);
                 let path = self.config_dir.join(USAGE_FILE);
                 let _ = fs::remove_file(&path);
-                let _ = self
-                    .events_tx
-                    .try_send(RuntimeEvent::Banner("Usage history cleared.".to_owned()));
+                let _ = self.events_tx.try_send(RuntimeEvent::UsageCleared);
             }
             UiCommand::ExportReport => {
                 let dir = self.config_dir.clone();
@@ -215,22 +229,85 @@ impl AppRuntime {
                 let tx = self.events_tx.clone();
                 thread::spawn(move || match write_export_report(&dir, &history) {
                     Ok(path) => {
-                        let _ = tx.try_send(RuntimeEvent::Banner(format!(
-                            "Exported report: {}",
-                            path.display()
-                        )));
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Exported report: {}", path.display()),
+                            is_error: false,
+                        });
                     }
                     Err(err) => {
-                        let _ = tx.try_send(RuntimeEvent::Banner(format!("Export failed: {err}")));
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Export failed: {err}"),
+                            is_error: true,
+                        });
                     }
                 });
             }
             UiCommand::OpenConfigFolder => {
                 let _ = fs::create_dir_all(&self.config_dir);
                 if let Err(err) = crate::win32::open_folder(&self.config_dir) {
-                    let _ = self
-                        .events_tx
-                        .try_send(RuntimeEvent::Banner(format!("Cannot open folder: {err}")));
+                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Cannot open folder: {err}"),
+                        is_error: true,
+                    });
+                }
+            }
+            UiCommand::OpenLogsFolder => {
+                let dir = speed_network_watch_services::config::resolve_logs_dir(&self.config_dir);
+                let _ = fs::create_dir_all(&dir);
+                if let Err(err) = crate::win32::open_folder(&dir) {
+                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Cannot open logs folder: {err}"),
+                        is_error: true,
+                    });
+                }
+            }
+            UiCommand::OpenCrashesFolder => {
+                let dir =
+                    speed_network_watch_services::config::resolve_crashes_dir(&self.config_dir);
+                let _ = fs::create_dir_all(&dir);
+                if let Err(err) = crate::win32::open_folder(&dir) {
+                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Cannot open crashes folder: {err}"),
+                        is_error: true,
+                    });
+                }
+            }
+            UiCommand::ReportCrashToGitHub => {
+                let url = crate::crash::latest_crash_report(&self.config_dir)
+                    .map(|info| crate::crash::build_github_crash_issue_url(&info))
+                    .unwrap_or_else(|| {
+                        format!(
+                            "{}?template=bug_report.yml",
+                            crate::crash::GITHUB_ISSUE_NEW_URL
+                        )
+                    });
+                if let Err(err) = crate::win32::open_github_url(&url) {
+                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Cannot open browser: {err}"),
+                        is_error: true,
+                    });
+                }
+            }
+            UiCommand::ClearCrashReports => {
+                match crate::crash::clear_crash_reports(&self.config_dir) {
+                    Ok(_) => {
+                        let _ = self.events_tx.try_send(RuntimeEvent::CrashReportsCleared);
+                    }
+                    Err(err) => {
+                        let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot clear crash reports: {err}"),
+                            is_error: true,
+                        });
+                    }
+                }
+            }
+            UiCommand::OpenRepoUrl => {
+                let url = format!("{}/", crate::crash::GITHUB_REPO_URL);
+                if let Err(err) = crate::win32::open_github_url(&url) {
+                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Cannot open repository: {err}"),
+                        is_error: true,
+                    });
                 }
             }
             // Window lifecycle commands are handled directly by the GPUI shell in `main.rs`.
@@ -307,6 +384,7 @@ fn today_civil() -> CivilDate {
 fn spawn_sampler(
     config_dir: PathBuf,
     settings: Arc<Mutex<AppSettings>>,
+    clear_usage_seq: Arc<AtomicU64>,
     tx: Sender<RuntimeEvent>,
     stop: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
@@ -334,6 +412,7 @@ fn spawn_sampler(
             let mut sampler = SamplerService::new(source, SystemClock);
             let usage_path = config_dir.join(USAGE_FILE);
             let mut tracker = UsageTracker::load_from_file(&usage_path);
+            let mut seen_clear_seq = clear_usage_seq.load(Ordering::Acquire);
             let initial_day = today_civil();
             let initial_billing = settings.lock().data_plan.billing_day;
             let mut plan = DataPlanUsage::new(initial_day, initial_billing);
@@ -341,6 +420,13 @@ fn spawn_sampler(
             let mut last_persist = Instant::now();
 
             while !stop.load(Ordering::Relaxed) {
+                let current_seq = clear_usage_seq.load(Ordering::Acquire);
+                if current_seq != seen_clear_seq {
+                    tracker = UsageTracker::default();
+                    plan = DataPlanUsage::new(today_civil(), settings.lock().data_plan.billing_day);
+                    let _ = fs::remove_file(&usage_path);
+                    seen_clear_seq = current_seq;
+                }
                 let current_settings = settings.lock().clone();
                 let interval_ms = current_settings
                     .widget
@@ -413,7 +499,10 @@ fn spawn_sampler(
                 }
             }
 
-            if settings.lock().monitoring.history_enabled {
+            if settings.lock().monitoring.history_enabled
+                && clear_usage_seq.load(Ordering::Acquire) == seen_clear_seq
+                && !tracker.history.days.is_empty()
+            {
                 let _ = tracker.save_to_file(&usage_path);
             }
         })
@@ -493,7 +582,7 @@ fn build_tick_event(
             link_mbps: a.link_speed_bps / 1_000_000,
             rx_bytes: a.rx_bytes,
             tx_bytes: a.tx_bytes,
-            mac: a.mac.clone().unwrap_or_else(|| "—".to_owned()),
+            mac: a.mac.clone().unwrap_or_else(|| "-".to_owned()),
             is_default_route: a.is_default_route,
             is_selected: outcome.selection.selected_ids.contains(&a.id),
         })
@@ -544,22 +633,24 @@ fn collect_network_and_wifi() -> RuntimeEvent {
                 dns_servers: ni.dns_servers,
                 default_gateway: ni.default_gateway,
                 local_ipv4: ni.local_ipv4,
+                local_ipv6: ni.local_ipv6,
+                primary_adapter: ni.primary_adapter,
             });
         let (wifi, wifi_note) = match speed_network_watch_platform::wifi_status() {
             Ok(list) => {
                 let rows = list
                     .into_iter()
                     .map(|w| {
-                        let ssid = w.ssid.unwrap_or_else(|| "—".to_owned());
+                        let ssid = w.ssid.unwrap_or_else(|| "-".to_owned());
                         let qr_payload = wifi_qr_payload(&ssid, None, WifiSecurity::Open, false);
                         WifiRow {
                             description: w.description,
                             is_connected: w.is_connected,
                             ssid,
-                            profile_name: w.profile_name.unwrap_or_else(|| "—".to_owned()),
+                            profile_name: w.profile_name.unwrap_or_else(|| "-".to_owned()),
                             signal_quality_pct: w.signal_quality_pct,
-                            bssid: w.bssid.unwrap_or_else(|| "—".to_owned()),
-                            phy_standard: w.phy_standard.unwrap_or_else(|| "—".to_owned()),
+                            bssid: w.bssid.unwrap_or_else(|| "-".to_owned()),
+                            phy_standard: w.phy_standard.unwrap_or_else(|| "-".to_owned()),
                             rx_rate_mbps: w.rx_rate_mbps.unwrap_or(0.0),
                             tx_rate_mbps: w.tx_rate_mbps.unwrap_or(0.0),
                             qr_payload,
@@ -653,7 +744,7 @@ fn write_export_report(dir: &Path, history: &[SpeedTestResult]) -> Result<PathBu
 
     let tracker = UsageTracker::load_from_file(&dir.join(USAGE_FILE));
     let mut out = String::new();
-    out.push_str("Speed Network Watch — Local Export Report\n");
+    out.push_str("Speed Network Watch - Local Export Report\n");
     out.push_str("=========================================\n");
     out.push_str(&format!(
         "Generated: {}\nTotal Download Tracked: {}\nTotal Upload Tracked: {}\n\n",

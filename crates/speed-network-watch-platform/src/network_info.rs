@@ -4,21 +4,23 @@
 //! Purely local kernel queries — sends zero packets on the network (`UdpSocket::connect` on a UDP
 //! socket only updates the kernel socket peer cache and never transmits a datagram).
 
-use std::net::{Ipv4Addr, UdpSocket};
+use std::net::{Ipv4Addr, Ipv6Addr, UdpSocket};
 
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GetNetworkParams, FIXED_INFO_W2KSP1, GAA_FLAG_INCLUDE_GATEWAYS,
     GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH, IP_ADDRESS_STRING,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::Networking::WinSock::SOCKADDR_IN;
+use windows::Win32::Networking::WinSock::{SOCKADDR_IN, SOCKADDR_IN6};
 
 use crate::facade::PlatformError;
 use crate::NetworkInfoSnapshot;
 
 const MAX_DNS_ENTRIES: usize = 16;
 const MAX_ADAPTERS: usize = 512;
+const AF_UNSPEC_U32: u32 = 0;
 const AF_INET_U16: u16 = 2;
+const AF_INET6_U16: u16 = 23;
 
 fn ip_str(s: &IP_ADDRESS_STRING) -> String {
     let bytes: Vec<u8> = s
@@ -45,12 +47,44 @@ fn local_ipv4_via_route_probe() -> Option<String> {
 // which allocates an OS-owned table freed by `FreeMibTable`). Calling `FreeMibTable`
 // on a Rust `Vec` causes heap corruption (0xc0000374). `buf` is dropped normally below.
 
-fn default_gateway_via_adapters() -> Option<String> {
+struct AdapterRouteDetails {
+    default_gateway: Option<String>,
+    local_ipv6: Option<String>,
+    primary_adapter: Option<String>,
+}
+
+fn wide_ptr_to_string(ptr: *const u16) -> Option<String> {
+    if ptr.is_null() {
+        return None;
+    }
+    let mut len = 0usize;
+    // SAFETY: Windows friendly-name strings in `IP_ADAPTER_ADDRESSES_LH` are NUL-terminated UTF-16.
+    unsafe {
+        while len < 256 && *ptr.add(len) != 0 {
+            len += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
+            .trim()
+            .to_owned();
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    }
+}
+
+fn adapter_route_details() -> AdapterRouteDetails {
+    let mut out = AdapterRouteDetails {
+        default_gateway: None,
+        local_ipv6: None,
+        primary_adapter: None,
+    };
     let mut size: u32 = 15_000;
     let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
     for _ in 0..3 {
-        if size > 262_144 {
-            return None;
+        if size > 524_288 {
+            return out;
         }
         let words = (size as usize).div_ceil(8);
         let mut buf = vec![0u64; words];
@@ -58,7 +92,7 @@ fn default_gateway_via_adapters() -> Option<String> {
         // SAFETY: `buf` holds `words * 8 >= size` writable aligned bytes; `returned` is a valid u32 out-ptr.
         let rc = unsafe {
             GetAdaptersAddresses(
-                AF_INET_U16 as u32,
+                AF_UNSPEC_U32,
                 flags,
                 None,
                 Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
@@ -66,12 +100,12 @@ fn default_gateway_via_adapters() -> Option<String> {
             )
         };
         if rc == 111 {
-            // ERROR_BUFFER_TOO_SMALL: retry with larger size
+            // ERROR_BUFFER_TOO_SMALL: retry with larger size.
             size = returned.max(size.saturating_mul(2));
             continue;
         }
         if rc != 0 {
-            return None;
+            return out;
         }
         // SAFETY: on `rc == 0` buffer contains a NUL-terminated linked list of `IP_ADAPTER_ADDRESSES_LH`.
         let mut cursor = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
@@ -85,31 +119,59 @@ fn default_gateway_via_adapters() -> Option<String> {
                     while !gw.is_null() && gsteps < 8 {
                         let g = &*gw;
                         let sock_ptr = g.Address.lpSockaddr as *const SOCKADDR_IN;
-                        if !sock_ptr.is_null()
+                        if out.default_gateway.is_none()
+                            && !sock_ptr.is_null()
                             && g.Address.iSockaddrLength >= 8
-                            && (*sock_ptr).sin_family.0 == 2
+                            && (*sock_ptr).sin_family.0 == AF_INET_U16
                         {
-                            // `sin_addr.S_un.S_addr` is a u32; reading via raw bytes avoids union field access.
                             let bytes = std::slice::from_raw_parts(
                                 (g.Address.lpSockaddr as *const u8).add(4),
                                 4,
                             );
                             let ip = Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]);
                             if !ip.is_unspecified() {
-                                return Some(ip.to_string());
+                                out.default_gateway = Some(ip.to_string());
+                                out.primary_adapter = wide_ptr_to_string(adapter.FriendlyName.0);
                             }
                         }
                         gw = g.Next;
                         gsteps += 1;
                     }
+
+                    let mut uni = adapter.FirstUnicastAddress;
+                    let mut usteps = 0;
+                    while out.local_ipv6.is_none() && !uni.is_null() && usteps < 16 {
+                        let u = &*uni;
+                        let sock6_ptr = u.Address.lpSockaddr as *const SOCKADDR_IN6;
+                        if !sock6_ptr.is_null()
+                            && u.Address.iSockaddrLength >= 24
+                            && (*sock6_ptr).sin6_family.0 == AF_INET6_U16
+                        {
+                            let raw = std::slice::from_raw_parts(
+                                (u.Address.lpSockaddr as *const u8).add(8),
+                                16,
+                            );
+                            if let Ok(octets) = <[u8; 16]>::try_from(raw) {
+                                let v6 = Ipv6Addr::from(octets);
+                                if !v6.is_loopback() && !v6.is_unspecified() {
+                                    out.local_ipv6 = Some(v6.to_string());
+                                }
+                            }
+                        }
+                        uni = u.Next;
+                        usteps += 1;
+                    }
+                }
+                if out.default_gateway.is_some() && out.local_ipv6.is_some() {
+                    break;
                 }
                 cursor = adapter.Next;
                 count += 1;
             }
         }
-        return None;
+        return out;
     }
-    None
+    out
 }
 
 pub fn query_network_info() -> Result<NetworkInfoSnapshot, PlatformError> {
@@ -167,12 +229,15 @@ pub fn query_network_info() -> Result<NetworkInfoSnapshot, PlatformError> {
         }
     }
 
+    let details = adapter_route_details();
     Ok(NetworkInfoSnapshot {
         hostname,
         os_description: sysinfo::System::long_os_version().unwrap_or_else(|_| "Windows".to_owned()),
         dns_servers,
-        default_gateway: default_gateway_via_adapters(),
+        default_gateway: details.default_gateway,
         local_ipv4: local_ipv4_via_route_probe(),
+        local_ipv6: details.local_ipv6,
+        primary_adapter: details.primary_adapter,
     })
 }
 

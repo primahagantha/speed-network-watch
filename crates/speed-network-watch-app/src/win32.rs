@@ -151,6 +151,30 @@ pub mod imp {
             Ok(())
         }
     }
+
+    pub fn open_github_url(url: &str) -> Result<(), String> {
+        const ALLOWED_PREFIX: &str = "https://github.com/primahagantha/speed-network-watch/";
+        if !url.starts_with(ALLOWED_PREFIX) || url.chars().any(char::is_whitespace) {
+            return Err("refused to open non-repository URL".to_owned());
+        }
+        let target = wide_nul(url);
+        // SAFETY: `target` is NUL-terminated UTF-16 restricted to the repository's HTTPS origin.
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                PCWSTR(target.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (res.0 as isize) <= 32 {
+            Err(format!("ShellExecuteW failed with code {}", res.0 as isize))
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -172,6 +196,9 @@ pub mod imp {
     pub fn begin_drag(_title: &str) {}
     pub fn open_folder(_path: &Path) -> Result<(), String> {
         Err("open_folder is only implemented on Windows".to_owned())
+    }
+    pub fn open_github_url(_url: &str) -> Result<(), String> {
+        Err("open_github_url is only implemented on Windows".to_owned())
     }
 }
 

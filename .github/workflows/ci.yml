@@ -22,34 +22,44 @@ jobs:
   commitlint:
     name: Lint Commit Messages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name == 'pull_request' || github.event_name == 'push'
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate PR commits against Conventional Commits
         if: github.event_name == 'pull_request'
-        uses: wagoid/commitlint-github-action@v6
+        uses: wagoid/commitlint-github-action@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed # v6
         with:
           configFile: .commitlintrc.json
 
       - name: Validate HEAD commit on push against Conventional Commits
         if: github.event_name == 'push'
         run: |
-          npm install --no-save @commitlint/cli @commitlint/config-conventional
+          npm install --no-save --ignore-scripts @commitlint/cli@19 @commitlint/config-conventional@19
           git log -1 --pretty=%B | npx --no-install commitlint --config .commitlintrc.json
 
   policy-and-version:
     name: Policy & Version Sync Gates
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -62,17 +72,22 @@ jobs:
   rust-windows:
     name: Rust CI (Windows x64)
     runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
 
       - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           prefix-key: "rust-ci-windows"
 
@@ -88,18 +103,36 @@ jobs:
       - name: Test workspace
         run: cargo test --workspace
 
+      - name: Build and self-test debug binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo build -p speed-network-watch-app --bin speed-network-watch
+          $tmpCfg = Join-Path $env:RUNNER_TEMP "snw-ci-selftest"
+          $out = & "target/debug/speed-network-watch.exe" --config-dir $tmpCfg --self-test | Out-String
+          $json = $out | ConvertFrom-Json
+          if ($json.adapters_total -lt 1) {
+            throw "Expected at least 1 network adapter from --self-test"
+          }
+          Write-Host "Self-test OK: adapters_total=$($json.adapters_total) adapters_up=$($json.adapters_up)"
+
   rust-pure-linux:
     name: Pure Crates Check (Ubuntu)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           prefix-key: "rust-ci-linux-pure"
 
@@ -112,12 +145,18 @@ jobs:
   cargo-deny:
     name: License & Advisory Audit (cargo-deny)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    # Advisory-only until upstream gpui-kit transitive advisories are verified on CI.
     continue-on-error: true
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Run cargo-deny
-        uses: EmbarkStudios/cargo-deny-action@v2
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           command: check advisories licenses bans sources
