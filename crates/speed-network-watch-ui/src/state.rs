@@ -3,15 +3,18 @@
 use std::collections::VecDeque;
 
 use gpui_kit::Context;
+use speed_network_watch_core::community_market::CommunityMarketEntry;
 use speed_network_watch_core::connections::SocketEntry;
-use speed_network_watch_core::custom_assets::{CustomAppTheme, CustomWidgetShape};
+use speed_network_watch_core::custom_assets::{CustomAppTheme, CustomWidgetShape, ShapeElement};
 use speed_network_watch_core::diagnostics::{
     DnsBenchResult, HealthVerdict, OutageRecord, TraceHop,
 };
+use speed_network_watch_core::hardware::HardwareMetrics;
 use speed_network_watch_core::lan::LanDevice;
 use speed_network_watch_core::selection::AdapterMode;
 use speed_network_watch_core::settings::AppSettings;
 use speed_network_watch_core::speedtest::{SpeedTestPhase, SpeedTestProgress, SpeedTestResult};
+use speed_network_watch_core::speedtest_servers::SpeedTestSource;
 use speed_network_watch_core::wifi_analyzer::NearbyWifi;
 
 use crate::events::{CommandSink, UiCommand};
@@ -117,6 +120,10 @@ pub struct UpdateInfo {
     pub has_update: bool,
     pub release_url: String,
     pub notes_summary: String,
+    #[allow(dead_code)]
+    pub full_notes: String,
+    pub asset_names: Vec<String>,
+    pub published_at: String,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +144,7 @@ pub struct SavedWifiProfileView {
 pub enum LogFilter {
     All,
     Info,
+    Ok,
     Warn,
     Error,
 }
@@ -180,6 +188,8 @@ pub struct AppState {
     pub process_mem: (u64, u64),
     pub cpu_percent: f32,
     pub ram_percent: f32,
+    pub hardware: HardwareMetrics,
+    pub widget_ping_ms: Option<f64>,
     pub ping_result: Option<PingView>,
     pub ping_running: bool,
     pub ping_target: String,
@@ -204,6 +214,19 @@ pub struct AppState {
     pub on_battery: Option<bool>,
     pub update_checking: bool,
     pub update_status: Option<Result<UpdateInfo, String>>,
+    pub update_downloading: bool,
+    pub update_download_pct: u8,
+    pub update_ready_to_install: bool,
+    pub update_installing: bool,
+    pub speedtest_sources: Vec<SpeedTestSource>,
+    pub speedtest_latencies: Vec<(String, Option<f64>)>,
+    pub speedtest_ranking: bool,
+    pub market_entries: Vec<CommunityMarketEntry>,
+    pub market_syncing: bool,
+    pub market_status: Option<String>,
+    pub editor_selected_element: Option<String>,
+    pub editor_shape_id: Option<String>,
+    pub editor_theme_id: Option<String>,
     pub pending_nav: Option<crate::events::NavTarget>,
     command_sink: CommandSink,
 }
@@ -245,6 +268,8 @@ impl AppState {
             process_mem: (0, 0),
             cpu_percent: 0.0,
             ram_percent: 0.0,
+            hardware: HardwareMetrics::default(),
+            widget_ping_ms: None,
             ping_result: None,
             ping_running: false,
             ping_target: "1.1.1.1".to_owned(),
@@ -269,6 +294,21 @@ impl AppState {
             on_battery: None,
             update_checking: false,
             update_status: None,
+            update_downloading: false,
+            update_download_pct: 0,
+            update_ready_to_install: false,
+            update_installing: false,
+            speedtest_sources:
+                speed_network_watch_core::speedtest_servers::builtin_speedtest_sources(),
+            speedtest_latencies: Vec::new(),
+            speedtest_ranking: false,
+            market_entries: speed_network_watch_core::community_market::bundled_community_catalog()
+                .entries,
+            market_syncing: false,
+            market_status: None,
+            editor_selected_element: None,
+            editor_shape_id: None,
+            editor_theme_id: None,
             pending_nav: None,
             command_sink,
         }
@@ -372,5 +412,46 @@ impl AppState {
             .last()
             .map(|(_, d, u)| (*d, *u))
             .unwrap_or((0, 0))
+    }
+
+    /// Returns the shape currently being edited in the Shape & Theme Studio.
+    pub fn editor_shape(&self) -> Option<&CustomWidgetShape> {
+        let id =
+            self.editor_shape_id
+                .as_deref()
+                .or(self.settings.widget.custom_shape_id.as_deref())?;
+        self.custom_shapes.iter().find(|s| s.id == id)
+    }
+
+    pub fn editor_shape_mut(&mut self) -> Option<&mut CustomWidgetShape> {
+        let id = self
+            .editor_shape_id
+            .as_deref()
+            .or(self.settings.widget.custom_shape_id.as_deref())?
+            .to_owned();
+        self.custom_shapes.iter_mut().find(|s| s.id == id)
+    }
+
+    /// Returns the theme currently being edited in the Shape & Theme Studio.
+    pub fn editor_theme(&self) -> Option<&CustomAppTheme> {
+        let id = self
+            .editor_theme_id
+            .as_deref()
+            .or(self.settings.custom_theme_id.as_deref())?;
+        self.custom_themes.iter().find(|t| t.id == id)
+    }
+
+    pub fn editor_theme_mut(&mut self) -> Option<&mut CustomAppTheme> {
+        let id = self
+            .editor_theme_id
+            .as_deref()
+            .or(self.settings.custom_theme_id.as_deref())?
+            .to_owned();
+        self.custom_themes.iter_mut().find(|t| t.id == id)
+    }
+
+    pub fn selected_shape_element(&self) -> Option<&ShapeElement> {
+        let id = self.editor_selected_element.as_deref()?;
+        self.editor_shape()?.elements.iter().find(|e| e.id == id)
     }
 }

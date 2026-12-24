@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::custom_assets::normalize_asset_id;
 use super::diagnostics::{sanitize_ping_targets, MAX_CUSTOM_PING_TARGETS};
+use super::hardware::MetricFormat;
 use super::selection::{AdapterMode, AdapterSelectionConfig};
 use super::units::SpeedUnit;
 
@@ -55,11 +56,31 @@ pub enum AppSkin {
     Sunset,
     RosePine,
     Mono,
+    Everforest,
+    Kanagawa,
+    Gruvbox,
+    CyberpunkNeon,
+    Synthwave,
+    OneDark,
+    AyuDark,
+    MaterialPalenight,
+    ObsidianGold,
+    AmberTerminal,
+    MatrixTerminal,
+    MidnightAmethyst,
+    Nebula,
+    CopperForge,
+    CyberEmerald,
+    GruvboxLight,
+    CatppuccinLatte,
+    OneLight,
+    RosePineDawn,
+    SakuraBloom,
     Custom,
 }
 
 impl AppSkin {
-    pub const ALL: [AppSkin; 13] = [
+    pub const ALL: [AppSkin; 33] = [
         AppSkin::Graphite,
         AppSkin::Paper,
         AppSkin::Nord,
@@ -72,13 +93,38 @@ impl AppSkin {
         AppSkin::Sunset,
         AppSkin::RosePine,
         AppSkin::Mono,
+        AppSkin::Everforest,
+        AppSkin::Kanagawa,
+        AppSkin::Gruvbox,
+        AppSkin::CyberpunkNeon,
+        AppSkin::Synthwave,
+        AppSkin::OneDark,
+        AppSkin::AyuDark,
+        AppSkin::MaterialPalenight,
+        AppSkin::ObsidianGold,
+        AppSkin::AmberTerminal,
+        AppSkin::MatrixTerminal,
+        AppSkin::MidnightAmethyst,
+        AppSkin::Nebula,
+        AppSkin::CopperForge,
+        AppSkin::CyberEmerald,
+        AppSkin::GruvboxLight,
+        AppSkin::CatppuccinLatte,
+        AppSkin::OneLight,
+        AppSkin::RosePineDawn,
+        AppSkin::SakuraBloom,
         AppSkin::Custom,
     ];
 
     /// Returns `Some(true)` for dark skins, `Some(false)` for light skins, and `None` for `Custom`.
     pub fn is_dark(self) -> Option<bool> {
         match self {
-            AppSkin::Paper => Some(false),
+            AppSkin::Paper
+            | AppSkin::GruvboxLight
+            | AppSkin::CatppuccinLatte
+            | AppSkin::OneLight
+            | AppSkin::RosePineDawn
+            | AppSkin::SakuraBloom => Some(false),
             AppSkin::Custom => None,
             _ => Some(true),
         }
@@ -102,11 +148,31 @@ pub enum WidgetLayout {
     BadgeIcon,
     DualSpark,
     CompactHud,
+    Capsule,
+    CapsuleStack,
+    ChamferHud,
+    HexBadge,
+    OrbitalRing,
+    SpeedometerArc,
+    DockShelf,
+    TelemetryDeck,
+    MatrixGrid,
+    LedgerList,
+    MinimalHairline,
+    RetroTerminal,
+    NeonFrame,
+    VerticalBars,
+    PingSpeedDuo,
+    GpuMonitorBar,
+    MemoryFocus,
+    ClockSpeedBar,
+    WaveformRibbon,
+    CornerRibbon,
     Custom,
 }
 
 impl WidgetLayout {
-    pub const ALL: [WidgetLayout; 14] = [
+    pub const ALL: [WidgetLayout; 34] = [
         WidgetLayout::TwoRow,
         WidgetLayout::OneRow,
         WidgetLayout::Mini,
@@ -120,6 +186,26 @@ impl WidgetLayout {
         WidgetLayout::BadgeIcon,
         WidgetLayout::DualSpark,
         WidgetLayout::CompactHud,
+        WidgetLayout::Capsule,
+        WidgetLayout::CapsuleStack,
+        WidgetLayout::ChamferHud,
+        WidgetLayout::HexBadge,
+        WidgetLayout::OrbitalRing,
+        WidgetLayout::SpeedometerArc,
+        WidgetLayout::DockShelf,
+        WidgetLayout::TelemetryDeck,
+        WidgetLayout::MatrixGrid,
+        WidgetLayout::LedgerList,
+        WidgetLayout::MinimalHairline,
+        WidgetLayout::RetroTerminal,
+        WidgetLayout::NeonFrame,
+        WidgetLayout::VerticalBars,
+        WidgetLayout::PingSpeedDuo,
+        WidgetLayout::GpuMonitorBar,
+        WidgetLayout::MemoryFocus,
+        WidgetLayout::ClockSpeedBar,
+        WidgetLayout::WaveformRibbon,
+        WidgetLayout::CornerRibbon,
         WidgetLayout::Custom,
     ];
 
@@ -139,6 +225,26 @@ impl WidgetLayout {
             WidgetLayout::BadgeIcon => (96.0, 44.0),
             WidgetLayout::DualSpark => (220.0, 72.0),
             WidgetLayout::CompactHud => (198.0, 46.0),
+            WidgetLayout::Capsule => (214.0, 40.0),
+            WidgetLayout::CapsuleStack => (112.0, 94.0),
+            WidgetLayout::ChamferHud => (234.0, 64.0),
+            WidgetLayout::HexBadge => (198.0, 66.0),
+            WidgetLayout::OrbitalRing => (188.0, 84.0),
+            WidgetLayout::SpeedometerArc => (204.0, 94.0),
+            WidgetLayout::DockShelf => (238.0, 58.0),
+            WidgetLayout::TelemetryDeck => (224.0, 98.0),
+            WidgetLayout::MatrixGrid => (218.0, 90.0),
+            WidgetLayout::LedgerList => (196.0, 94.0),
+            WidgetLayout::MinimalHairline => (232.0, 46.0),
+            WidgetLayout::RetroTerminal => (252.0, 40.0),
+            WidgetLayout::NeonFrame => (228.0, 68.0),
+            WidgetLayout::VerticalBars => (160.0, 108.0),
+            WidgetLayout::PingSpeedDuo => (218.0, 66.0),
+            WidgetLayout::GpuMonitorBar => (238.0, 74.0),
+            WidgetLayout::MemoryFocus => (208.0, 72.0),
+            WidgetLayout::ClockSpeedBar => (238.0, 48.0),
+            WidgetLayout::WaveformRibbon => (256.0, 76.0),
+            WidgetLayout::CornerRibbon => (178.0, 42.0),
             WidgetLayout::Custom => (188.0, 58.0),
         }
     }
@@ -408,6 +514,8 @@ pub struct WidgetSettings {
     pub lock_position: bool,
     pub click_through_when_locked: bool,
     pub show_sys_metrics: bool,
+    /// How RAM readouts render (`Percent`, `BytesUsed`, `UsedTotal`, `PercentAndUsed`).
+    pub ram_display: MetricFormat,
     pub keep_in_taskbar: bool,
     pub hide_in_fullscreen: bool,
     pub fade: FadeSettings,
@@ -441,6 +549,7 @@ impl Default for WidgetSettings {
             lock_position: false,
             click_through_when_locked: false,
             show_sys_metrics: false,
+            ram_display: MetricFormat::Percent,
             keep_in_taskbar: false,
             hide_in_fullscreen: true,
             fade: FadeSettings::default(),
@@ -540,11 +649,34 @@ pub struct AppSettings {
     pub battery_saver_auto: bool,
     #[serde(default)]
     pub custom_ping_targets: Vec<String>,
+    #[serde(default = "default_speedtest_source_id")]
+    pub speedtest_source_id: String,
+    #[serde(default)]
+    pub custom_speedtest_url: String,
+    #[serde(default = "default_speedtest_streams")]
+    pub speedtest_streams: u8,
+    #[serde(default = "default_speedtest_duration_ms")]
+    pub speedtest_duration_ms: u64,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
     pub language: Language,
     pub widget: WidgetSettings,
     pub monitoring: MonitoringSettings,
     pub data_plan: DataPlanSettings,
     pub privacy: PrivacySettings,
+}
+
+fn default_speedtest_source_id() -> String {
+    "cloudflare".to_owned()
+}
+fn default_speedtest_streams() -> u8 {
+    4
+}
+fn default_speedtest_duration_ms() -> u64 {
+    8_000
+}
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -559,6 +691,11 @@ impl Default for AppSettings {
             allow_taskbar_overlap: true,
             battery_saver_auto: false,
             custom_ping_targets: Vec::new(),
+            speedtest_source_id: default_speedtest_source_id(),
+            custom_speedtest_url: String::new(),
+            speedtest_streams: default_speedtest_streams(),
+            speedtest_duration_ms: default_speedtest_duration_ms(),
+            auto_check_updates: true,
             language: Language::Id,
             widget: WidgetSettings::default(),
             monitoring: MonitoringSettings::default(),
@@ -625,6 +762,17 @@ impl AppSettings {
             .and_then(|id| normalize_asset_id(id).ok());
         self.custom_ping_targets =
             sanitize_ping_targets(&self.custom_ping_targets, MAX_CUSTOM_PING_TARGETS);
+        self.speedtest_source_id = normalize_asset_id(&self.speedtest_source_id)
+            .unwrap_or_else(|_| default_speedtest_source_id());
+        self.custom_speedtest_url = self
+            .custom_speedtest_url
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control() && !c.is_whitespace())
+            .take(300)
+            .collect();
+        self.speedtest_streams = self.speedtest_streams.clamp(1, 8);
+        self.speedtest_duration_ms = self.speedtest_duration_ms.clamp(3_000, 30_000);
 
         self.monitoring.history_retention_days =
             self.monitoring.history_retention_days.clamp(1, 365);
@@ -693,6 +841,7 @@ impl AppSettings {
                         self.widget.mini_value = def.mini_value;
                         self.widget.sparkline = def.sparkline;
                         self.widget.sparkline_points = def.sparkline_points;
+                        self.widget.ram_display = def.ram_display;
                     }
                     SettingsSection::WidgetColors => self.widget.colors = def.colors,
                     SettingsSection::WidgetBehavior => {
@@ -811,8 +960,8 @@ mod tests {
 
     #[test]
     fn expands_shapes_and_skins_with_backwards_compatible_serde() {
-        assert_eq!(WidgetLayout::ALL.len(), 14);
-        assert_eq!(AppSkin::ALL.len(), 13);
+        assert_eq!(WidgetLayout::ALL.len(), 34);
+        assert_eq!(AppSkin::ALL.len(), 33);
 
         // Old JSON without new fields still deserializes cleanly.
         let mut s: AppSettings =

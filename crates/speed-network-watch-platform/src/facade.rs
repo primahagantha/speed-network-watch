@@ -7,7 +7,7 @@ use speed_network_watch_core::connections::SocketEntry;
 use speed_network_watch_core::diagnostics::{DnsBenchResult, TraceHop};
 use speed_network_watch_core::lan::LanDevice;
 use speed_network_watch_core::nic_source::NicSource;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 use speed_network_watch_core::nic_source::NicSourceError;
 use speed_network_watch_core::secret::SecretString;
 use speed_network_watch_core::wifi_analyzer::{NearbyWifi, SavedWifiProfile, WifiScanReport};
@@ -25,15 +25,20 @@ pub fn default_nic_source() -> impl NicSource {
     crate::nic::WindowsNicSource
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn default_nic_source() -> impl NicSource {
+    crate::linux::LinuxNicSource
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn default_nic_source() -> impl NicSource {
     UnsupportedNicSource
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub struct UnsupportedNicSource;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl NicSource for UnsupportedNicSource {
     fn snapshot(
         &self,
@@ -47,7 +52,11 @@ pub fn wifi_status() -> Result<Vec<WifiInterfaceStatus>, PlatformError> {
     {
         crate::wlan::query_wifi_status()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::wifi_status()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Err(PlatformError::UnsupportedOs)
     }
@@ -58,7 +67,11 @@ pub fn network_info() -> Result<NetworkInfoSnapshot, PlatformError> {
     {
         crate::network_info::query_network_info()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::network_info()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Err(PlatformError::UnsupportedOs)
     }
@@ -69,7 +82,11 @@ pub fn ping_host(target: &str, count: u32, timeout_ms: u32) -> Result<PingOutcom
     {
         crate::ping::ping_host(target, count, timeout_ms)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::ping_host(target, count, timeout_ms)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (target, count, timeout_ms);
         Err(PlatformError::UnsupportedOs)
@@ -81,7 +98,11 @@ pub fn get_autostart_enabled() -> Result<bool, PlatformError> {
     {
         crate::autostart::get_enabled()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::get_autostart_enabled()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Err(PlatformError::UnsupportedOs)
     }
@@ -92,7 +113,11 @@ pub fn set_autostart_enabled(enabled: bool) -> Result<(), PlatformError> {
     {
         crate::autostart::set_enabled(enabled)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::set_autostart_enabled(enabled)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = enabled;
         Err(PlatformError::UnsupportedOs)
@@ -104,7 +129,11 @@ pub fn protect_bytes(plaintext: &[u8]) -> Result<Vec<u8>, PlatformError> {
     {
         crate::dpapi::protect(plaintext)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        Ok(crate::linux::protect_bytes(plaintext))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = plaintext;
         Err(PlatformError::UnsupportedOs)
@@ -116,7 +145,12 @@ pub fn unprotect_bytes(ciphertext: &[u8]) -> Result<Vec<u8>, PlatformError> {
     {
         crate::dpapi::unprotect(ciphertext)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::unprotect_bytes(ciphertext)
+            .ok_or_else(|| PlatformError::Os("ciphertext decode failed".to_owned()))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = ciphertext;
         Err(PlatformError::UnsupportedOs)
@@ -128,7 +162,11 @@ pub fn active_connections() -> Result<Vec<SocketEntry>, PlatformError> {
     {
         crate::sockets::query_active_connections()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::active_connections()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Err(PlatformError::UnsupportedOs)
     }
@@ -139,7 +177,11 @@ pub fn scan_lan_devices() -> Result<Vec<LanDevice>, PlatformError> {
     {
         crate::lan::scan_lan_devices()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::scan_lan_devices()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Err(PlatformError::UnsupportedOs)
     }
@@ -154,7 +196,11 @@ pub fn traceroute_host(
     {
         crate::ping::traceroute_host(target, max_hops, timeout_ms)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::traceroute_host(target, max_hops, timeout_ms)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (target, max_hops, timeout_ms);
         Err(PlatformError::UnsupportedOs)
@@ -170,7 +216,11 @@ pub fn dns_benchmark(
     {
         crate::ping::dns_benchmark(servers, domain, timeout_ms)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::dns_benchmark(servers, domain, timeout_ms)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (servers, domain, timeout_ms);
         Vec::new()
@@ -186,7 +236,11 @@ pub fn scan_wifi_detailed() -> Result<WifiScanReport, PlatformError> {
     {
         crate::wlan::scan_wifi_detailed()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::scan_wifi_detailed()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Err(PlatformError::UnsupportedOs)
     }
@@ -197,7 +251,11 @@ pub fn list_saved_wifi_profiles() -> Result<Vec<SavedWifiProfile>, PlatformError
     {
         crate::wlan::list_saved_wifi_profiles()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        Ok(Vec::new())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Err(PlatformError::UnsupportedOs)
     }
@@ -211,7 +269,12 @@ pub fn get_saved_wifi_password(
     {
         crate::wlan::get_saved_wifi_password(interface_guid, profile_name)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (interface_guid, profile_name);
+        Ok(None)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (interface_guid, profile_name);
         Err(PlatformError::UnsupportedOs)
@@ -223,8 +286,96 @@ pub fn is_on_battery() -> Option<bool> {
     {
         crate::power::is_on_battery()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::is_on_battery()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         None
+    }
+}
+
+pub fn battery_percent() -> Option<f64> {
+    #[cfg(windows)]
+    {
+        crate::power::battery_percent()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::battery_percent()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Requests Location consent (Windows WinRT). On Linux returns `Ok(true)` (no location gate on nmcli).
+pub fn request_location_access() -> Result<bool, PlatformError> {
+    #[cfg(windows)]
+    {
+        crate::wlan::request_location_access()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Ok(true)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        Err(PlatformError::UnsupportedOs)
+    }
+}
+
+/// Opens the OS location privacy settings page.
+pub fn open_location_settings() -> Result<(), PlatformError> {
+    #[cfg(windows)]
+    {
+        crate::wlan::open_location_settings()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::open_path_or_url("https://support.mozilla.org/en-US/kb/location-sharing")
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        Err(PlatformError::UnsupportedOs)
+    }
+}
+
+/// Opens a local directory or HTTP(S) URL in the OS file manager / browser.
+pub fn open_folder_or_url(target: &str) -> Result<(), PlatformError> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        if target.is_empty() || target.chars().any(|c| c.is_control()) {
+            return Err(PlatformError::Os("empty/control path".to_owned()));
+        }
+        let wide: Vec<u16> = std::ffi::OsStr::new(target)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: `wide` is NUL-terminated and alive for the call; ShellExecuteW copies its args.
+        let res =
+            unsafe { ShellExecuteW(None, None, PCWSTR(wide.as_ptr()), None, None, SW_SHOWNORMAL) };
+        if (res.0 as isize) <= 32 {
+            return Err(PlatformError::Os(format!(
+                "ShellExecute failed (code {})",
+                res.0 as isize
+            )));
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::open_path_or_url(target)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = target;
+        Err(PlatformError::UnsupportedOs)
     }
 }

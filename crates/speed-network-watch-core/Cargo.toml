@@ -8,11 +8,9 @@ description = "Pure deterministic domain logic for Speed Network Watch (no OS, U
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
 
 [lints]
 workspace = true

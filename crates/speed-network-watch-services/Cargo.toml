@@ -28,3 +28,10 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# OS-specific TLS backend: Schannel on Windows (no OpenSSL DLLs), rustls on Linux.
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }

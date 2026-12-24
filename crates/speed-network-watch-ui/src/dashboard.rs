@@ -63,6 +63,7 @@ pub enum Page {
     Logs,
     Settings,
     Community,
+    Studio,
     About,
 }
 
@@ -84,6 +85,7 @@ impl Page {
             NavTarget::Logs => Page::Logs,
             NavTarget::Settings => Page::Settings,
             NavTarget::Community => Page::Community,
+            NavTarget::Studio => Page::Studio,
             NavTarget::About => Page::About,
         }
     }
@@ -104,7 +106,7 @@ impl Page {
             Page::StopWatch => StrKey::NavStopWatch,
             Page::Logs => StrKey::NavLogs,
             Page::Settings => StrKey::NavSettings,
-            Page::Community | Page::About => StrKey::NavAbout,
+            Page::Community | Page::About | Page::Studio => StrKey::NavAbout,
         }
     }
 
@@ -133,6 +135,7 @@ impl Page {
             Page::Logs => "☰",
             Page::Settings => "⚙",
             Page::Community => "◇",
+            Page::Studio => "✦",
             Page::About => "★",
         }
     }
@@ -164,7 +167,13 @@ const NAV_GROUPS: &[(&str, &str, &[Page])] = &[
     (
         "Sistem",
         "System",
-        &[Page::Settings, Page::Logs, Page::Community, Page::About],
+        &[
+            Page::Settings,
+            Page::Studio,
+            Page::Logs,
+            Page::Community,
+            Page::About,
+        ],
     ),
 ];
 
@@ -243,6 +252,9 @@ pub struct DashboardView {
     dl_hover_idx: Option<usize>,
     ul_hover_idx: Option<usize>,
     usage_hover_idx: Option<usize>,
+    pub(crate) studio_tab: u8,
+    pub(crate) studio_text_input: Entity<InputState>,
+    pub(crate) studio_json_input: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
     _timer_task: gpui_kit::Task<()>,
 }
@@ -262,6 +274,11 @@ impl DashboardView {
                 }
             });
 
+        let studio_text_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Teks label / ikon..."));
+        let studio_json_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Tempel JSON tema atau bentuk Schema v2...")
+        });
         let ping_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("1.0.0.1 / dns.example.com"));
         let ping_input_sub = cx.subscribe_in(
@@ -331,6 +348,9 @@ impl DashboardView {
             dl_hover_idx: None,
             ul_hover_idx: None,
             usage_hover_idx: None,
+            studio_tab: 0,
+            studio_text_input,
+            studio_json_input,
             _subscriptions: vec![obs, conn_search_sub, ping_input_sub],
             _timer_task: timer_task,
         }
@@ -461,7 +481,7 @@ impl DashboardView {
         cx.notify();
     }
 
-    fn on_nav_clicked(&mut self, target: Page, cx: &mut Context<Self>) {
+    pub(crate) fn on_nav_clicked(&mut self, target: Page, cx: &mut Context<Self>) {
         if self.page == Page::WiFi && target != Page::WiFi {
             self.hide_all_wifi_passwords(cx);
         }
@@ -594,6 +614,26 @@ fn layout_label(lang: Language, l: WidgetLayout) -> &'static str {
         WidgetLayout::BadgeIcon => t(lang, "Lencana Ikon", "Badge Icon"),
         WidgetLayout::DualSpark => t(lang, "Grafik Ganda", "Dual Spark"),
         WidgetLayout::CompactHud => t(lang, "HUD Ringkas", "Compact HUD"),
+        WidgetLayout::Capsule => t(lang, "Kapsul", "Capsule"),
+        WidgetLayout::CapsuleStack => t(lang, "Tumpuk Kapsul", "Capsule Stack"),
+        WidgetLayout::ChamferHud => t(lang, "HUD Miring", "Chamfer HUD"),
+        WidgetLayout::HexBadge => t(lang, "Lencana Heksagon", "Hex Badge"),
+        WidgetLayout::OrbitalRing => t(lang, "Cincin Orbit", "Orbital Ring"),
+        WidgetLayout::SpeedometerArc => t(lang, "Lengkung Speedometer", "Speedometer Arc"),
+        WidgetLayout::DockShelf => t(lang, "Rak Dock", "Dock Shelf"),
+        WidgetLayout::TelemetryDeck => t(lang, "Dek Telemetri", "Telemetry Deck"),
+        WidgetLayout::MatrixGrid => t(lang, "Grid Matriks", "Matrix Grid"),
+        WidgetLayout::LedgerList => t(lang, "Daftar Buku Besar", "Ledger List"),
+        WidgetLayout::MinimalHairline => t(lang, "Garis Minimalis", "Minimal Hairline"),
+        WidgetLayout::RetroTerminal => t(lang, "Terminal Retro", "Retro Terminal"),
+        WidgetLayout::NeonFrame => t(lang, "Bingkai Neon", "Neon Frame"),
+        WidgetLayout::VerticalBars => t(lang, "Batang Vertikal", "Vertical Bars"),
+        WidgetLayout::PingSpeedDuo => t(lang, "Duo Ping & Kecepatan", "Ping & Speed Duo"),
+        WidgetLayout::GpuMonitorBar => t(lang, "Bar Monitor GPU", "GPU Monitor Bar"),
+        WidgetLayout::MemoryFocus => t(lang, "Fokus Memori", "Memory Focus"),
+        WidgetLayout::ClockSpeedBar => t(lang, "Bar Jam & Kecepatan", "Clock Speed Bar"),
+        WidgetLayout::WaveformRibbon => t(lang, "Pita Gelombang", "Waveform Ribbon"),
+        WidgetLayout::CornerRibbon => t(lang, "Pita Sudut", "Corner Ribbon"),
         WidgetLayout::Custom => t(lang, "Kustom (JSON)", "Custom (JSON)"),
     }
 }
@@ -1061,6 +1101,7 @@ impl Render for DashboardView {
                 .render_settings(&p, lang, &s, window, cx)
                 .into_any_element(),
             Page::Community => render_community(&p, lang, &s, cx).into_any_element(),
+            Page::Studio => self.render_studio(&p, lang, &s, cx).into_any_element(),
             Page::About => self.render_about(&p, lang, &s, cx).into_any_element(),
         };
 
@@ -2160,11 +2201,120 @@ impl DashboardView {
                         p,
                         t(
                             lang,
-                            "Mengukur kecepatan unduh, unggah, ping, jitter, packet loss, DNS, dan kestabilan di bawah beban ke server publik Cloudflare.",
-                            "Measures download, upload, ping, jitter, packet loss, DNS, and loaded latency against Cloudflare public endpoints.",
+                            "Mengukur unduh, unggah, ping, jitter, packet loss, DNS & beban dari 22+ sumber publik (Cloudflare, Hetzner, Linode, DigitalOcean, OVH, CacheFly, Tele2) atau URL kustom.",
+                            "Measures download, upload, ping, jitter, packet loss, DNS & loaded latency across 22+ public sources (Cloudflare, Hetzner, Linode, DigitalOcean, OVH, CacheFly, Tele2) or a custom URL.",
                         ),
                     ))
                     .child(badge(phase_label_friendly(lang, pr.phase), status_tag)),
+            )
+            .child(
+                card_shell(p)
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("speedtest-source-cycle")
+                                    .outline()
+                                    .compact()
+                                    .label(format!(
+                                        "◈ {}  ▾",
+                                        s.speedtest_sources
+                                            .iter()
+                                            .find(|src| src.id == s.settings.speedtest_source_id)
+                                            .map(|src| src.name.as_str())
+                                            .unwrap_or("Auto")
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let st = this.state.clone();
+                                        st.update(cx, |s, cx| {
+                                            let list = &s.speedtest_sources;
+                                            let idx = list
+                                                .iter()
+                                                .position(|src| src.id == s.settings.speedtest_source_id)
+                                                .unwrap_or(0);
+                                            let next = &list[(idx + 1) % list.len()];
+                                            let id = next.id.clone();
+                                            s.update_settings(cx, |cfg| {
+                                                cfg.speedtest_source_id = id.clone();
+                                            });
+                                            s.send(UiCommand::SelectSpeedTestSource(id));
+                                        });
+                                    })),
+                            )
+                            .child(badge(
+                                format!("{} sumber · {} stream", s.speedtest_sources.len(), s.settings.speedtest_streams),
+                                p.tag_info,
+                            ))
+                            .child(
+                                Button::new("speedtest-streams-btn")
+                                    .outline()
+                                    .compact()
+                                    .label("Streams +")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let st = this.state.clone();
+                                        st.update(cx, |s, cx| {
+                                            let next = (s.settings.speedtest_streams % 8) + 1;
+                                            s.update_settings(cx, |cfg| cfg.speedtest_streams = next);
+                                            s.send(UiCommand::SetSpeedTestStreams(next));
+                                        });
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("speedtest-rank-sources")
+                                    .outline()
+                                    .compact()
+                                    .disabled(s.speedtest_ranking)
+                                    .label(if s.speedtest_ranking {
+                                        t(lang, "Mengukur latensi...", "Ranking...")
+                                    } else {
+                                        t(lang, "Ukur Latensi Semua Sumber", "Rank All Sources")
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.update(cx, |s, _| {
+                                            s.speedtest_ranking = true;
+                                            s.send(UiCommand::RankSpeedTestSources);
+                                        });
+                                    })),
+                            )
+                            .when(!s.speedtest_latencies.is_empty(), |d| {
+                                let best = s
+                                    .speedtest_latencies
+                                    .iter()
+                                    .filter_map(|(id, lat)| lat.map(|ms| (id.as_str(), ms)))
+                                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                                d.child(
+                                    div().text_xs().text_color(rgb(p.text_muted)).child(
+                                        match best {
+                                            Some((id, ms)) => format!(
+                                                "{} {id} · {ms:.0} ms",
+                                                t(lang, "Tercepat:", "Fastest:")
+                                            ),
+                                            None => t(lang, "Belum ada hasil latensi", "No latency results yet").to_owned(),
+                                        },
+                                    ),
+                                )
+                            }),
+                    ),
             )
             .child(
                 div()
@@ -3922,15 +4072,61 @@ impl DashboardView {
                     };
 
                 let scan_note_banner = s.wifi_scan_note.as_ref().map(|note| {
+                    let needs_location = note.contains("Location")
+                        || note.contains("Lokasi")
+                        || note.contains("code 5");
                     div()
                         .p_3()
                         .rounded_sm()
                         .bg(rgb(p.tag_warn.bg))
                         .border_1()
                         .border_color(rgb(p.tag_warn.fg))
+                        .flex_col()
+                        .gap_2()
                         .text_xs()
                         .text_color(rgb(p.tag_warn.fg))
                         .child(note.clone())
+                        .when(needs_location, |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("allow-location-access")
+                                            .primary()
+                                            .compact()
+                                            .label(t(
+                                                lang,
+                                                "Izinkan Akses Lokasi",
+                                                "Allow Location Access",
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let st = this.state.clone();
+                                                st.update(cx, |s, _| {
+                                                    s.send(UiCommand::RequestLocationAccess);
+                                                });
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("open-location-settings")
+                                            .outline()
+                                            .compact()
+                                            .label(t(
+                                                lang,
+                                                "Buka Pengaturan Lokasi",
+                                                "Open Location Settings",
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let st = this.state.clone();
+                                                st.update(cx, |s, _| {
+                                                    s.send(UiCommand::OpenLocationSettings);
+                                                });
+                                            })),
+                                    ),
+                            )
+                        })
                 });
 
                 div()
@@ -6094,6 +6290,11 @@ impl DashboardView {
             .iter()
             .filter(|e| e.level == LogFilter::Error)
             .count();
+        let total_ok = s
+            .log_entries
+            .iter()
+            .filter(|e| e.level == LogFilter::Ok)
+            .count();
 
         let filtered: Vec<_> = s
             .log_entries
@@ -6111,7 +6312,7 @@ impl DashboardView {
             let mut it = raw.split_whitespace();
             let ts = it.next().unwrap_or("");
             let second = it.next().unwrap_or("");
-            if matches!(second, "INFO" | "WARN" | "ERROR" | "DEBUG" | "TRACE") {
+            if matches!(second, "INFO" | "WARN" | "ERROR" | "OK" | "DEBUG" | "TRACE") {
                 let short_ts = ts.split('T').nth(1).unwrap_or(ts).trim_end_matches('Z');
                 let short_ts = short_ts.split('.').next().unwrap_or(short_ts);
                 let rest: Vec<&str> = it.collect();
@@ -6128,6 +6329,10 @@ impl DashboardView {
                 format!("{} ({total_all})", t(lang, "Semua", "All")),
             ),
             (LogFilter::Info, format!("Info ({total_info})")),
+            (
+                LogFilter::Ok,
+                format!("{} ({total_ok})", t(lang, "OK", "OK")),
+            ),
             (
                 LogFilter::Warn,
                 format!("{} ({total_warn})", t(lang, "Peringatan", "Warning")),
@@ -6161,7 +6366,8 @@ impl DashboardView {
                 let (tag_label, tag_col) = match entry.level {
                     LogFilter::Error => ("ERR", p.tag_err),
                     LogFilter::Warn => ("WARN", p.tag_warn),
-                    _ => ("INFO", p.tag_info),
+                    LogFilter::Ok => ("OK", p.tag_ok),
+                    LogFilter::Info | LogFilter::All => ("INFO", p.tag_info),
                 };
                 div()
                     .id(("log-row", idx))
@@ -6204,14 +6410,22 @@ impl DashboardView {
                     .justify_between()
                     .items_center()
                     .gap_2()
-                    .child(page_intro(
-                        p,
-                        t(
-                            lang,
-                            "Riwayat aktivitas lokal. Kata sandi dan data pribadi otomatis disembunyikan.",
-                            "Local activity history. Passwords and personal info are automatically hidden.",
-                        ),
-                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .child(crate::brand_logo(34.0, "").into_any_element())
+                            .child(page_intro(
+                                p,
+                                t(
+                                    lang,
+                                    "Log aktivitas lokal: menangkap semua ERROR, WARN, OK & INFO dengan logo Speed Network Watch. Data pribadi otomatis disembunyikan.",
+                                    "Local activity log: captures every ERROR, WARN, OK & INFO with the Speed Network Watch logo. Passwords and personal data are automatically redacted.",
+                                ),
+                            )),
+                    )
                     .child(
                         div()
                             .flex_shrink_0()
@@ -6230,6 +6444,27 @@ impl DashboardView {
                                     p.tag_err,
                                 )
                             })
+                            .child(
+                                Button::new("export-activity-logs-btn")
+                                    .outline()
+                                    .compact()
+                                    .label(t(lang, "Ekspor Log", "Export Log"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::ExportActivityLogs);
+                                    })),
+                            )
+                            .child(
+                                Button::new("clear-activity-view-btn")
+                                    .outline()
+                                    .compact()
+                                    .label(t(lang, "Bersihkan Tampilan", "Clear View"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.update(cx, |s, _| {
+                                            s.log_entries.clear();
+                                            s.send(UiCommand::ClearActivityView);
+                                        });
+                                    })),
+                            )
                             .child(
                                 Button::new("refresh-logs-btn")
                                     .primary()
@@ -7506,6 +7741,184 @@ impl DashboardView {
                 )
         });
 
+        let update_card = match s.update_status.clone() {
+            Some(Ok(info)) if info.has_update => {
+                let progress = s.update_download_pct;
+                let notes = if info.full_notes.trim().is_empty() {
+                    info.notes_summary.clone()
+                } else {
+                    info.full_notes.clone()
+                };
+                card_shell(p)
+                    .w_full()
+                    .min_w_0()
+                    .border_color(rgb(p.tag_info.fg))
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .justify_between()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(p.tag_info.fg))
+                                    .child(format!(
+                                        "{} v{}",
+                                        t(lang, "Versi baru tersedia:", "New version available:"),
+                                        info.latest_version
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(badge(
+                                        format!(
+                                            "v{} → v{}",
+                                            env!("CARGO_PKG_VERSION"),
+                                            info.latest_version
+                                        ),
+                                        p.tag_info,
+                                    ))
+                                    .when(!info.published_at.is_empty(), |d| {
+                                        d.child(badge(info.published_at.clone(), p.tag_ok))
+                                    }),
+                            ),
+                    )
+                    .when(!notes.trim().is_empty(), |d| {
+                        d.child(
+                            div()
+                                .p_3()
+                                .rounded_sm()
+                                .bg(rgb(p.card_alt))
+                                .text_xs()
+                                .text_color(rgb(p.text))
+                                .child(notes),
+                        )
+                    })
+                    .when(!info.asset_names.is_empty(), |d| {
+                        d.child(div().text_xs().text_color(rgb(p.text_muted)).child(format!(
+                            "{}: {}",
+                            t(lang, "Berkas rilis", "Release assets"),
+                            info.asset_names.join(", ")
+                        )))
+                    })
+                    .when(s.update_downloading, |d| {
+                        d.child(
+                            div()
+                                .flex_col()
+                                .gap_1()
+                                .child(div().text_xs().text_color(rgb(p.text_muted)).child(
+                                    format!(
+                                        "{} {progress}%",
+                                        t(lang, "Mengunduh pembaruan", "Downloading update")
+                                    ),
+                                ))
+                                .child(progress_bar(p.card_alt, p.accent, f64::from(progress))),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                Button::new("download-update-btn")
+                                    .primary()
+                                    .compact()
+                                    .disabled(s.update_downloading)
+                                    .label(if s.update_ready_to_install {
+                                        t(lang, "Unduh Ulang", "Download Again")
+                                    } else if s.update_downloading {
+                                        t(lang, "Mengunduh...", "Downloading...")
+                                    } else {
+                                        t(lang, "Unduh Pembaruan", "Download Update")
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::DownloadUpdate);
+                                    })),
+                            )
+                            .child(
+                                Button::new("install-update-btn")
+                                    .primary()
+                                    .compact()
+                                    .disabled(!s.update_ready_to_install || s.update_installing)
+                                    .label(if s.update_installing {
+                                        t(lang, "Memasang...", "Installing...")
+                                    } else {
+                                        t(lang, "Instal Sekarang", "Install Now")
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.update(cx, |s, _| {
+                                            s.update_installing = true;
+                                            s.send(UiCommand::InstallDownloadedUpdate);
+                                        });
+                                    })),
+                            )
+                            .child(
+                                Button::new("open-update-release")
+                                    .outline()
+                                    .compact()
+                                    .label(t(lang, "Buka Halaman Rilis", "Open Release Page"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::OpenCommunityUrl(
+                                            info.release_url.clone(),
+                                        ));
+                                    })),
+                            ),
+                    )
+            }
+            Some(Ok(info)) => card_shell(p)
+                .w_full()
+                .min_w_0()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(badge(
+                    format!(
+                        "{} (v{})",
+                        t(lang, "Sudah versi terbaru", "You are up to date"),
+                        info.latest_version
+                    ),
+                    p.tag_ok,
+                ))
+                .when(s.update_ready_to_install, |d| {
+                    d.child(
+                        Button::new("install-ready-update")
+                            .primary()
+                            .compact()
+                            .label(t(
+                                lang,
+                                "Instal Pembaruan Yang Diunduh",
+                                "Install Downloaded Update",
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.read(cx).send(UiCommand::InstallDownloadedUpdate);
+                            })),
+                    )
+                }),
+            Some(Err(err)) => card_shell(p)
+                .w_full()
+                .min_w_0()
+                .text_xs()
+                .text_color(rgb(p.danger))
+                .child(format!(
+                    "{}: {err}",
+                    t(lang, "Gagal cek pembaruan", "Update check failed")
+                )),
+            None => div(),
+        };
+
         div()
             .flex_col()
             .gap_4()
@@ -7514,8 +7927,8 @@ impl DashboardView {
                 text(lang, StrKey::NavAbout),
                 t(
                     lang,
-                    "Pemantau kecepatan internet gratis dan privat untuk Windows.",
-                    "Free, private internet speed monitor for Windows.",
+                    "Pemantau kecepatan jaringan gratis, native Rust + GPUI, untuk Windows & Linux.",
+                    "Free, native Rust + GPUI network speed monitor for Windows & Linux.",
                 ),
             ))
             .child(
@@ -7524,16 +7937,38 @@ impl DashboardView {
                     .gap_3()
                     .child(
                         div()
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(p.text))
-                            .child(format!("Speed Network Watch v{}", env!("CARGO_PKG_VERSION"))),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(p.text_muted))
-                            .child(text(lang, StrKey::AppTagline)),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .child(crate::brand_logo(44.0, ""))
+                            .child(
+                                div()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_xl()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(rgb(p.text))
+                                            .child(format!("Speed Network Watch v{}", env!("CARGO_PKG_VERSION"))),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(rgb(p.text_muted))
+                                            .child(text(lang, StrKey::AppTagline)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(p.accent))
+                                            .child(format!(
+                                                "© primahagantha · {}",
+                                                GITHUB_REPO_URL_VALUE
+                                            )),
+                                    ),
+                            ),
                     )
                     .child(
                         div()
@@ -7542,10 +7977,19 @@ impl DashboardView {
                             .flex_wrap()
                             .gap_2()
                             .child(
-                                Button::new("open-repo-url")
+                                Button::new("about-author-profile")
                                     .primary()
                                     .compact()
-                                    .label(t(lang, "Buka Halaman Proyek", "Open Project Page"))
+                                    .label(t(lang, "Penulis: @primahagantha", "Author: @primahagantha"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::OpenAuthorProfile);
+                                    })),
+                            )
+                            .child(
+                                Button::new("open-repo-url")
+                                    .outline()
+                                    .compact()
+                                    .label(t(lang, "Buka Repositori", "Open Repository"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let st = this.state.clone();
                                         st.update(cx, |s, _| s.send(UiCommand::OpenRepoUrl));
@@ -7583,10 +8027,22 @@ impl DashboardView {
                                     })),
                             )
                             .child(
+                                Button::new("about-open-website")
+                                    .outline()
+                                    .compact()
+                                    .label(t(lang, "Situs & Docs", "Website & Docs"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::OpenWebsiteUrl(
+                                            "https://primahagantha.github.io/speed-network-watch/"
+                                                .to_owned(),
+                                        ));
+                                    })),
+                            )
+                            .child(
                                 Button::new("about-open-community")
                                     .outline()
                                     .compact()
-                                    .label(t(lang, "Komunitas & Panduan", "Community & Docs"))
+                                    .label(t(lang, "Komunitas & Market", "Community & Market"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.on_nav_clicked(Page::Community, cx);
                                     })),
@@ -7604,84 +8060,88 @@ impl DashboardView {
                                     })),
                             ),
                     )
-                    .when_some(s.update_status.clone(), |d, status| match status {
-                        Ok(info) if info.has_update => d.child(
-                            div()
-                                .p_3()
-                                .rounded_sm()
-                                .bg(rgb(p.tag_info.bg))
-                                .border_1()
-                                .border_color(rgb(p.tag_info.fg))
-                                .flex_col()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .justify_between()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(p.tag_info.fg))
-                                                .child(format!(
-                                                    "{} v{}",
-                                                    t(
-                                                        lang,
-                                                        "Versi baru tersedia:",
-                                                        "New version available:"
-                                                    ),
-                                                    info.latest_version
-                                                )),
-                                        )
-                                        .child(
-                                            Button::new("open-update-release")
-                                                .primary()
-                                                .compact()
-                                                .label(t(lang, "Buka Rilis", "Open Release"))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.state.read(cx).send(
-                                                        UiCommand::OpenCommunityUrl(
-                                                            info.release_url.clone(),
-                                                        ),
-                                                    );
-                                                })),
-                                        ),
-                                )
-                                .when(!info.notes_summary.trim().is_empty(), |x| {
-                                    x.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(p.text))
-                                            .child(info.notes_summary),
-                                    )
-                                }),
+                    .child(switch_row(
+                        "about-auto-update",
+                        t(
+                            lang,
+                            "Cek pembaruan otomatis saat aplikasi dibuka",
+                            "Check for updates automatically on startup",
                         ),
-                        Ok(info) => d.child(
-                            badge(
-                                format!(
-                                    "{} (v{})",
-                                    t(lang, "Sudah versi terbaru", "You are up to date"),
-                                    info.latest_version
-                                ),
-                                p.tag_ok,
-                            ),
-                        ),
-                        Err(err) => d.child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(p.danger))
-                                .child(format!(
-                                    "{}: {err}",
-                                    t(lang, "Gagal cek pembaruan", "Update check failed")
-                                )),
-                        ),
-                    }),
+                        s.settings.auto_check_updates,
+                        "auto_check_updates",
+                        cx,
+                    )),
             )
+            .child(update_card)
             .children(crash_section)
+            .child(
+                card_shell(p)
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(t(
+                                lang,
+                                "Terima Kasih kepada Kontributor",
+                                "Thanks to Our Contributors",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.text_muted))
+                            .child(t(
+                                lang,
+                                "Setiap kontribusi — laporan bug, terjemahan, tema komunitas, kode, atau dokumentasi — sangat berarti. Daftar kontributor dan pembaruan terbaru selalu tercatat di halaman Repositori & CHANGELOG.md.",
+                                "Every contribution — bug reports, translations, community themes, code, or docs — means a lot. Contributors and the latest updates are always recorded on the Repository page and in CHANGELOG.md.",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                Button::new("about-contributors")
+                                    .outline()
+                                    .compact()
+                                    .label(t(lang, "Lihat Kontributor", "View Contributors"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::OpenCommunityUrl(
+                                            "https://github.com/primahagantha/speed-network-watch/graphs/contributors"
+                                                .to_owned(),
+                                        ));
+                                    })),
+                            )
+                            .child(
+                                Button::new("about-changelog")
+                                    .outline()
+                                    .compact()
+                                    .label(t(lang, "Catatan Rilis", "Release Notes"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::OpenCommunityUrl(
+                                            "https://github.com/primahagantha/speed-network-watch/blob/master/CHANGELOG.md"
+                                                .to_owned(),
+                                        ));
+                                    })),
+                            )
+                            .child(
+                                Button::new("about-contributing")
+                                    .outline()
+                                    .compact()
+                                    .label(t(lang, "Cara Berkontribusi", "How to Contribute"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::OpenCommunityUrl(
+                                            "https://github.com/primahagantha/speed-network-watch/blob/master/CONTRIBUTING.md"
+                                                .to_owned(),
+                                        ));
+                                    })),
+                            ),
+                    ),
+            )
             .child(
                 card_shell(p)
                     .flex_col()
@@ -7720,6 +8180,8 @@ impl DashboardView {
     }
 }
 
+const GITHUB_REPO_URL_VALUE: &str = "https://github.com/primahagantha/speed-network-watch";
+
 fn switch_row(
     id: &'static str,
     label: &str,
@@ -7739,6 +8201,7 @@ fn switch_row(
                 let state = this.state.clone();
                 state.update(cx, |s, cx| {
                     s.update_settings(cx, |st| match field {
+                        "auto_check_updates" => st.auto_check_updates = v,
                         "show_on_launch" => st.widget.show_on_launch = v,
                         "always_on_top" => st.widget.always_on_top = v,
                         "lock_position" => st.widget.lock_position = v,
@@ -7752,7 +8215,10 @@ fn switch_row(
                         "sparkline" => st.widget.sparkline = v,
                         "transparent_background" => st.widget.colors.transparent_background = v,
                         _ => {}
-                    })
+                    });
+                    if field == "auto_check_updates" {
+                        s.send(UiCommand::ToggleAutoUpdate(v));
+                    }
                 });
             },
         )))

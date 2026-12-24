@@ -4,14 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'self'; form-action 'none';" />
-  <title>Speed Network Watch: Native Rust Network Speed Meter for Windows</title>
-  <meta name="description" content="Free, open-source Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit written in Rust and GPUI. Zero telemetry, zero paywalls, zero WebView2." />
+  <title>Speed Network Watch v0.5.0: Native Rust + GPUI Network Speed Meter for Windows &amp; Linux</title>
+  <meta name="description" content="Free, open-source Windows &amp; Linux network speed monitor, fully customizable floating widget, community theme market, and diagnostics toolkit in Rust + GPUI. Zero telemetry, zero paywalls, zero WebView2." />
   <meta name="theme-color" content="#0F1216" />
   <link rel="canonical" href="https://primahagantha.github.io/speed-network-watch/" />
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Speed Network Watch: Native Rust Network Speed Meter for Windows" />
-  <meta property="og:description" content="27.12 MB single Windows executable built with Rust and GPUI. Live floating speed widget, full speed test with bufferbloat, Wi-Fi channel analyzer, and custom JSON themes and shapes." />
+  <meta property="og:description" content="v0.5.0 native Rust + GPUI network speed meter for Windows &amp; Linux. 34 widget shapes, 33 skins, Shape &amp; Theme Studio, 22+ speedtest sources, community market, auto-update, and full technical docs." />
   <meta property="og:url" content="https://primahagantha.github.io/speed-network-watch/" />
   <meta property="og:image" content="https://primahagantha.github.io/speed-network-watch/assets/dashboard-dark.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -30,6 +30,7 @@
         <a href="#preview">Preview</a>
         <a href="#features">Features</a>
         <a href="#builder">JSON Builder</a>
+        <a href="#docs">Technical Docs</a>
         <a href="#compare">Compare</a>
         <a href="#community">Community</a>
       </nav>
@@ -53,18 +54,34 @@
       <div class="container">
         <div class="hero-grid">
           <div>
-            <span class="eyebrow">Rust + GPUI (Direct3D 11) &middot; Windows 10 / 11 x64</span>
+            <span class="eyebrow">v0.5.0 &middot; Rust + GPUI &middot; Windows 10/11 x64 &amp; Linux (X11 / Wayland)</span>
             <h1>See real network speed without ads, bloat, or paywalls.</h1>
             <p class="hero-copy">
-              Speed Network Watch is a native Windows bandwidth meter, customizable floating widget, and diagnostics toolkit in one 27.12 MB executable. No browser engine, no telemetry, no mandatory Administrator prompt.
+              Speed Network Watch is a native Windows &amp; Linux bandwidth meter, fully customizable floating widget, and diagnostics toolkit in a single Rust + GPUI binary. No browser engine, no telemetry, no paywalls, no mandatory Administrator prompt.
             </p>
             <div class="hero-cta">
-              <a class="btn btn-primary" href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.3.0/SpeedNetworkWatch-Setup-0.3.0-windows-x64.exe">
+              <a class="btn btn-primary" href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-Setup-0.5.0-windows-x64.exe">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                Download Setup EXE
+                Windows Installer
               </a>
-              <a class="btn" href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.3.0/SpeedNetworkWatch-v0.3.0-windows-x64.zip">Portable ZIP</a>
+              <a class="btn" href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-windows-x64.zip">Windows Portable</a>
+              <a class="btn" href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-linux-x64.AppImage">Linux AppImage</a>
               <a class="btn" href="https://github.com/primahagantha/speed-network-watch">View Source</a>
+            </div>
+            <div class="table-wrap" style="margin-top:1rem;max-width:640px">
+              <table>
+                <thead><tr><th>Platform</th><th>Download (v0.5.0)</th><th>Signing / Notes</th></tr></thead>
+                <tbody>
+                  <tr><td>Windows x64 — Installer</td><td><a href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-Setup-0.5.0-windows-x64.exe">Setup EXE</a></td><td>⚠️ Unsigned · no Admin UAC</td></tr>
+                  <tr><td>Windows x64 — Portable</td><td><a href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-windows-x64.zip">ZIP</a></td><td>Unsigned · no install</td></tr>
+                  <tr><td>Windows x64 — Standalone</td><td><a href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-windows-x64-standalone.exe">EXE</a></td><td>Unsigned · single binary</td></tr>
+                  <tr><td>Linux x64 — AppImage</td><td><a href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-linux-x64.AppImage">AppImage</a></td><td>Not code-signed</td></tr>
+                  <tr><td>Linux x64 — Debian/Ubuntu</td><td><a href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-linux-x64.deb">deb</a></td><td>Not code-signed</td></tr>
+                  <tr><td>Linux x64 — Portable</td><td><a href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-linux-x64.tar.gz">tar.gz</a></td><td>Extract and run</td></tr>
+                  <tr><td>Linux x64 — Standalone</td><td><a href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/speed-network-watch-linux-x64">binary</a></td><td>Single executable</td></tr>
+                  <tr><td>Integrity</td><td><a href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SHA256SUMS.txt">SHA256SUMS.txt</a></td><td>Verify before running unsigned builds</td></tr>
+                </tbody>
+              </table>
             </div>
             <p class="hero-note">
               Dual-licensed MIT / Apache-2.0. Pre-1.0 builds ship unsigned until SignPath signing is live; verify checksums with <code>SHA256SUMS.txt</code> on GitHub Releases.
@@ -232,19 +249,19 @@
         <div class="feature-grid">
           <article class="feature-card">
             <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="13" y="14" width="8" height="6" rx="2"/></svg></div>
-            <h3>12+ Widget Shapes</h3>
+            <h3>34 Widget Shapes</h3>
             <p>Drag, resize (<code>Ctrl + Wheel</code>), click-through when locked, auto-hide in fullscreen, or load custom JSON layouts from <code>shapes/*.json</code>.</p>
           </article>
 
           <article class="feature-card">
             <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2v-1a2 2 0 0 1 2-2h1a5 5 0 0 0 0-10A10 10 0 0 0 12 2z"/></svg></div>
-            <h3>12+ App Skins</h3>
+            <h3>33 App Skins + Market</h3>
             <p>Switch built-in dark and light themes instantly or drop WCAG-checked custom palettes into <code>themes/*.json</code> with zero restarts.</p>
           </article>
 
           <article class="feature-card">
             <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></div>
-            <h3>Full Speed Test</h3>
+            <h3>22+ Speedtest Sources</h3>
             <p>Measures DNS, TTFB, ping min/avg/max/p95, jitter, packet loss, and download plus upload bufferbloat grades (A to F) with CSV export.</p>
           </article>
 
@@ -291,7 +308,7 @@
       <div class="container">
         <div class="section-head">
           <h2>Custom Theme &amp; Shape JSON Builder</h2>
-          <p>Design a starter theme or widget layout in your browser, check WCAG AA contrast live, and download a ready-to-drop <code>.json</code> file. Everything runs locally on this page.</p>
+          <p>Design a starter theme or widget layout in your browser, check WCAG AA contrast live, and download a ready-to-drop <code>.json</code> file. Everything runs locally on this page. Schema v2 adds freeform element positions, body silhouettes, fonts, custom icons, GPU/VRAM &amp; byte-based memory readouts.</p>
         </div>
 
         <div class="builder-shell">
@@ -327,6 +344,24 @@
                 </div>
               </div>
               <div id="theme-color-fields" class="field-grid"></div>
+              <details class="v2-details">
+                <summary>Schema v2: Typography, Icons &amp; Widget Placement</summary>
+                <div class="field-grid">
+                  <div class="field"><label for="theme-font">UI Font</label><input id="theme-font" type="text" value="Inter" /></div>
+                  <div class="field"><label for="theme-numfont">Numeric Font</label><input id="theme-numfont" type="text" value="JetBrains Mono" /></div>
+                  <div class="field"><label for="theme-scale">Font Scale % (85-135)</label><input id="theme-scale" type="number" min="85" max="135" value="100" /></div>
+                  <div class="field"><label for="theme-radius">Card Radius (0-28)</label><input id="theme-radius" type="number" min="0" max="28" value="12" /></div>
+                  <div class="field"><label for="theme-icon-dl">Download Icon</label><input id="theme-icon-dl" type="text" value="▼" /></div>
+                  <div class="field"><label for="theme-icon-ul">Upload Icon</label><input id="theme-icon-ul" type="text" value="▲" /></div>
+                  <div class="field"><label for="theme-icon-cpu">CPU Icon</label><input id="theme-icon-cpu" type="text" value="◈" /></div>
+                  <div class="field"><label for="theme-icon-ram">RAM Icon</label><input id="theme-icon-ram" type="text" value="▤" /></div>
+                  <div class="field"><label for="theme-icon-gpu">GPU Icon</label><input id="theme-icon-gpu" type="text" value="✦" /></div>
+                  <div class="field"><label for="theme-wx">Widget X (0-1)</label><input id="theme-wx" type="number" min="0" max="1" step="0.02" value="0.94" /></div>
+                  <div class="field"><label for="theme-wy">Widget Y (0-1)</label><input id="theme-wy" type="number" min="0" max="1" step="0.02" value="0.02" /></div>
+                  <div class="field"><label for="theme-wscale">Widget Scale % (70-150)</label><input id="theme-wscale" type="number" min="70" max="150" value="100" /></div>
+                  <div class="field field-full"><label for="theme-logo-svg">Custom Logo SVG (optional, sanitized)</label><input id="theme-logo-svg" type="text" placeholder="&lt;svg ...&gt;" /></div>
+                </div>
+              </details>
             </div>
 
             <div class="builder-preview-col">
@@ -416,6 +451,42 @@
                 <label><input type="checkbox" data-shape-slot="sparkline" checked /> sparkline</label>
                 <label><input type="checkbox" data-shape-slot="cpu_ram" checked /> cpu_ram</label>
               </div>
+              <details class="v2-details">
+                <summary>Schema v2: Freeform Elements, Silhouette &amp; Icons</summary>
+                <div class="field-grid">
+                  <div class="field"><label for="shape-layout-mode">Layout Mode</label>
+                    <select id="shape-layout-mode"><option value="freeform">freeform (x, y)</option><option value="flex">flex</option></select>
+                  </div>
+                  <div class="field"><label for="shape-body-shape">Body Silhouette</label>
+                    <select id="shape-body-shape">
+                      <option value="roundedRect">roundedRect</option><option value="capsule">capsule</option>
+                      <option value="circle">circle</option><option value="ellipse">ellipse</option>
+                      <option value="chamfer">chamfer</option><option value="hexagon">hexagon</option>
+                      <option value="octagon">octagon</option><option value="parallelogram">parallelogram</option>
+                      <option value="ticket">ticket</option><option value="arch">arch</option>
+                    </select>
+                  </div>
+                  <div class="field"><label for="shape-accent">Accent Color</label><input id="shape-accent" type="text" value="#2DD4BF" /></div>
+                  <div class="field"><label for="shape-border-color">Border Color</label><input id="shape-border-color" type="text" placeholder="auto" /></div>
+                  <div class="field"><label for="shape-gradient">Gradient End</label><input id="shape-gradient" type="text" placeholder="optional #RRGGBB" /></div>
+                  <div class="field"><label for="shape-font">Font Family</label><input id="shape-font" type="text" value="Segoe UI" /></div>
+                  <div class="field"><label for="shape-font-size">Base Font Size (pt)</label><input id="shape-font-size" type="number" min="6" max="32" step="0.5" value="11" /></div>
+                  <div class="field"><label for="shape-icon-style">Icon Style</label>
+                    <select id="shape-icon-style">
+                      <option value="arrows">arrows</option><option value="chevrons">chevrons</option>
+                      <option value="triangles">triangles</option><option value="minimal">minimal</option>
+                      <option value="customGlyph">customGlyph</option><option value="none">none</option>
+                    </select>
+                  </div>
+                  <div class="field"><label for="shape-dl-icon">Download Glyph</label><input id="shape-dl-icon" type="text" value="▼" /></div>
+                  <div class="field"><label for="shape-ul-icon">Upload Glyph</label><input id="shape-ul-icon" type="text" value="▲" /></div>
+                </div>
+                <div class="v2-elements-head">
+                  <strong>Freeform Elements (x / y / w / h / format)</strong>
+                  <button id="v2-add-element" class="btn btn-sm" type="button">+ Add Element</button>
+                </div>
+                <div id="v2-elements" class="v2-elements"></div>
+              </details>
             </div>
 
             <div class="builder-preview-col">
@@ -498,6 +569,193 @@
       </div>
     </section>
 
+    <section id="docs" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Technical Documentation (v0.5.0)</h2>
+          <p>Everything under the hood: architecture, crate boundaries, cross-platform backends, Schema v2 JSON contracts, security model, community approval flow, auto-update, and operations.</p>
+        </div>
+
+        <div class="docs-layout">
+          <nav class="docs-toc" aria-label="Documentation sections">
+            <a href="#doc-arch">1. Architecture &amp; invariants</a>
+            <a href="#doc-platform">2. Windows &amp; Linux backends</a>
+            <a href="#doc-dataflow">3. Runtime data flow</a>
+            <a href="#doc-shape-v2">4. Shape Schema v2 reference</a>
+            <a href="#doc-theme-v2">5. Theme Schema v2 reference</a>
+            <a href="#doc-market">6. Community Market &amp; approval</a>
+            <a href="#doc-update">7. Auto-update pipeline</a>
+            <a href="#doc-security">8. Security &amp; privacy model</a>
+            <a href="#doc-build">9. Build, lint &amp; test</a>
+            <a href="#doc-troubleshoot">10. Troubleshooting</a>
+            <a href="#doc-release">11. Release gate 0.5.0</a>
+          </nav>
+
+          <div class="docs-body">
+            <article id="doc-arch" class="doc-block">
+              <h3>1. Architecture &amp; non-negotiable invariants</h3>
+              <p>One native binary (<code>speed-network-watch</code>) hosts the GPUI dashboard, floating widget, Win32 tray, hotkeys, and background worker threads. The workspace is a strict 5-crate DAG with no reverse or circular edges:</p>
+              <pre class="doc-code">speed-network-watch-core  (pure domain, #![forbid(unsafe_code)])
+        ▲
+        ├── speed-network-watch-platform  (Win32 FFI + Linux /sys,/proc)
+        ├── speed-network-watch-services  (workers, IO, samplers, HTTP)
+        └── speed-network-watch-ui        (GPUI views, #![forbid(unsafe_code)])
+        ▲
+speed-network-watch-app  (single binary, CLI, tray, runtime pump)</pre>
+              <ul>
+                <li><strong>Zero browser runtime:</strong> no Electron, WebView2, .NET, or OpenSSL DLLs on Windows. Windows TLS uses Schannel via <code>reqwest/native-tls</code>; Linux uses pure-Rust rustls with the platform verifier.</li>
+                <li><strong>Pure crates:</strong> <code>core</code>, <code>services</code>, <code>ui</code> forbid <code>unsafe</code> and contain zero <code>windows::</code> imports.</li>
+                <li><strong>Documented unsafe:</strong> permitted only in <code>platform</code> and designated <code>app</code> shell files, each with a <code>// SAFETY:</code> comment; <code>unsafe_op_in_unsafe_fn = "deny"</code> workspace-wide.</li>
+                <li><strong>Bytes/sec internally:</strong> every speed in <code>core</code> is <code>u64</code> bytes per second; bit/IEC/decimal conversion happens only in <code>core::units</code> at display time.</li>
+                <li><strong>Non-blocking UI thread:</strong> HTTP, ICMP, WLAN, process scans, and disk writes run on worker threads and cross the boundary as owned <code>crossbeam-channel</code> messages.</li>
+                <li><strong>Single env boundary:</strong> app config env vars are read only in <code>services::config</code>.</li>
+              </ul>
+            </article>
+
+            <article id="doc-platform" class="doc-block">
+              <h3>2. Windows &amp; Linux backends</h3>
+              <p><code>speed-network-watch-platform</code> exposes one OS-agnostic facade. Each OS implements the same contract with native primitives:</p>
+              <div class="table-wrap"><table>
+                <thead><tr><th>Capability</th><th>Windows</th><th>Linux</th></tr></thead>
+                <tbody>
+                  <tr><td>NIC byte counters</td><td>IP Helper <code>GetIfTable2</code> / <code>GetIfEntry2</code></td><td><code>/proc/net/dev</code> + <code>/sys/class/net</code></td></tr>
+                  <tr><td>Default route / DNS</td><td>IP Helper + <code>GetNetworkParams</code></td><td><code>/proc/net/route</code> + <code>/etc/resolv.conf</code></td></tr>
+                  <tr><td>ICMP ping / traceroute</td><td><code>IcmpSendEcho2</code></td><td>raw <code>SOCK_DGRAM</code> ICMP sockets</td></tr>
+                  <tr><td>Wi-Fi scan &amp; channels</td><td>WLAN AutoConfig <code>WlanScan</code> / <code>WlanGetNetworkBssList</code></td><td><code>nmcli</code> (piped, no terminal)</td></tr>
+                  <tr><td>Saved Wi-Fi secrets</td><td>DPAPI <code>CryptProtectData</code></td><td>NetworkManager / <code>nmcli</code></td></tr>
+                  <tr><td>Autostart</td><td>Registry Run key</td><td>XDG <code>~/.config/autostart</code></td></tr>
+                  <tr><td>Battery / power</td><td>Win32 Power API</td><td><code>/sys/class/power_supply</code></td></tr>
+                  <tr><td>GPUI backend</td><td>DirectComposition + D3D11</td><td><code>x11</code> / <code>wayland</code> via <code>gpui_platform_linux</code></td></tr>
+                  <tr><td>TLS</td><td>Schannel (<code>native-tls</code>)</td><td>rustls + platform verifier</td></tr>
+                  <tr><td>Window drag / tray shell</td><td>Win32 HWND shell (<code>win32.rs</code>, <code>tray.rs</code>)</td><td>portable stubs + GPUI windowing</td></tr>
+                </tbody>
+              </table></div>
+              <p>The <code>[patch.crates-io]</code> section pins a stable-Rust patch for <code>gpui-macros</code>, <code>gpui-pre-macros</code>, <code>gpui</code>, and <code>gpui_platform_linux</code> that replaces unstable <code>str::trim_prefix</code> with stable <code>strip_prefix</code> (see ADR 0005). Linux builds enable the <code>x11</code> + <code>web-threads</code> features of <code>gpui-kit</code> only on <code>target_os = "linux"</code>, keeping the Windows backend minimal.</p>
+            </article>
+
+            <article id="doc-dataflow" class="doc-block">
+              <h3>3. Runtime data flow</h3>
+              <pre class="doc-code">NIC counters ──► services::sampler (1s tick) ──► core::rate (u64 B/s)
+    │                                                   │
+    ├─► core::stats / history / dataplan (disk)          ▼
+    │                                            RuntimeEvent::Tick
+    └─► services::hardware::HardwareSampler ──► HardwareMetrics (CPU/RAM/GPU/VRAM/disk/battery)
+                                                       │
+GPUI click ──► UiCommand ──► app::runtime (workers) ──► RuntimeEvent ──► AppState ──► Render
+                                                       │
+                services::speedtest (22+ sources) ──────┘</pre>
+              <p>The UI never blocks: <code>UiCommand</code> is an owned enum sent through a type-erased <code>CommandSink</code>; <code>AppRuntime</code> dispatches each command to a worker (or to the GPUI shell for Win32 geometry) and pushes <code>RuntimeEvent</code> messages back through an bounded <code>crossbeam-channel</code> drained by the main event pump. Widget geometry Win32 calls are executed strictly outside <code>cx.update(...)</code> to prevent <code>RefCell&lt;App&gt;</code> re-entrancy.</p>
+            </article>
+
+            <article id="doc-shape-v2" class="doc-block">
+              <h3>4. Shape Schema v2 reference (<code>shapes/*.json</code>)</h3>
+              <p>Schema v2 unlocks literal freeform control: every element has its own coordinates, size, font, color, alignment, and metric format. Files are capped at 64 KB, 64 entries per directory, and strictly validated before loading.</p>
+              <div class="table-wrap"><table>
+                <thead><tr><th>Field</th><th>Type</th><th>Notes</th></tr></thead>
+                <tbody>
+                  <tr><td><code>schema_version</code></td><td>u32</td><td>Currently <code>2</code></td></tr>
+                  <tr><td><code>id</code>, <code>name</code>, <code>author</code></td><td>string</td><td><code>id</code> matches <code>[a-z0-9_-]</code>, 3–64 chars</td></tr>
+                  <tr><td><code>width</code>, <code>height</code></td><td>u32</td><td>Clamped to 80–600 × 22–320 px</td></tr>
+                  <tr><td><code>layout_mode</code></td><td>enum</td><td><code>freeform</code> (absolute x/y) or <code>flex</code> (flow)</td></tr>
+                  <tr><td><code>body_shape</code></td><td>enum</td><td><code>roundedRect, capsule, circle, ellipse, chamfer, hexagon, octagon, parallelogram, ticket, arch</code></td></tr>
+                  <tr><td><code>font_family</code>, <code>font_size_pt</code></td><td>string / f32</td><td>Base typography (6–32 pt)</td></tr>
+                  <tr><td><code>icon_style</code></td><td>enum</td><td><code>arrows, chevrons, triangles, minimal, customGlyph, none</code></td></tr>
+                  <tr><td><code>download_icon</code>, <code>upload_icon</code></td><td>string</td><td>Custom Unicode glyphs (e.g. <code>▼</code>, <code>▲</code>)</td></tr>
+                  <tr><td><code>download_icon_svg</code>, <code>upload_icon_svg</code></td><td>string</td><td>Sanitized inline SVG (no scripts, foreignObject, or external refs)</td></tr>
+                  <tr><td><code>accent_color</code>, <code>border_color</code>, <code>gradient_end</code></td><td>hex</td><td><code>#RRGGBB</code> or <code>#RGB</code></td></tr>
+                  <tr><td><code>elements[]</code></td><td>array</td><td>Positioned widgets; see below</td></tr>
+                </tbody>
+              </table></div>
+              <p><strong>Element fields:</strong> <code>id, kind, x, y, width, height, font_size, font_family, color, bg_color, align, format, prefix, suffix, text, icon_svg, corner_radius, opacity_percent</code>.</p>
+              <p><strong>Element kinds:</strong> <code>download, upload, combined, speed_peak, cpu_percent, ram_percent, ram_used, ram_total, ram_used_total, gpu_percent, gpu_name, gpu_vram, gpu_vram_used, gpu_vram_total, disk_used, disk_free, disk_percent, battery_percent, swap_used, uptime, ping, adapter, status_dot, icon_download, icon_upload, custom_icon, logo, label, separator, sparkline, meter_ram, meter_cpu, meter_gpu, meter_vram, disk_bar</code>.</p>
+              <p><strong>Metric formats:</strong> <code>auto, percent, bytesUsed, usedTotal, percentAndUsed, speed, raw</code> — so RAM and VRAM can show <code>9.2 GB</code> or <code>9.2 / 16 GB</code> instead of <code>58%</code>, and GPU utilization/VRAM can be placed anywhere on the canvas. Built-in layouts add 20 extra shapes (Capsule, Capsule Stack, Chamfer HUD, Hex Badge, Orbital Ring, Speedometer Arc, Dock Shelf, Telemetry Deck, Matrix Grid, Ledger List, Minimal Hairline, Retro Terminal, Neon Frame, Vertical Bars, Ping &amp; Speed Duo, GPU Monitor Bar, Memory Focus, Clock Speed Bar, Waveform Ribbon, Corner Ribbon) on top of the original 14 = <strong>34 built-in shapes</strong>.</p>
+            </article>
+
+            <article id="doc-theme-v2" class="doc-block">
+              <h3>5. Theme Schema v2 reference (<code>themes/*.json</code>)</h3>
+              <p>Themes control the entire application chrome and widget appearance, including fonts, icon glyphs, SVG logo, relative widget position, and scale.</p>
+              <div class="table-wrap"><table>
+                <thead><tr><th>Group</th><th>Fields</th></tr></thead>
+                <tbody>
+                  <tr><td>Palette</td><td><code>background, sidebar_bg, card_bg, card_alt, active_bg, active_fg, border, border_soft, text, text_muted, accent, download, upload, success, warning, danger</code></td></tr>
+                  <tr><td>Typography</td><td><code>font_family, numeric_font_family, font_scale_percent</code> (85–135)</td></tr>
+                  <tr><td>Shape</td><td><code>card_radius</code> (0–28)</td></tr>
+                  <tr><td>Icons</td><td><code>icon_download, icon_upload, icon_cpu, icon_ram, icon_gpu, logo_svg</code></td></tr>
+                  <tr><td>Widget placement</td><td><code>widget_bg, widget_dl_color, widget_ul_color, widget_rel_x, widget_rel_y, widget_scale_percent</code></td></tr>
+                  <tr><td>Metadata</td><td><code>schema_version, id, name, author, author_url, is_dark, tags, min_app_version</code></td></tr>
+                </tbody>
+              </table></div>
+              <p>All themes are checked with a WCAG AA contrast calculation (≥ 4.5:1) for text on background, text on card, active foreground on active background, accent on card, and download/upload on card. Live ratios are displayed in the web JSON Builder and in the in-app Theme Studio.</p>
+            </article>
+
+            <article id="doc-market" class="doc-block">
+              <h3>6. Community Market &amp; approval workflow</h3>
+              <p>The in-app <strong>Community &amp; Market</strong> page ships with an offline-bundled catalog (<code>community/catalog.json</code>) and can sync the authoritative HTTPS catalog from the official repository. Entries are validated before display or installation: unique IDs, GitHub author URL, schema version, embedded theme/shape payload, WCAG AA contrast, SVG sanitization, and size limits.</p>
+              <ol>
+                <li>Design in the in-app <strong>Shape &amp; Theme Studio</strong> or the web JSON Builder and copy the Schema v2 JSON.</li>
+                <li>Submit via the prefilled GitHub Issue form or a Pull Request that adds your entry to <code>community/catalog.json</code>.</li>
+                <li>Maintainer <strong>@primahagantha</strong> reviews contrast, SVG safety, bounds, and version compatibility.</li>
+                <li>Once merged, users click <strong>Sync Catalog</strong> and <strong>Install</strong> — the asset is saved locally with atomic writes and backup, then activated immediately. No silent remote downloads.</li>
+              </ol>
+              <p><a href="https://github.com/primahagantha/speed-network-watch/blob/master/community/catalog.json">Inspect community/catalog.json &rarr;</a></p>
+            </article>
+
+            <article id="doc-update" class="doc-block">
+              <h3>7. Auto-update pipeline</h3>
+              <p>When <em>Check for updates automatically</em> is enabled, the app queries the GitHub Releases API for <code>primahagantha/speed-network-watch</code> on startup (12 s delayed) and on demand. The update card shows the new version, publish date, release notes, and available asset names.</p>
+              <ul>
+                <li><strong>Download:</strong> only assets whose <code>browser_download_url</code> starts with <code>https://github.com/primahagantha/speed-network-watch/releases/download/</code> are eligible; Windows picks <code>.exe</code> / <code>.msi</code>, Linux picks <code>.AppImage</code> / <code>.deb</code> / <code>.tar.gz</code>. Max 180 MB, streamed to a <code>.part</code> file with live progress, then atomically renamed into <code>config_dir/updates</code>.</li>
+                <li><strong>Install:</strong> only files inside <code>config_dir/updates</code> can be launched. Windows runs the <code>.exe</code> or <code>msiexec /i</code> directly (no shell); Linux launches <code>.AppImage</code> or prints the exact path for <code>.deb</code>/tarball package installation. No elevated silent installs.</li>
+                <li><strong>Privacy:</strong> update checks send no usage telemetry — just the standard GitHub API request with a <code>speed-network-watch/&lt;version&gt;</code> user agent.</li>
+              </ul>
+            </article>
+
+            <article id="doc-security" class="doc-block">
+              <h3>8. Security &amp; privacy model</h3>
+              <ul>
+                <li><strong>Zero telemetry, zero paywalls:</strong> every feature is unlocked; no subscriptions, ads, promo URL openers, or device fingerprinting.</li>
+                <li><strong>Link allowlist:</strong> external URLs open only in the user's browser on explicit click and must match the official repo, GitHub Pages site, or author profile.</li>
+                <li><strong>Asset safety:</strong> symlinks, path traversal, non-regular files, oversized files, duplicate IDs, and unsafe SVG constructs are rejected; writes use atomic temp + backup.</li>
+                <li><strong>Secret hygiene:</strong> Wi-Fi passwords are held in <code>zeroize::SecretString</code>, redacted from crash/log output, clipboard auto-cleared, and never written to settings.</li>
+                <li><strong>Honest metrics:</strong> real CPU/RAM/GPU/VRAM/disk/battery via <code>sysinfo</code>; Windows per-process live B/s requires ETW + Administrator and is disclosed, never faked.</li>
+                <li><strong>Activity log:</strong> local log tail classifies ERROR, WARN, OK, and INFO, with redaction, filtering, export, and the Speed Network Watch logo.</li>
+              </ul>
+            </article>
+
+            <article id="doc-build" class="doc-block">
+              <h3>9. Build, lint &amp; test commands</h3>
+              <pre class="doc-code">cargo ck                                       # check --workspace --all-targets
+cargo pure-test                                # core + platform + services tests
+cargo test --workspace                         # all workspace tests
+cargo fmt --all -- --check                     # rustfmt gate
+cargo ci-gate                                  # clippy --workspace --all-targets -- -D warnings
+python scripts/check-policy.py                 # safety, privacy, path &amp; telemetry gate
+python scripts/check-version-sync.py           # SemVer sync across Cargo/lock/release-gate
+cargo build --release -p speed-network-watch-app</pre>
+              <p>Prerequisites: Rust 1.85+ (stable). On Linux, install your display server development packages (X11/Wayland) and a C toolchain for GPUI's native dependencies. Conventional Commits and SemVer 2.0.0 are enforced by <code>.githooks</code> and CI.</p>
+            </article>
+
+            <article id="doc-troubleshoot" class="doc-block">
+              <h3>10. Troubleshooting</h3>
+              <ul>
+                <li><strong>Wi-Fi Channel Analyzer: "Windows requires Location permission (code 5)"</strong> — Windows hides BSSID and channel numbers unless Location access is granted. Click <em>Allow Location Access</em> in the banner (calls WinRT <code>Geolocator.RequestAccessAsync</code> on a worker thread) or <em>Open Location Settings</em> (<code>ms-settings:privacy-location</code>). SSIDs and signal strength still appear without it, and the app rescans automatically after permission is granted.</li>
+                <li><strong>No nearby networks on a desktop with no Wi-Fi card</strong> — expected; the Channel Analyzer requires a wireless adapter.</li>
+                <li><strong>Per-process live bytes/sec</strong> — Windows restricts this to ETW + Administrator; the app shows real system CPU/RAM/GPU instead of fabricating numbers.</li>
+                <li><strong>Custom asset not listed</strong> — open Community &amp; Docs to see the exact validation error. Drop JSON into <code>%APPDATA%\SpeedNetworkWatch\shapes</code> or <code>...\themes</code>, then click <em>Reload Custom</em>.</li>
+              </ul>
+            </article>
+
+            <article id="doc-release" class="doc-block">
+              <h3>11. Release gate 0.5.0 &amp; contributors</h3>
+              <p>Version <strong>0.5.0</strong> is coordinated across <code>Cargo.toml</code>, <code>Cargo.lock</code>, and <code>release-gate.json</code>. Routine commits run CI checks only; a public release is published only when the maintainer sets <code>"release_enabled": true</code> in <code>release-gate.json</code>, and the gate is closed immediately afterward.</p>
+              <p>The release workflow builds <strong>Windows</strong> (NSIS per-user Setup EXE, portable ZIP, standalone EXE) and <strong>Linux</strong> (AppImage, deb, portable tar.gz, standalone binary) assets plus <code>SHA256SUMS.txt</code>. Every release begins with a download/signing matrix, followed by categorized changes where each line names the <strong>action</strong> (Added / Updated / Fixed / Deleted / Documented / CI), the <strong>area</strong> (scope), linked PR/issue numbers, and an inline <code>— thanks @contributor!</code> credit generated by <code>scripts/generate-release-notes.py</code> from commits, PRs, issues and git trailers.</p>
+              <p>Speed Network Watch is authored and maintained by <a href="https://github.com/primahagantha">@primahagantha</a>. Thank you to every contributor who reports bugs, translates strings, submits community themes/shapes, improves docs, or sends code — your work is credited in <a href="https://github.com/primahagantha/speed-network-watch/graphs/contributors">Contributors</a> and <a href="https://github.com/primahagantha/speed-network-watch/blob/master/CHANGELOG.md">CHANGELOG.md</a>.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="community" class="section" style="border-bottom:0">
       <div class="container">
         <div class="section-head">
@@ -536,6 +794,7 @@
       <span>Speed Network Watch &middot; MIT OR Apache-2.0 &middot; Built with Rust + GPUI</span>
       <div class="footer-links">
         <a href="https://github.com/primahagantha/speed-network-watch">GitHub</a>
+        <a href="#docs">Technical Docs</a>
         <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/spec/features-matrix.md">Feature Matrix</a>
         <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/distribution.md">Distribution</a>
         <a href="https://github.com/primahagantha/speed-network-watch/blob/master/SECURITY.md">Security</a>

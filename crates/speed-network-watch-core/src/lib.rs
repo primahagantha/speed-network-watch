@@ -8,11 +8,13 @@
 #![forbid(unsafe_code)]
 
 pub mod adapter;
+pub mod community_market;
 pub mod connections;
 pub mod csv;
 pub mod custom_assets;
 pub mod dataplan;
 pub mod diagnostics;
+pub mod hardware;
 pub mod i18n;
 pub mod lan;
 pub mod nic_source;
@@ -22,6 +24,7 @@ pub mod secret;
 pub mod selection;
 pub mod settings;
 pub mod speedtest;
+pub mod speedtest_servers;
 pub mod stats;
 pub mod units;
 pub mod wifi_analyzer;

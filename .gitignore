@@ -68,6 +68,8 @@ __pycache__/
 /dist/unpacked/*.dll
 /dist/unpacked/*.pdb
 /dist/unpacked/*.zip
+/dist/unpacked/LICENSE
+/dist/unpacked/README.md
 !dist/unpacked/icon.ico
 !dist/unpacked/*.bat
 !dist/unpacked/README-QUICKSTART.txt

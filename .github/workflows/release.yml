@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Tag or release version (e.g. v0.1.0)"
+        description: "Tag or release version (e.g. v0.5.0)"
         required: false
-        default: "v0.1.0"
+        default: "v0.5.0"
       force_release:
         description: "Bypass release-gate.json and force release"
         required: false
@@ -31,6 +31,7 @@ jobs:
     outputs:
       release_enabled: ${{ steps.gate.outputs.release_enabled }}
       tag_name: ${{ steps.gate.outputs.tag_name }}
+      raw_version: ${{ steps.gate.outputs.raw_version }}
       is_prerelease: ${{ steps.gate.outputs.is_prerelease }}
     steps:
       - name: Checkout repository
@@ -57,12 +58,13 @@ jobs:
           }
 
           if [ "${INPUT_FORCE:-false}" = "true" ]; then
-            TAG="${INPUT_TAG:-v0.1.0}"
+            TAG="${INPUT_TAG:-v0.5.0}"
             [[ "$TAG" =~ ^v ]] || TAG="v$TAG"
             validate_tag "$TAG"
             [[ "$TAG" =~ - ]] && PRERELEASE="true" || PRERELEASE="false"
             echo "release_enabled=true" >> "$GITHUB_OUTPUT"
             echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
+            echo "raw_version=${TAG#v}" >> "$GITHUB_OUTPUT"
             echo "is_prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -70,13 +72,14 @@ jobs:
           if [ ! -f "release-gate.json" ]; then
             echo "::warning::release-gate.json not found; release publishing stays disabled."
             echo "release_enabled=false" >> "$GITHUB_OUTPUT"
-            echo "tag_name=v0.1.0" >> "$GITHUB_OUTPUT"
+            echo "tag_name=v0.5.0" >> "$GITHUB_OUTPUT"
+            echo "raw_version=0.5.0" >> "$GITHUB_OUTPUT"
             echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           ENABLED=$(jq -r '.release_enabled // false' release-gate.json)
-          VERSION=$(jq -r '.version // "0.1.0"' release-gate.json)
+          VERSION=$(jq -r '.version // "0.5.0"' release-gate.json)
           ALLOW_PRE=$(jq -r '.allow_prerelease // false' release-gate.json)
 
           if [[ "$EVENT_REF" == refs/tags/* ]]; then
@@ -92,6 +95,7 @@ jobs:
 
           echo "release_enabled=$ENABLED" >> "$GITHUB_OUTPUT"
           echo "tag_name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "raw_version=${VERSION#v}" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
 
           if [ "$ENABLED" != "true" ]; then
@@ -101,11 +105,11 @@ jobs:
           fi
 
   build-windows:
-    name: Build Windows x64 Release
+    name: Build Windows x64 Release (EXE + Installer + Portable)
     needs: [check-gate]
     if: needs.check-gate.outputs.release_enabled == 'true'
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -182,11 +186,35 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
           Compress-Archive -Path "$staging/*" -DestinationPath "dist/SpeedNetworkWatch-$($env:TAG)-windows-x64.zip" -Force
 
+      - name: Build NSIS per-user installer
+        shell: pwsh
+        env:
+          RAW_VERSION: ${{ needs.check-gate.outputs.raw_version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis) {
+            throw "makensis not found on windows-latest runner"
+          }
+          & makensis "/DAPP_VERSION=$env:RAW_VERSION" "scripts\installer.nsi"
+          $setup = "dist\SpeedNetworkWatch-Setup-$env:RAW_VERSION-windows-x64.exe"
+          if (-not (Test-Path $setup)) {
+            throw "NSIS installer was not produced: $setup"
+          }
+          Write-Host "Built installer: $setup"
+
       - name: Upload Windows portable archive
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-portable
           path: dist/SpeedNetworkWatch-*-windows-x64.zip
+          if-no-files-found: error
+
+      - name: Upload Windows NSIS installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-installer
+          path: dist/SpeedNetworkWatch-Setup-*-windows-x64.exe
           if-no-files-found: error
 
       - name: Upload standalone executable
@@ -196,14 +224,84 @@ jobs:
           path: target/release/speed-network-watch.exe
           if-no-files-found: error
 
-  publish-release:
-    name: Publish GitHub Release
-    needs: [check-gate, build-windows]
+  build-linux:
+    name: Build Linux x64 Release (AppImage + deb + tar.gz + binary)
+    needs: [check-gate]
     if: needs.check-gate.outputs.release_enabled == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev cmake clang libx11-dev libxkbcommon-dev \
+            libwayland-dev libfontconfig1-dev libasound2-dev \
+            libgtk-3-dev zlib1g-dev dpkg-dev libfuse2 || true
+          # Prefer distro appimagetool; otherwise fetch the official AppImageKit tool.
+          if ! command -v appimagetool >/dev/null 2>&1; then
+            curl -fsSL -o /tmp/appimagetool-x86_64.AppImage \
+              https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+            chmod +x /tmp/appimagetool-x86_64.AppImage
+            sudo install -m 0755 /tmp/appimagetool-x86_64.AppImage /usr/local/bin/appimagetool
+          fi
+          appimagetool --version || true
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          prefix-key: "rust-release-linux"
+
+      - name: Check & test Linux crates
+        run: |
+          cargo fmt --all -- --check
+          cargo test -p speed-network-watch-core -p speed-network-watch-platform -p speed-network-watch-services
+          cargo check --workspace --all-targets
+
+      - name: Build release binary
+        run: cargo build --release -p speed-network-watch-app --bin speed-network-watch
+
+      - name: Smoke-test release binary
+        run: |
+          ./target/release/speed-network-watch --version
+          ./target/release/speed-network-watch --self-test --config-dir /tmp/snw-linux-selftest | head -20
+
+      - name: Package Linux assets
+        env:
+          TAG: ${{ needs.check-gate.outputs.tag_name }}
+        run: bash scripts/package-linux.sh "$TAG" target/release/speed-network-watch
+
+      - name: Upload Linux release assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-release
+          path: |
+            dist/SpeedNetworkWatch-*-linux-x64.AppImage
+            dist/SpeedNetworkWatch-*-linux-x64.deb
+            dist/SpeedNetworkWatch-*-linux-x64.tar.gz
+            dist/speed-network-watch-linux-x64
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [check-gate, build-windows, build-linux]
+    if: needs.check-gate.outputs.release_enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -211,25 +309,33 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Download portable archive
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Download all built assets
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: windows-portable
+          merge-multiple: true
           path: release-assets
 
-      - name: Download standalone binary
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: windows-exe
-          path: release-assets
-
-      - name: Generate SHA256SUMS.txt
+      - name: Normalize asset names & generate SHA256SUMS.txt
         working-directory: release-assets
+        env:
+          TAG: ${{ needs.check-gate.outputs.tag_name }}
         run: |
-          sha256sum SpeedNetworkWatch-*.zip speed-network-watch.exe > SHA256SUMS.txt
+          set -euo pipefail
+          # Give the standalone Windows exe a versioned, unambiguous release name.
+          if [ -f speed-network-watch.exe ]; then
+            cp speed-network-watch.exe "SpeedNetworkWatch-${TAG}-windows-x64-standalone.exe"
+            rm speed-network-watch.exe
+          fi
+          ls -la
+          sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Generate release notes
+      - name: Generate contributor-credited release notes
         env:
           TAG: ${{ needs.check-gate.outputs.tag_name }}
         run: |
@@ -240,12 +346,10 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
-            release-assets/SpeedNetworkWatch-*.zip
-            release-assets/speed-network-watch.exe
-            release-assets/SHA256SUMS.txt
+            release-assets/*
           name: ${{ needs.check-gate.outputs.is_prerelease == 'true' && format('Speed Network Watch Pre-Release {0}', needs.check-gate.outputs.tag_name) || format('Speed Network Watch {0}', needs.check-gate.outputs.tag_name) }}
           tag_name: ${{ needs.check-gate.outputs.tag_name }}
           body_path: release-notes.md
-          generate_release_notes: true
+          generate_release_notes: false
           draft: false
           prerelease: ${{ needs.check-gate.outputs.is_prerelease == 'true' }}

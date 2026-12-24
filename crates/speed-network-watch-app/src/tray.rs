@@ -680,26 +680,39 @@ mod imp {
             WidgetLayout::BadgeIcon => ("Lencana Ringkas", "Badge Icon"),
             WidgetLayout::DualSpark => ("Grafik Ganda", "Dual Spark"),
             WidgetLayout::CompactHud => ("HUD Ringkas", "Compact HUD"),
+            WidgetLayout::Capsule => ("Kapsul", "Capsule"),
+            WidgetLayout::CapsuleStack => ("Tumpuk Kapsul", "Capsule Stack"),
+            WidgetLayout::ChamferHud => ("HUD Miring", "Chamfer HUD"),
+            WidgetLayout::HexBadge => ("Lencana Heksagon", "Hex Badge"),
+            WidgetLayout::OrbitalRing => ("Cincin Orbit", "Orbital Ring"),
+            WidgetLayout::SpeedometerArc => ("Lengkung Speedometer", "Speedometer Arc"),
+            WidgetLayout::DockShelf => ("Rak Dock", "Dock Shelf"),
+            WidgetLayout::TelemetryDeck => ("Dek Telemetri", "Telemetry Deck"),
+            WidgetLayout::MatrixGrid => ("Grid Matriks", "Matrix Grid"),
+            WidgetLayout::LedgerList => ("Daftar Buku Besar", "Ledger List"),
+            WidgetLayout::MinimalHairline => ("Garis Minimalis", "Minimal Hairline"),
+            WidgetLayout::RetroTerminal => ("Terminal Retro", "Retro Terminal"),
+            WidgetLayout::NeonFrame => ("Bingkai Neon", "Neon Frame"),
+            WidgetLayout::VerticalBars => ("Batang Vertikal", "Vertical Bars"),
+            WidgetLayout::PingSpeedDuo => ("Duo Ping & Kecepatan", "Ping & Speed Duo"),
+            WidgetLayout::GpuMonitorBar => ("Bar Monitor GPU", "GPU Monitor Bar"),
+            WidgetLayout::MemoryFocus => ("Fokus Memori", "Memory Focus"),
+            WidgetLayout::ClockSpeedBar => ("Bar Jam & Kecepatan", "Clock Speed Bar"),
+            WidgetLayout::WaveformRibbon => ("Pita Gelombang", "Waveform Ribbon"),
+            WidgetLayout::CornerRibbon => ("Pita Sudut", "Corner Ribbon"),
             WidgetLayout::Custom => ("Bentuk Kustom", "Custom Shape"),
         }
     }
 
     fn skin_label(skin: AppSkin) -> (&'static str, &'static str) {
-        match skin {
-            AppSkin::Graphite => ("Graphite (Gelap)", "Graphite (Dark)"),
-            AppSkin::Paper => ("Paper (Terang)", "Paper (Light)"),
-            AppSkin::Nord => ("Nord", "Nord"),
-            AppSkin::Dracula => ("Dracula", "Dracula"),
-            AppSkin::TokyoNight => ("Tokyo Night", "Tokyo Night"),
-            AppSkin::Catppuccin => ("Catppuccin", "Catppuccin"),
-            AppSkin::SolarizedDark => ("Solarized Dark", "Solarized Dark"),
-            AppSkin::Forest => ("Forest", "Forest"),
-            AppSkin::Ocean => ("Ocean", "Ocean"),
-            AppSkin::Sunset => ("Sunset", "Sunset"),
-            AppSkin::RosePine => ("Rose Pine", "Rose Pine"),
-            AppSkin::Mono => ("Mono", "Mono"),
-            AppSkin::Custom => ("Tema Kustom", "Custom Theme"),
-        }
+        let en = speed_network_watch_ui::theme::skin_label(skin);
+        let id = match skin {
+            AppSkin::Graphite => "Graphite (Gelap)",
+            AppSkin::Paper => "Paper (Terang)",
+            AppSkin::Custom => "Tema Kustom",
+            _ => en,
+        };
+        (id, en)
     }
 
     fn dispatch_menu_cmd(id: usize) {

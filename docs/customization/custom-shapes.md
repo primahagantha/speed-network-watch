@@ -121,3 +121,17 @@ Starter files are also checked into [`examples/shapes/`](../../examples/shapes/)
    ```
 4. Open a Pull Request using `.github/PULL_REQUEST_TEMPLATE.md` (with commit message `feat(docs): add <name> example widget shape` or similar Conventional Commit), or share it via the **Submit Theme or Shape** issue template.
 5. Attach a screenshot if possible showing the shape rendered at `100%` scale on Windows 10 or 11.
+
+## Schema v2 — Freeform Elements & Silhouettes (v0.5.0)
+
+`schema_version: 2` unlocks literal widget design (v1 files still load unchanged):
+
+- `layout_mode`: `"freeform"` (absolute `x`/`y` coordinates) or `"flex"`
+- `body_shape`: `roundedRect`, `capsule`, `circle`, `ellipse`, `chamfer`, `hexagon`, `octagon`, `parallelogram`, `ticket`, `arch`
+- `font_family`, `font_size_pt`, `icon_style`, `download_icon`, `upload_icon`, `download_icon_svg`, `upload_icon_svg`
+- `accent_color`, `border_color`, `gradient_end`
+- `elements[]`: each with `id`, `kind`, `x`, `y`, `width`, `height`, `font_size`, `font_family`, `color`, `bg_color`, `align`, `format`, `prefix`, `suffix`, `text`, `icon_svg`, `corner_radius`, `opacity_percent`
+
+Element `format` supports `auto`, `percent`, `bytesUsed`, `usedTotal`, `percentAndUsed`, `speed`, `raw` — so RAM/VRAM can show `9.2 GB` or `9.2 / 16 GB` instead of a percentage, and GPU/VRAM/disk/battery/uptime can be positioned anywhere.
+
+Use the in-app **Shape & Theme Studio** to nudge/resize elements by pixel and save directly, the [web JSON Builder](https://primahagantha.github.io/speed-network-watch/#builder) for a visual starter, or browse ready-made freeform shapes in **Community & Market**. Full field tables live in the [technical docs](https://primahagantha.github.io/speed-network-watch/#doc-shape-v2).

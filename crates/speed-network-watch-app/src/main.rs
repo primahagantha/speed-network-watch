@@ -458,7 +458,17 @@ fn main() -> anyhow::Result<()> {
                         if matches!(evt, RuntimeEvent::CustomAssetsLoaded { .. }) {
                             reapply_custom_skin = true;
                         }
+                        let rescan_after_location = matches!(
+                            &evt,
+                            RuntimeEvent::LocationAccessResult {
+                                allowed: true,
+                                error: None
+                            }
+                        );
                         state_pump.update(cx, |st, _| apply_event(st, evt));
+                        if rescan_after_location {
+                            runtime_shell.lock().handle_command(UiCommand::ScanNearbyWifi);
+                        }
                     }
                     if reapply_custom_skin {
                         let (skin, custom) = {
@@ -1303,6 +1313,83 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
         RuntimeEvent::UpdateCheckFinished(res) => {
             st.update_checking = false;
             st.update_status = Some(res);
+        }
+        RuntimeEvent::HardwareUpdated(hw) => {
+            st.cpu_percent = hw.cpu_percent;
+            st.ram_percent = hw.ram_percent;
+            st.hardware = hw;
+        }
+        RuntimeEvent::LocationAccessResult { allowed, error } => {
+            if let Some(err) = error {
+                st.set_banner(
+                    BannerKind::Error,
+                    format!("Izin lokasi gagal diminta: {err}"),
+                );
+            } else if allowed {
+                st.wifi_scanning = true;
+                st.set_banner(
+                    BannerKind::Info,
+                    "Izin Lokasi diberikan. Memindai ulang detail BSSID & channel...",
+                );
+            } else {
+                st.set_banner(
+                    BannerKind::Warning,
+                    "Izin Lokasi belum diberikan. Buka Pengaturan Lokasi Windows untuk detail BSSID & channel.",
+                );
+            }
+        }
+        RuntimeEvent::MarketCatalogUpdated { entries, status } => {
+            st.market_syncing = false;
+            if !entries.is_empty() {
+                st.market_entries = entries;
+            }
+            st.market_status = status;
+        }
+        RuntimeEvent::UpdateDownloadProgress(pct) => {
+            st.update_downloading = pct < 100;
+            st.update_download_pct = pct.min(100);
+        }
+        RuntimeEvent::UpdateDownloaded {
+            version,
+            file_path,
+            file_name,
+        } => {
+            st.update_downloading = false;
+            st.update_download_pct = 100;
+            st.update_ready_to_install = true;
+            st.set_banner(
+                BannerKind::Info,
+                format!(
+                    "Pembaruan v{version} berhasil diunduh ({file_name} di {}). Klik Instal Sekarang.",
+                    file_path.display()
+                ),
+            );
+        }
+        RuntimeEvent::UpdateInstallFinished { message, is_error } => {
+            st.update_installing = false;
+            st.set_banner(
+                if is_error {
+                    BannerKind::Error
+                } else {
+                    BannerKind::Info
+                },
+                message,
+            );
+        }
+        RuntimeEvent::SpeedTestSourcesRanked(ranked) => {
+            st.speedtest_ranking = false;
+            let count = ranked.len();
+            st.speedtest_latencies = ranked;
+            st.set_banner(
+                BannerKind::Info,
+                format!("{count} sumber speedtest berhasil diukur latensinya."),
+            );
+        }
+        RuntimeEvent::ActivityLogsExported(path) => {
+            st.set_banner(
+                BannerKind::Info,
+                format!("Log aktivitas diekspor ke {}", path.display()),
+            );
         }
         RuntimeEvent::SysMetricsUpdated {
             cpu_percent,

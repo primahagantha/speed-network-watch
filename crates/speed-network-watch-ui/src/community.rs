@@ -1,63 +1,84 @@
-//! Community & Docs page: starter JSON templates, custom asset manager, validation errors,
-//! and curated GitHub links for sharing custom widget shapes and app themes.
+//! Community & Docs page: curated Market catalog (themes & shapes), maintainer approval workflow,
+//! submission links, Schema v2 JSON builders, local asset manager, and full technical docs.
 
+use gpui_kit::base::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, rgb, AnyElement, ClickEvent, ClipboardItem, Context, FontWeight, IntoElement,
+    div, px, rgb, AnyElement, App, ClickEvent, ClipboardItem, Context, FontWeight, IntoElement,
     ParentElement, Styled, Window,
 };
+use speed_network_watch_core::community_market::{
+    build_submission_issue_url, CommunityEntryKind, GITHUB_REPO_URL,
+};
+use speed_network_watch_core::custom_assets::CustomAppTheme;
 use speed_network_watch_core::settings::{AppSkin, Language, WidgetLayout};
 
 use crate::components::{badge, card_shell, page_intro};
-use crate::dashboard::DashboardView;
+use crate::dashboard::{DashboardView, Page};
 use crate::events::UiCommand;
 use crate::state::{AppState, BannerKind};
 use crate::theme::{hex_u32, Palette, NUMERIC_FONT};
 use crate::{apply_skin, t};
 
 const SHAPE_STARTER_JSON: &str = r#"{
-  "schema_version": 1,
-  "id": "compact-ribbon",
-  "name": "Compact Ribbon",
-  "author": "your-handle",
-  "description": "Slim horizontal pill bar showing live download and upload rates.",
-  "width": 210,
-  "height": 30,
-  "corner_radius": 15,
-  "show_sparkline": false,
-  "show_units": true,
-  "show_cpu_ram": false,
-  "orientation": "horizontal",
-  "padding_x": 10,
-  "padding_y": 4,
-  "border_width": 1,
-  "bg_opacity_percent": 92,
-  "slots": ["status_dot", "download", "upload"]
+  "schema_version": 2,
+  "id": "cyber-capsule",
+  "name": "Cyber Capsule",
+  "author": "primahagantha",
+  "description": "Freeform capsule with GPU and RAM bytes readouts.",
+  "width": 248,
+  "height": 66,
+  "corner_radius": 18,
+  "layout_mode": "freeform",
+  "body_shape": "capsule",
+  "font_family": "Segoe UI",
+  "font_size_pt": 11,
+  "icon_style": "customGlyph",
+  "download_icon": "▼",
+  "upload_icon": "▲",
+  "elements": [
+    { "id": "dl", "kind": "download", "x": 28, "y": 10, "width": 100, "height": 22 },
+    { "id": "ul", "kind": "upload", "x": 28, "y": 34, "width": 100, "height": 22 },
+    { "id": "ram", "kind": "ram_percent", "x": 128, "y": 10, "width": 110, "height": 22, "format": "bytesUsed" },
+    { "id": "gpu", "kind": "gpu_percent", "x": 128, "y": 34, "width": 110, "height": 22, "format": "percent" }
+  ]
 }"#;
 
 const THEME_STARTER_JSON: &str = r##"{
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "cyber-slate",
   "name": "Cyber Slate",
-  "author": "your-handle",
+  "author": "primahagantha",
   "is_dark": true,
-  "background": "#0E1117",
-  "sidebar_bg": "#131720",
-  "card_bg": "#181D27",
-  "card_alt": "#222936",
-  "active_bg": "#102A3A",
-  "active_fg": "#7DD3FC",
-  "border": "#2D3648",
-  "border_soft": "#232B3A",
-  "text": "#EEF2F7",
-  "text_muted": "#9AA6B8",
-  "accent": "#38BDF8",
-  "download": "#38BDF8",
-  "upload": "#FBBF24",
-  "success": "#34D399",
-  "warning": "#FCD34D",
-  "danger": "#F87171"
+  "background": "#0B1220",
+  "sidebar_bg": "#080D18",
+  "card_bg": "#121C30",
+  "card_alt": "#182640",
+  "active_bg": "#1D3B4A",
+  "active_fg": "#5EEAD4",
+  "border": "#233550",
+  "border_soft": "#19283F",
+  "text": "#F1F5F9",
+  "text_muted": "#A5B8CE",
+  "accent": "#2DD4BF",
+  "download": "#34D399",
+  "upload": "#A78BFA",
+  "success": "#4ADE80",
+  "warning": "#FBBF24",
+  "danger": "#FB7185",
+  "font_family": "Inter",
+  "numeric_font_family": "JetBrains Mono",
+  "font_scale_percent": 105,
+  "card_radius": 16,
+  "icon_download": "▼",
+  "icon_upload": "▲",
+  "icon_cpu": "◈",
+  "icon_ram": "▤",
+  "icon_gpu": "✦",
+  "widget_rel_x": 0.94,
+  "widget_rel_y": 0.02,
+  "widget_scale_percent": 100
 }"##;
 
 pub fn render_community(
@@ -68,6 +89,12 @@ pub fn render_community(
 ) -> impl IntoElement {
     let links: &[(&str, &str, &str, &str)] = &[
         (
+            "author",
+            "Profil @primahagantha",
+            "Author @primahagantha",
+            "https://github.com/primahagantha/",
+        ),
+        (
             "repo",
             "Repositori GitHub",
             "GitHub Repository",
@@ -75,9 +102,27 @@ pub fn render_community(
         ),
         (
             "docs",
-            "Situs & Dokumentasi",
-            "Website & Docs",
+            "Dokumentasi Teknis Web",
+            "Web Technical Docs",
             "https://primahagantha.github.io/speed-network-watch/",
+        ),
+        (
+            "custom",
+            "Panduan Tema & Bentuk",
+            "Theme & Shape Guide",
+            "https://github.com/primahagantha/speed-network-watch/blob/master/docs/customization/custom-themes.md",
+        ),
+        (
+            "adr",
+            "Arsitektur & ADR",
+            "Architecture & ADRs",
+            "https://github.com/primahagantha/speed-network-watch/tree/master/docs/adr",
+        ),
+        (
+            "contrib",
+            "Panduan Kontributor",
+            "Contributing Guide",
+            "https://github.com/primahagantha/speed-network-watch/blob/master/CONTRIBUTING.md",
         ),
         (
             "disc",
@@ -87,8 +132,8 @@ pub fn render_community(
         ),
         (
             "pr",
-            "Kirim Bentuk / Tema (PR)",
-            "Submit Shape / Theme PR",
+            "Kirim PR Tema / Bentuk",
+            "Submit Theme / Shape PR",
             "https://github.com/primahagantha/speed-network-watch/pulls",
         ),
         (
@@ -105,7 +150,195 @@ pub fn render_community(
         ),
     ];
 
-    let quick_actions = card_shell(p)
+    // ---- Market catalog browser ----
+    let entries: Vec<AnyElement> = s
+        .market_entries
+        .iter()
+        .take(60)
+        .enumerate()
+        .map(|(i, entry)| {
+            let eid = entry.id.clone();
+            let kind = entry.kind;
+            let is_theme = kind == CommunityEntryKind::Theme;
+            let (sw_bg, sw_ac) = entry
+                .theme
+                .as_ref()
+                .and_then(|v| serde_json::from_value::<CustomAppTheme>(v.clone()).ok())
+                .map(|th| {
+                    (
+                        hex_u32(&th.background, p.background),
+                        hex_u32(&th.accent, p.accent),
+                    )
+                })
+                .unwrap_or((p.card_alt, p.accent));
+            let active = if is_theme {
+                s.settings.app_skin == AppSkin::Custom
+                    && s.settings.custom_theme_id.as_deref() == Some(eid.as_str())
+            } else {
+                s.settings.widget.layout == WidgetLayout::Custom
+                    && s.settings.widget.custom_shape_id.as_deref() == Some(eid.as_str())
+            };
+            let payload = if is_theme {
+                entry.theme.clone()
+            } else {
+                entry.shape.clone()
+            }
+            .map(|v| serde_json::to_string_pretty(&v).unwrap_or_default())
+            .unwrap_or_default();
+            let submit_url = build_submission_issue_url(&entry.name, &payload);
+            let author_url = if entry.author_url.is_empty() {
+                "https://github.com/primahagantha/".to_owned()
+            } else {
+                entry.author_url.clone()
+            };
+
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .rounded_md()
+                .bg(rgb(p.card_alt))
+                .border_1()
+                .border_color(rgb(if active { p.accent } else { p.border_soft }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(24.))
+                                .h(px(24.))
+                                .rounded_sm()
+                                .flex_shrink_0()
+                                .bg(rgb(sw_bg))
+                                .border_2()
+                                .border_color(rgb(sw_ac)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .truncate()
+                                        .child(format!(
+                                            "{}  {}",
+                                            entry.name,
+                                            if entry.featured { "★" } else { "" }
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(p.text_muted))
+                                        .truncate()
+                                        .child(format!(
+                                            "@{} · {}",
+                                            entry.author,
+                                            if is_theme {
+                                                t(lang, "Tema", "Theme")
+                                            } else {
+                                                t(lang, "Bentuk", "Shape")
+                                            }
+                                        )),
+                                ),
+                        )
+                        .child(badge(format!("v{}", entry.min_app_version), p.tag_info)),
+                )
+                .when(!entry.description.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.text_muted))
+                            .child(entry.description.clone()),
+                    )
+                })
+                .when(!entry.tags.is_empty(), |d| {
+                    d.child(
+                        div().flex().flex_row().flex_wrap().gap_1().children(
+                            entry
+                                .tags
+                                .iter()
+                                .take(6)
+                                .map(|tag| badge(tag.clone(), p.tag_ok)),
+                        ),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            Button::new(("market-apply", i))
+                                .outline()
+                                .compact()
+                                .when(active, |b| b.primary())
+                                .label(if active {
+                                    t(lang, "Terpasang", "Installed")
+                                } else {
+                                    t(lang, "Pasang", "Install")
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let st = this.state.clone();
+                                    let id = eid.clone();
+                                    st.update(cx, |s, _| {
+                                        if is_theme {
+                                            s.send(UiCommand::ApplyMarketTheme(id.clone()));
+                                        } else {
+                                            s.send(UiCommand::ApplyMarketShape(id.clone()));
+                                        }
+                                    });
+                                })),
+                        )
+                        .child(
+                            Button::new(("market-copy", i))
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Salin JSON", "Copy JSON"))
+                                .on_click(
+                                    move |_ev: &ClickEvent, _w: &mut Window, cx: &mut App| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            payload.clone(),
+                                        ));
+                                    },
+                                ),
+                        )
+                        .child(
+                            Button::new(("market-author", i))
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Penulis", "Author"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.state
+                                        .read(cx)
+                                        .send(UiCommand::OpenCommunityUrl(author_url.clone()));
+                                })),
+                        )
+                        .child(
+                            Button::new(("market-submit-similar", i))
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Kirim Varian", "Submit Variant"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.state
+                                        .read(cx)
+                                        .send(UiCommand::OpenCommunityUrl(submit_url.clone()));
+                                })),
+                        ),
+                )
+                .into_any_element()
+        })
+        .collect();
+
+    let market_card = card_shell(p)
         .w_full()
         .min_w_0()
         .flex_col()
@@ -124,13 +357,17 @@ pub fn render_community(
                         .gap_1()
                         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
                             lang,
-                            "Folder Bentuk & Tema Kustom Lokal",
-                            "Local Custom Shapes & Themes Folders",
+                            "Market Tema & Bentuk Komunitas",
+                            "Community Theme & Shape Market",
                         )))
-                        .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
-                            lang,
-                            "Taruh file JSON valid di folder shapes atau themes, lalu klik Muat Ulang.",
-                            "Drop valid JSON files into the shapes or themes folder, then click Reload Custom.",
+                        .child(div().text_xs().text_color(rgb(p.text_muted)).child(format!(
+                            "{} · {}",
+                            t(
+                                lang,
+                                "Kurasi @primahagantha, tervalidasi WCAG AA & SVG aman",
+                                "Curated by @primahagantha, WCAG AA & safe-SVG validated"
+                            ),
+                            s.market_entries.len()
                         ))),
                 )
                 .child(
@@ -140,27 +377,80 @@ pub fn render_community(
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            badge(
-                                format!(
-                                    "{} {}",
-                                    s.custom_shapes.len(),
-                                    t(lang, "bentuk", "shapes")
-                                ),
-                                p.tag_info,
-                            ),
+                            Button::new("market-sync")
+                                .outline()
+                                .compact()
+                                .disabled(s.market_syncing)
+                                .label(if s.market_syncing {
+                                    t(lang, "Menyinkron...", "Syncing...")
+                                } else {
+                                    t(lang, "Sinkron Katalog", "Sync Catalog")
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.update(cx, |s, _| {
+                                        s.market_syncing = true;
+                                        s.send(UiCommand::RefreshMarketCatalog);
+                                    });
+                                })),
                         )
                         .child(
-                            badge(
-                                format!(
-                                    "{} {}",
-                                    s.custom_themes.len(),
-                                    t(lang, "tema", "themes")
-                                ),
-                                p.tag_ok,
-                            ),
+                            Button::new("market-open-studio")
+                                .primary()
+                                .compact()
+                                .label(t(lang, "Buka Studio Editor", "Open Shape & Theme Studio"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.on_nav_clicked(Page::Studio, cx);
+                                })),
                         ),
                 ),
         )
+        .when_some(s.market_status.clone(), |d, status| {
+            d.child(div().text_xs().text_color(rgb(p.text_muted)).child(status))
+        })
+        .child(div().grid().grid_cols(2).gap_3().children(entries));
+
+    let approval_card = card_shell(p)
+        .w_full()
+        .min_w_0()
+        .flex_col()
+        .gap_2()
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+            lang,
+            "Alur Persetujuan Tema Komunitas",
+            "Community Theme Approval Flow",
+        )))
+        .child(bullet_line(
+            p,
+            t(
+                lang,
+                "1. Rancang di Studio atau builder web → Salin JSON Schema v2.",
+                "1. Design in the Studio or web builder → Copy the Schema v2 JSON.",
+            ),
+        ))
+        .child(bullet_line(
+            p,
+            t(
+                lang,
+                "2. Kirim via tombol 'Kirim Tema / Bentuk' (GitHub Issue terisi otomatis) atau Pull Request.",
+                "2. Submit with the 'Submit Theme / Shape' button (prefilled GitHub Issue) or a Pull Request.",
+            ),
+        ))
+        .child(bullet_line(
+            p,
+            t(
+                lang,
+                "3. @primahagantha meninjau kontras WCAG AA (≥4.5:1), keamanan SVG, batas ukuran, dan kompatibilitas versi.",
+                "3. @primahagantha reviews WCAG AA contrast (≥4.5:1), SVG safety, size caps, and version compatibility.",
+            ),
+        ))
+        .child(bullet_line(
+            p,
+            t(
+                lang,
+                "4. Setelah disetujui & digabung ke community/catalog.json, tekan 'Sinkron Katalog' untuk memasang langsung.",
+                "4. Once approved and merged into community/catalog.json, click 'Sync Catalog' to install right from the app.",
+            ),
+        ))
         .child(
             div()
                 .flex()
@@ -168,40 +458,38 @@ pub fn render_community(
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    Button::new("comm-open-shapes")
+                    Button::new("submit-theme-json")
                         .outline()
                         .compact()
-                        .label(t(lang, "Buka Folder Shapes", "Open Shapes Folder"))
+                        .label(t(lang, "Kirim Tema Contoh", "Submit Starter Theme"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.state.read(cx).send(UiCommand::OpenShapesFolder);
+                            let url =
+                                build_submission_issue_url("My Cyber Slate Theme", THEME_STARTER_JSON);
+                            this.state.read(cx).send(UiCommand::OpenCommunityUrl(url));
                         })),
                 )
                 .child(
-                    Button::new("comm-open-themes")
+                    Button::new("submit-shape-json")
                         .outline()
                         .compact()
-                        .label(t(lang, "Buka Folder Themes", "Open Themes Folder"))
+                        .label(t(lang, "Kirim Bentuk Contoh", "Submit Starter Shape"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.state.read(cx).send(UiCommand::OpenThemesFolder);
-                        })),
-                )
-                .child(
-                    Button::new("comm-reload-assets")
-                        .primary()
-                        .compact()
-                        .label(t(lang, "Muat Ulang Kustom", "Reload Custom"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.state.read(cx).send(UiCommand::ReloadCustomAssets);
+                            let url =
+                                build_submission_issue_url("My Cyber Capsule Shape", SHAPE_STARTER_JSON);
+                            this.state.read(cx).send(UiCommand::OpenCommunityUrl(url));
                         })),
                 ),
         );
 
+    // ---- Local custom asset manager ----
     let shape_rows: Vec<AnyElement> = s
         .custom_shapes
         .iter()
         .enumerate()
         .map(|(i, sh)| {
             let sid = sh.id.clone();
+            let sid_del = sid.clone();
+            let body_shape = format!("{:?}", sh.body_shape);
             let active = s.settings.widget.layout == WidgetLayout::Custom
                 && s.settings.widget.custom_shape_id.as_deref() == Some(sid.as_str());
             div()
@@ -232,32 +520,53 @@ pub fn render_community(
                                 .font_family(NUMERIC_FONT)
                                 .truncate()
                                 .child(format!(
-                                    "{} · {}×{} px · r{}",
-                                    sh.id, sh.width, sh.height, sh.corner_radius
+                                    "{} · {}×{} px · {} · {} el",
+                                    sh.id,
+                                    sh.width,
+                                    sh.height,
+                                    body_shape.clone(),
+                                    sh.elements.len()
                                 )),
                         ),
                 )
                 .child(
-                    Button::new(("comm-use-shape", i))
-                        .outline()
-                        .compact()
-                        .label(if active {
-                            t(lang, "Aktif", "Active")
-                        } else {
-                            t(lang, "Pakai", "Apply")
-                        })
-                        .when(active, |b| b.primary())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let id = sid.clone();
-                            let st = this.state.clone();
-                            st.update(cx, |s, cx| {
-                                s.update_settings(cx, |cfg| {
-                                    cfg.widget.layout = WidgetLayout::Custom;
-                                    cfg.widget.custom_shape_id = Some(id.clone());
-                                });
-                                s.send(UiCommand::SelectCustomShape(id));
-                            });
-                        })),
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            Button::new(("comm-use-shape", i))
+                                .outline()
+                                .compact()
+                                .label(if active {
+                                    t(lang, "Aktif", "Active")
+                                } else {
+                                    t(lang, "Pakai", "Apply")
+                                })
+                                .when(active, |b| b.primary())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let s = this.state.clone();
+                                    s.update(cx, |st, cx| {
+                                        st.update_settings(cx, |cfg| {
+                                            cfg.widget.layout = WidgetLayout::Custom;
+                                            cfg.widget.custom_shape_id = Some(sid.clone());
+                                        });
+                                        st.editor_shape_id = Some(sid.clone());
+                                        st.send(UiCommand::SelectCustomShape(sid.clone()));
+                                    });
+                                })),
+                        )
+                        .child(
+                            Button::new(("comm-del-shape", i))
+                                .outline()
+                                .compact()
+                                .label("✕")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.state
+                                        .read(cx)
+                                        .send(UiCommand::DeleteCustomShape(sid_del.clone()));
+                                })),
+                        ),
                 )
                 .into_any_element()
         })
@@ -269,6 +578,7 @@ pub fn render_community(
         .enumerate()
         .map(|(i, th)| {
             let tid = th.id.clone();
+            let tid_del = tid.clone();
             let th_clone = th.clone();
             let active = s.settings.app_skin == AppSkin::Custom
                 && s.settings.custom_theme_id.as_deref() == Some(tid.as_str());
@@ -327,28 +637,46 @@ pub fn render_community(
                         ),
                 )
                 .child(
-                    Button::new(("comm-use-theme", i))
-                        .outline()
-                        .compact()
-                        .label(if active {
-                            t(lang, "Aktif", "Active")
-                        } else {
-                            t(lang, "Pakai", "Apply")
-                        })
-                        .when(active, |b| b.primary())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let id = tid.clone();
-                            let custom = th_clone.clone();
-                            let st = this.state.clone();
-                            st.update(cx, |s, cx| {
-                                s.update_settings(cx, |cfg| {
-                                    cfg.app_skin = AppSkin::Custom;
-                                    cfg.custom_theme_id = Some(id.clone());
-                                });
-                                s.send(UiCommand::SelectCustomTheme(id));
-                            });
-                            apply_skin(AppSkin::Custom, Some(&custom), Some(window), cx);
-                        })),
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            Button::new(("comm-use-theme", i))
+                                .outline()
+                                .compact()
+                                .label(if active {
+                                    t(lang, "Aktif", "Active")
+                                } else {
+                                    t(lang, "Pakai", "Apply")
+                                })
+                                .when(active, |b| b.primary())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let id = tid.clone();
+                                    let custom = th_clone.clone();
+                                    let st = this.state.clone();
+                                    st.update(cx, |s, cx| {
+                                        s.update_settings(cx, |cfg| {
+                                            cfg.app_skin = AppSkin::Custom;
+                                            cfg.custom_theme_id = Some(id.clone());
+                                        });
+                                        s.editor_theme_id = Some(id.clone());
+                                        s.send(UiCommand::SelectCustomTheme(id));
+                                    });
+                                    apply_skin(AppSkin::Custom, Some(&custom), Some(window), cx);
+                                })),
+                        )
+                        .child(
+                            Button::new(("comm-del-theme", i))
+                                .outline()
+                                .compact()
+                                .label("✕")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.state
+                                        .read(cx)
+                                        .send(UiCommand::DeleteCustomTheme(tid_del.clone()));
+                                })),
+                        ),
                 )
                 .into_any_element()
         })
@@ -375,8 +703,8 @@ pub fn render_community(
                 .when(shape_rows.is_empty(), |d| {
                     d.child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
                         lang,
-                        "Belum ada file JSON bentuk kustom. Salin contoh di bawah ke folder Shapes.",
-                        "No custom shape JSON files yet. Copy the starter template below into the Shapes folder.",
+                        "Belum ada bentuk kustom. Buat di Studio atau salin contoh di bawah ke folder Shapes.",
+                        "No custom shapes yet. Create one in Studio or copy the starter below into the Shapes folder.",
                     )))
                 })
                 .children(shape_rows),
@@ -395,8 +723,8 @@ pub fn render_community(
                 .when(theme_rows.is_empty(), |d| {
                     d.child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
                         lang,
-                        "Belum ada file JSON tema kustom. Salin contoh di bawah ke folder Themes.",
-                        "No custom theme JSON files yet. Copy the starter template below into the Themes folder.",
+                        "Belum ada tema kustom. Kloning skin aktif di Studio atau salin contoh di bawah.",
+                        "No custom themes yet. Clone the active skin in Studio or copy the starter below.",
                     )))
                 })
                 .children(theme_rows),
@@ -440,13 +768,15 @@ pub fn render_community(
         .on_click(cx.listener(|this, _ev: &ClickEvent, _w, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(SHAPE_STARTER_JSON.to_owned()));
             this.state.update(cx, |s, cx| {
-                let msg = t(
-                    s.settings.language,
-                    "Contoh JSON bentuk kustom disalin ke clipboard.",
-                    "Custom shape JSON starter copied to clipboard.",
-                )
-                .to_owned();
-                s.set_banner(BannerKind::Info, msg);
+                s.set_banner(
+                    BannerKind::Info,
+                    t(
+                        s.settings.language,
+                        "Contoh JSON bentuk Schema v2 disalin ke clipboard.",
+                        "Schema v2 shape JSON starter copied to clipboard.",
+                    )
+                    .to_owned(),
+                );
                 cx.notify();
             });
         }));
@@ -458,13 +788,15 @@ pub fn render_community(
         .on_click(cx.listener(|this, _ev: &ClickEvent, _w, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(THEME_STARTER_JSON.to_owned()));
             this.state.update(cx, |s, cx| {
-                let msg = t(
-                    s.settings.language,
-                    "Contoh JSON tema kustom disalin ke clipboard.",
-                    "Custom theme JSON starter copied to clipboard.",
-                )
-                .to_owned();
-                s.set_banner(BannerKind::Info, msg);
+                s.set_banner(
+                    BannerKind::Info,
+                    t(
+                        s.settings.language,
+                        "Contoh JSON tema Schema v2 disalin ke clipboard.",
+                        "Schema v2 theme JSON starter copied to clipboard.",
+                    )
+                    .to_owned(),
+                );
                 cx.notify();
             });
         }));
@@ -491,15 +823,15 @@ pub fn render_community(
                         .gap_2()
                         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
                             lang,
-                            "Panduan Bentuk Kustom (shapes/*.json)",
-                            "Custom Shape Guide (shapes/*.json)",
+                            "Panduan Bentuk Schema v2 (shapes/*.json)",
+                            "Shape Schema v2 Guide (shapes/*.json)",
                         )))
                         .child(copy_shape_btn),
                 )
                 .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
                     lang,
-                    "Slot yang didukung: download, upload, combined, sparkline, dual_sparkline, cpu, ram, cpu_ram, ping, adapter, status_dot, label. Ukuran dibatasi 80-600 x 22-320 px.",
-                    "Supported slots: download, upload, combined, sparkline, dual_sparkline, cpu, ram, cpu_ram, ping, adapter, status_dot, label. Size clamps to 80-600 x 22-320 px.",
+                    "Elemen bebas (x, y, width, height, font, format RAM/VRAM byte), 10 siluet tubuh, ikon kustom SVG, dan warna gradasi.",
+                    "Freeform elements (x, y, width, height, font, RAM/VRAM byte formats), 10 body silhouettes, custom SVG icons, and gradients.",
                 )))
                 .child(
                     div()
@@ -529,15 +861,15 @@ pub fn render_community(
                         .gap_2()
                         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
                             lang,
-                            "Panduan Tema Kustom (themes/*.json)",
-                            "Custom Theme Guide (themes/*.json)",
+                            "Panduan Tema Schema v2 (themes/*.json)",
+                            "Theme Schema v2 Guide (themes/*.json)",
                         )))
                         .child(copy_theme_btn),
                 )
                 .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
                     lang,
-                    "Gunakan kode warna #RRGGBB atau #RGB. Pastikan kontras teks terhadap latar minimal 4.5:1 (WCAG AA) agar tetap mudah dibaca.",
-                    "Use #RRGGBB or #RGB hex colors. Keep text contrast against backgrounds at 4.5:1 or higher (WCAG AA) for crisp legibility.",
+                    "Font antarmuka & angka, skala font, radius kartu, ikon DL/UL/CPU/RAM/GPU, logo SVG, dan posisi widget relatif.",
+                    "UI & numeric fonts, font scale, card radius, DL/UL/CPU/RAM/GPU icons, logo SVG, and relative widget placement.",
                 )))
                 .child(
                     div()
@@ -560,8 +892,8 @@ pub fn render_community(
         .gap_3()
         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
             lang,
-            "Tautan Komunitas & Kontribusi",
-            "Community & Contribution Links",
+            "Repositori, Dokumentasi Teknis & Kontribusi",
+            "Repository, Technical Docs & Contributions",
         )))
         .child(
             div()
@@ -585,8 +917,8 @@ pub fn render_community(
         .child(
             div().text_xs().text_color(rgb(p.text_muted)).child(t(
                 lang,
-                "Tautan hanya dibuka di browser saat Anda menekan tombol. Aplikasi ini tidak mengirim telemetri atau mengunduh tema diam-diam.",
-                "Links only open in your browser when clicked. This app never sends telemetry or silently downloads remote themes.",
+                "Dibangun & dirawat oleh @primahagantha. Tautan hanya dibuka saat Anda menekan tombol; aplikasi tidak mengirim telemetri atau mengunduh tema diam-diam.",
+                "Built & maintained by @primahagantha. Links only open when clicked; this app never sends telemetry or silently downloads remote themes.",
             )),
         );
 
@@ -599,13 +931,34 @@ pub fn render_community(
             p,
             t(
                 lang,
-                "Buat dan bagikan bentuk widget serta tema warna kustom dengan file JSON sederhana.",
-                "Create and share custom widget shapes and color themes using simple local JSON files.",
+                "Jelajahi Market tema & bentuk komunitas, kirim karya Anda untuk ditinjau @primahagantha, dan baca dokumentasi teknis lengkap.",
+                "Browse the community theme & shape Market, submit your work for review by @primahagantha, and read the full technical docs.",
             ),
         ))
-        .child(quick_actions)
+        .child(market_card)
+        .child(approval_card)
         .children(errors_card)
         .child(loaded_card)
         .child(templates_grid)
         .child(links_card)
+        .child(
+            div().text_xs().text_color(rgb(p.text_muted)).child(format!(
+                "{} · {} · {}",
+                GITHUB_REPO_URL, "MIT OR Apache-2.0", "© primahagantha"
+            )),
+        )
+}
+
+fn bullet_line(p: &Palette, text: &str) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .gap_2()
+        .child(div().text_xs().text_color(rgb(p.accent)).child("•"))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(p.text))
+                .child(text.to_owned()),
+        )
 }

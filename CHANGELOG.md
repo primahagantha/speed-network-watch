@@ -8,6 +8,57 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+> **"Make it yours — literally."** This release turns Speed Network Watch into a fully shapeable, themeable, cross-platform instrument. Every widget element can be placed by hand, every metric can be shown the way you want, and community themes now have a real home inside the app.
+
+### Download
+
+| Platform | Download | Signing / Notes |
+| :--- | :--- | :--- |
+| Windows x64 — Installer | [Setup EXE](https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-Setup-0.5.0-windows-x64.exe) | ⚠️ Unsigned: SmartScreen may warn — choose **More info → Run anyway** |
+| Windows x64 — Portable | [ZIP](https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-windows-x64.zip) | Unsigned · no install, no Admin |
+| Windows x64 — Standalone | [EXE](https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-windows-x64-standalone.exe) | Unsigned · single binary |
+| Linux x64 — AppImage | [AppImage](https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-linux-x64.AppImage) | — Linux packages are not code-signed |
+| Linux x64 — Debian/Ubuntu | [deb](https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-linux-x64.deb) | — Linux packages are not code-signed |
+| Linux x64 — Portable | [tar.gz](https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SpeedNetworkWatch-v0.5.0-linux-x64.tar.gz) | — Extract and run |
+| Linux x64 — Standalone | [binary](https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/speed-network-watch-linux-x64) | — Single executable |
+| Integrity | [SHA256SUMS.txt](https://github.com/primahagantha/speed-network-watch/releases/download/v0.5.0/SHA256SUMS.txt) | Verify checksums before running unsigned builds |
+
+### Highlights
+- **34 built-in widget shapes & 33 app skins**, plus a Schema v2 Shape & Theme Studio for literal freeform design (pixel positions, silhouettes, fonts, custom icons, GPU/VRAM & RAM-in-bytes readouts).
+- **Community Market** with maintainer approval (`@primahagantha`), one-click install, and 32 curated themes/shapes.
+- **22+ speedtest sources**, in-app auto-update (download + install), Wi-Fi Location permission fix (error code 5), and Linux + Windows parity.
+
+### Added
+- **Added** · `ui/studio` (Shape & Theme Studio) — literal freeform widget editor with 10 body silhouettes, per-element `(x, y, width, height)`, fonts, custom glyph/SVG icons, accent/border/gradient colors, and direct save to `shapes/*.json`; plus a full theme editor (fonts, scale, radius, icons, `logo_svg`, widget placement, WCAG AA) — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Added** · `core/hardware`, `services/hardware` — real CPU, RAM, GPU/VRAM, swap, disk, battery, uptime sampling with 7 metric formats (`Auto`, `Percent`, `Bytes Used`, `Used / Total`, `% + Bytes`, `Speed`, `Raw`) so RAM/VRAM can show `9.2 GB` instead of a percentage — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Added** · `core/settings`, `ui/widget_shapes` — 20 more built-in widget shapes (34 total) and 20 more app skins (33 total), each shape/skin contrast-tested — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Added** · `core/community_market`, `community/catalog.json`, `ui/community` — Community Market with offline-bundled + HTTPS-synced catalog (32 curated entries), approval flow `@primahagantha` (WCAG AA, SVG safety, version compatibility), prefilled submission issue, and one-click install — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Added** · `app/runtime` — in-app auto-update: release notes, publish date, asset names, progress-bar download from official GitHub release domain (180 MB cap), and verified local install; auto-check toggle in About — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Added** · `core/speedtest_servers`, `services/speedtest`, `ui/dashboard` — 22+ speedtest sources (Cloudflare, LibreSpeed, Hetzner, Linode/Akamai, DigitalOcean, OVHcloud, CacheFly, Tele2), source picker, stream selector, and latency ranking — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Added** · `platform/linux`, `patches/gpui_platform_linux` — Linux backend (`/sys` + `/proc` NIC counters, ICMP sockets, `nmcli` Wi-Fi, XDG autostart, battery), OS-specific TLS (Schannel on Windows, rustls on Linux), and stable-Rust `strip_prefix` patch — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Added** · `ui/dashboard` (Activity Log, About) — ERROR/WARN/OK/INFO capture with the Speed Network Watch logo, filters/export/clear-view; About now features `@primahagantha`, the official repository, website/docs, and contributor thanks — thanks [@primahagantha](https://github.com/primahagantha)!
+
+### Updated
+- **Updated** · `website` — full v0.5.0 Technical Documentation section (`#docs`: architecture, platform matrix, data flow, Schema v2 reference, Market approval, auto-update, security, build commands, troubleshooting) and Schema v2 web builder (freeform elements, silhouettes, fonts, icons) — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Updated** · `release-gate.json`, `Cargo.toml`, `scripts/installer.nsi` — aligned all version manifests to 0.5.0 — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Updated** · `.github/workflows/release.yml`, `scripts/package-linux.sh`, `scripts/generate-release-notes.py` — CI/CD release pipeline builds Windows installer + portable ZIP + standalone EXE and Linux AppImage + deb + tar.gz + binary, with download matrix and contributor-credited release notes — thanks [@primahagantha](https://github.com/primahagantha)!
+
+### Fixed
+- **Fixed** · `platform/wlan`, `ui/dashboard` (Wi-Fi Channel Analyzer) — Windows BSS code 5 now shows **Allow Location Access** (WinRT `Geolocator.RequestAccessAsync` on a worker) and **Open Location Settings** (`ms-settings:privacy-location`), keeps SSIDs/signal visible, and auto-rescans after consent; active `WlanScan` is no longer skipped on code 5 — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Fixed** · `app/win32` — external link allowlist tightened so the author profile is allowed without widening to lookalike repositories — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Fixed** · `services/speedtest` — HTTP 429 / non-2xx status codes are now preserved in speedtest error messages instead of being masked as generic "unreachable" — thanks [@primahagantha](https://github.com/primahagantha)!
+- **Fixed** · `deny.toml`, `.github/workflows/ci.yml` — allow OSI-approved `0BSD` transitive license, audit both Windows and Linux targets, and make cargo-deny a required passing check — thanks [@primahagantha](https://github.com/primahagantha)!
+
+### Deleted
+- **Deleted** · `deny.toml` / CI — removed the advisory-only `continue-on-error` bypass on the License & Advisory Audit job so the check must pass — thanks [@primahagantha](https://github.com/primahagantha)!
+
+### Contributors
+- [@primahagantha](https://github.com/primahagantha) — author & maintainer. Future PRs, issues, bug reports and doc questions are credited automatically in each release by `scripts/generate-release-notes.py`.
+
+---
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

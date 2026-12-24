@@ -252,7 +252,7 @@ fn cipher_algo_label(raw: i32) -> &'static str {
 
 fn diagnose_bss_error(code: u32) -> String {
     match code {
-        ERROR_ACCESS_DENIED => "Windows denied BSS channel list access (code 5). Enable Settings > Privacy & security > Location for BSSID and channel details.".to_owned(),
+        ERROR_ACCESS_DENIED => "Windows requires Location permission to reveal BSSID and channel numbers (error code 5). Click 'Allow Location Access' below to grant permission, or open Location Settings. Network names (SSID) and signal strength are still shown.".to_owned(),
         ERROR_SERVICE_NOT_ACTIVE => "WLAN AutoConfig service is not running (code 1062).".to_owned(),
         ERROR_NOT_FOUND => "No nearby Wi-Fi BSS entries returned (code 1168).".to_owned(),
         ERROR_NOT_READY | ERROR_INVALID_STATE => "Wi-Fi radio is turned off or not ready.".to_owned(),
@@ -565,27 +565,31 @@ pub fn scan_wifi_detailed() -> Result<WifiScanReport, PlatformError> {
             }
         };
 
-        // Trigger active scan only if Location/BSS isn't explicitly denied by OS policy.
-        let scan_denied = initial_bss_count.is_none() && first_bss_err == Some(ERROR_ACCESS_DENIED);
-        if !scan_denied {
-            // SAFETY: `client_guard.0` is live and `guid` is valid; optional SSID/IE/reserved are None.
-            let scan_rc = unsafe { WlanScan(client_guard.0, guid, None, None, None) };
-            if scan_rc == 0 {
-                any_scan_triggered = true;
-                let started = Instant::now();
-                let base_count = initial_bss_count.unwrap_or(0);
-                while started.elapsed() < SCAN_WAIT_BUDGET {
-                    thread::sleep(SCAN_POLL_STEP);
-                    let (avail_now, _) = read_available_networks(client_guard.0, guid);
-                    if let Ok(bss_now) = read_bss_entries(client_guard.0, guid, &avail_now) {
-                        any_bss_ok = true;
-                        let grew = bss_now.len() > base_count;
-                        for item in bss_now {
-                            merge_nearby(&mut merged, item);
-                        }
-                        if grew && started.elapsed() >= Duration::from_millis(500) {
-                            break;
-                        }
+        // Always trigger an active radio scan: `WlanScan` does NOT require Location permission
+        // (only `WlanGetNetworkBssList` BSSID/channel details do). Skipping it when code 5 occurred
+        // previously left SSIDs and signal percentages stale.
+        // SAFETY: `client_guard.0` is live and `guid` is valid; optional SSID/IE/reserved are None.
+        let scan_rc = unsafe { WlanScan(client_guard.0, guid, None, None, None) };
+        if scan_rc == 0 {
+            any_scan_triggered = true;
+            let started = Instant::now();
+            let base_count = initial_bss_count.unwrap_or(0);
+            while started.elapsed() < SCAN_WAIT_BUDGET {
+                thread::sleep(SCAN_POLL_STEP);
+                let (avail_now, _) = read_available_networks(client_guard.0, guid);
+                if let Ok(bss_now) = read_bss_entries(client_guard.0, guid, &avail_now) {
+                    any_bss_ok = true;
+                    let grew = bss_now.len() > base_count;
+                    for item in bss_now {
+                        merge_nearby(&mut merged, item);
+                    }
+                    if grew && started.elapsed() >= Duration::from_millis(500) {
+                        break;
+                    }
+                } else {
+                    // BSS details denied: stop polling BSS once available-network list refreshed.
+                    if started.elapsed() >= Duration::from_millis(750) {
+                        break;
                     }
                 }
             }
@@ -800,6 +804,57 @@ pub fn get_saved_wifi_password(
     let xml_guard = ZeroizingWlanWstr(xml_ptr);
     let xml = xml_guard.to_zeroizing_string();
     extract_wifi_key_material(&xml).map_err(|err| PlatformError::Os(err.to_string()))
+}
+
+/// Requests Windows Location consent via WinRT `Geolocator.RequestAccessAsync`.
+///
+/// Returns `Ok(true)` only when the user/system reports `Allowed`. Call from a worker thread
+/// (never the GPUI render thread) because this blocks on the OS consent dialog result.
+pub fn request_location_access() -> Result<bool, PlatformError> {
+    use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator};
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    // SAFETY: called on a worker thread; `CoInitializeEx` is balanced by `CoUninitialize` below
+    // only when this call performed the initialization (`S_OK` or `S_FALSE`, i.e. `is_ok()`).
+    let initialized_here = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let result = (|| {
+        let status = Geolocator::RequestAccessAsync()
+            .and_then(|op| op.join())
+            .map_err(|e| PlatformError::Os(format!("WinRT location request failed: {e}")))?;
+        Ok(status == GeolocationAccessStatus::Allowed)
+    })();
+    if initialized_here {
+        // SAFETY: matching `CoInitializeEx` succeeded on this thread; balanced uninitialization.
+        unsafe { windows::Win32::System::Com::CoUninitialize() };
+    }
+    result
+}
+
+/// Opens Windows Settings directly on Privacy > Location so the user can toggle Location on.
+pub fn open_location_settings() -> Result<(), PlatformError> {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let target = HSTRING::from("ms-settings:privacy-location");
+    // SAFETY: `target` is a NUL-terminated `HSTRING` alive for the call; null verb uses default open.
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            None,
+            PCWSTR(target.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    let code = res.0 as isize;
+    if code <= 32 {
+        return Err(PlatformError::Os(format!(
+            "ShellExecute ms-settings:privacy-location failed (code {code})"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

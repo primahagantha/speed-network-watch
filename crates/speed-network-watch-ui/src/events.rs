@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use speed_network_watch_core::custom_assets::{CustomAppTheme, CustomWidgetShape, WidgetBodyShape};
 use speed_network_watch_core::selection::AdapterMode;
 use speed_network_watch_core::settings::{
     AppSettings, AppSkin, PositionPreset, ThemeMode, WidgetLayout,
@@ -26,6 +27,7 @@ pub enum NavTarget {
     Logs,
     Settings,
     Community,
+    Studio,
     About,
 }
 
@@ -98,6 +100,50 @@ pub enum UiCommand {
     ClearCrashReports,
     OpenRepoUrl,
     QuitApplication,
+    RequestLocationAccess,
+    OpenLocationSettings,
+    SelectSpeedTestSource(String),
+    SetCustomSpeedTestUrl(String),
+    SetSpeedTestStreams(u8),
+    RankSpeedTestSources,
+    DownloadUpdate,
+    InstallDownloadedUpdate,
+    OpenAuthorProfile,
+    OpenWebsiteUrl(String),
+    ToggleAutoUpdate(bool),
+    ImportCustomAssetText(String),
+    ApplyMarketTheme(String),
+    ApplyMarketShape(String),
+    RefreshMarketCatalog,
+    SaveCustomShape(Box<CustomWidgetShape>),
+    SaveCustomTheme(Box<CustomAppTheme>),
+    DeleteCustomShape(String),
+    DeleteCustomTheme(String),
+    CloneCurrentSkinToCustom,
+    NudgeShapeElement {
+        element_id: String,
+        dx: f32,
+        dy: f32,
+    },
+    ResizeShapeElement {
+        element_id: String,
+        dw: f32,
+        dh: f32,
+    },
+    AddShapeElement(String),
+    RemoveShapeElement(String),
+    SetShapeBodyShape(WidgetBodyShape),
+    SetShapeDimensions {
+        width: u32,
+        height: u32,
+    },
+    SetShapeTypography {
+        font_family: String,
+        font_size_pt: f32,
+    },
+    ExportActivityLogs,
+    ClearActivityView,
+    SetEditorSelectedElement(Option<String>),
 }
 
 /// Type-erased sender so `ui` crate stays free of channel-library and runtime dependencies.

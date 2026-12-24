@@ -13,7 +13,6 @@ use gpui_kit::{
     Styled, Subscription, Window,
 };
 
-use speed_network_watch_core::custom_assets::ShapeOrientation;
 use speed_network_watch_core::settings::{IndicatorStyle, MiniValue, WidgetCorner, WidgetLayout};
 use speed_network_watch_core::units::format_speed;
 
@@ -382,6 +381,7 @@ fn render_widget_surface_with_header(
     let combined_peak = dl_peak.max(ul_peak).max(1);
 
     let (pw, ph) = effective_widget_size(s);
+    let refs = crate::widget_shapes::WidgetPaletteRefs::from_settings(s, p);
     let mut root = div().relative().flex().flex_col().overflow_hidden();
     root = if preview {
         root.w(px(pw)).h(px(ph))
@@ -390,7 +390,15 @@ fn render_widget_surface_with_header(
     };
 
     let click_through_preview = preview && w.lock_position && w.click_through_when_locked;
-    if !w.colors.transparent_background {
+    let silhouette_only = custom_shape
+        .map(|cs| {
+            crate::widget_shapes::body_needs_canvas(cs.body_shape)
+                || !cs.gradient_end.trim().is_empty()
+        })
+        .unwrap_or(false);
+    if silhouette_only {
+        root = root.bg(gpui_kit::rgba(0x00000000));
+    } else if !w.colors.transparent_background {
         let bw = custom_shape.map(|c| c.border_width as f32).unwrap_or(1.0);
         if bw > 0.0 {
             root =
@@ -938,199 +946,43 @@ fn render_widget_surface_with_header(
                     ),
             );
         }
+        WidgetLayout::Capsule
+        | WidgetLayout::CapsuleStack
+        | WidgetLayout::ChamferHud
+        | WidgetLayout::HexBadge
+        | WidgetLayout::OrbitalRing
+        | WidgetLayout::SpeedometerArc
+        | WidgetLayout::DockShelf
+        | WidgetLayout::TelemetryDeck
+        | WidgetLayout::MatrixGrid
+        | WidgetLayout::LedgerList
+        | WidgetLayout::MinimalHairline
+        | WidgetLayout::RetroTerminal
+        | WidgetLayout::NeonFrame
+        | WidgetLayout::VerticalBars
+        | WidgetLayout::PingSpeedDuo
+        | WidgetLayout::GpuMonitorBar
+        | WidgetLayout::MemoryFocus
+        | WidgetLayout::ClockSpeedBar
+        | WidgetLayout::WaveformRibbon
+        | WidgetLayout::CornerRibbon => {
+            if let Some(node) =
+                crate::widget_shapes::render_new_builtin_layout(w.layout, s, p, scale, &refs)
+            {
+                body = body.child(node);
+            }
+        }
         WidgetLayout::Custom => {
             if let Some(cs) = custom_shape {
-                let is_vert = cs.orientation == ShapeOrientation::Vertical;
-                let mut container = div()
-                    .w_full()
-                    .h_full()
-                    .px(px(pad_x))
-                    .py(px(pad_y))
-                    .flex()
-                    .gap(px((4.0 * scale).max(2.0)));
-                container = if is_vert {
-                    container.flex_col().justify_center()
-                } else {
-                    container
-                        .flex_row()
-                        .items_center()
-                        .justify_center()
-                        .gap(px((12.0 * scale).max(6.0)))
-                };
-                let sz = (font_size - 0.8).max(8.0);
-                let mut rendered_any = false;
-                for slot in &cs.slots {
-                    let el: Option<Div> = match slot.as_str() {
-                        "download" => Some(make_speed_pair(
-                            down_sym,
-                            dl_num.clone(),
-                            dl_unit.clone(),
-                            down_hex,
-                            sz,
-                        )),
-                        "upload" => Some(make_speed_pair(
-                            up_sym,
-                            ul_num.clone(),
-                            ul_unit.clone(),
-                            up_hex,
-                            sz,
-                        )),
-                        "combined" => {
-                            let (cnum, cu) = split_speed_parts(
-                                s.tick.download_bps.saturating_add(s.tick.upload_bps),
-                                w.speed_unit,
-                                w.decimals,
-                                effective_show_units,
-                            );
-                            Some(make_speed_pair("", cnum, cu, down_hex, sz))
-                        }
-                        "sparkline" => Some(div().flex_1().min_w(px(36.0 * scale)).child(
-                            render_bar_trace(
-                                &s.download_history,
-                                18,
-                                (16.0 * scale).max(12.0),
-                                scale,
-                                down_hex,
-                                track_hex,
-                            ),
-                        )),
-                        "dual_sparkline" => Some(
-                            div()
-                                .flex_1()
-                                .min_w(px(36.0 * scale))
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(render_bar_trace(
-                                    &s.download_history,
-                                    16,
-                                    (9.0 * scale).max(6.0),
-                                    scale,
-                                    down_hex,
-                                    track_hex,
-                                ))
-                                .child(render_bar_trace(
-                                    &s.upload_history,
-                                    16,
-                                    (9.0 * scale).max(6.0),
-                                    scale,
-                                    up_hex,
-                                    track_hex,
-                                )),
-                        ),
-                        "cpu" => Some(
-                            div()
-                                .flex_shrink_0()
-                                .font_family(NUMERIC_FONT)
-                                .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
-                                .text_color(rgb(muted_hex))
-                                .child(format!("CPU {:.0}%", s.cpu_percent)),
-                        ),
-                        "ram" => Some(
-                            div()
-                                .flex_shrink_0()
-                                .font_family(NUMERIC_FONT)
-                                .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
-                                .text_color(rgb(muted_hex))
-                                .child(format!("RAM {:.0}%", s.ram_percent)),
-                        ),
-                        "cpu_ram" => Some(
-                            div()
-                                .flex_shrink_0()
-                                .font_family(NUMERIC_FONT)
-                                .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
-                                .text_color(rgb(muted_hex))
-                                .child(format!(
-                                    "CPU {:.0}% · RAM {:.0}%",
-                                    s.cpu_percent, s.ram_percent
-                                )),
-                        ),
-                        "ping" => {
-                            let ms = s
-                                .ping_result
-                                .as_ref()
-                                .and_then(|r| r.avg_ms)
-                                .map(|v| format!("{v:.0}ms"))
-                                .unwrap_or_else(|| "-".to_owned());
-                            Some(
-                                div()
-                                    .flex_shrink_0()
-                                    .font_family(NUMERIC_FONT)
-                                    .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
-                                    .text_color(rgb(muted_hex))
-                                    .child(ms),
-                            )
-                        }
-                        "adapter" => Some(
-                            div()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .font_family(UI_FONT)
-                                .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
-                                .text_color(rgb(muted_hex))
-                                .child(if s.tick.mode_label.is_empty() {
-                                    "Auto".to_owned()
-                                } else {
-                                    s.tick.mode_label.clone()
-                                }),
-                        ),
-                        "status_dot" => Some(status_dot()),
-                        "label" => Some(
-                            div()
-                                .flex_shrink_0()
-                                .font_family(UI_FONT)
-                                .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(muted_hex))
-                                .child(cs.name.clone()),
-                        ),
-                        _ => None,
-                    };
-                    if let Some(node) = el {
-                        container = container.child(node);
-                        rendered_any = true;
-                    }
-                }
-                if cs.show_sparkline && !cs.slots.iter().any(|x| x.contains("sparkline")) {
-                    container = container.child(div().flex_1().min_w(px(36.0 * scale)).child(
-                        render_bar_trace(
-                            &s.download_history,
-                            18,
-                            (16.0 * scale).max(12.0),
-                            scale,
-                            down_hex,
-                            track_hex,
-                        ),
-                    ));
-                    rendered_any = true;
-                }
-                if cs.show_cpu_ram
-                    && !cs
-                        .slots
-                        .iter()
-                        .any(|x| x == "cpu" || x == "ram" || x == "cpu_ram")
-                {
-                    container = container.child(
-                        div()
-                            .flex_shrink_0()
-                            .font_family(NUMERIC_FONT)
-                            .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
-                            .text_color(rgb(muted_hex))
-                            .child(format!(
-                                "CPU {:.0}% RAM {:.0}%",
-                                s.cpu_percent, s.ram_percent
-                            )),
-                    );
-                }
-                if !rendered_any {
-                    container = container
-                        .child(make_speed_pair(down_sym, dl_num, dl_unit, down_hex, sz))
-                        .child(make_speed_pair(up_sym, ul_num, ul_unit, up_hex, sz));
-                }
-                body = body.child(container);
+                body = body.child(crate::widget_shapes::render_custom_shape_v2(
+                    cs,
+                    s,
+                    p,
+                    scale,
+                    &refs,
+                    s.active_custom_theme(),
+                ));
             } else {
-                // Fallback when no custom shape JSON is selected/loaded yet.
                 body = body
                     .px(px(pad_x))
                     .py(px(pad_y))
@@ -1144,8 +996,12 @@ fn render_widget_surface_with_header(
     }
 
     let mut out = root.child(body);
-    let hide_footer_sys =
-        is_strip_layout(w.layout) || custom_shape.is_some_and(|cs| cs.show_cpu_ram);
+    let hide_footer_sys = is_strip_layout(w.layout)
+        || custom_shape.is_some_and(|cs| {
+            cs.show_cpu_ram
+                || cs.layout_mode
+                    == speed_network_watch_core::custom_assets::ShapeLayoutMode::Freeform
+        });
     if w.show_sys_metrics && !hide_footer_sys {
         out = out.child(
             div()
@@ -1163,8 +1019,11 @@ fn render_widget_surface_with_header(
                 .text_size(px((9.0 * scale).clamp(7.5, 12.5)))
                 .line_height(relative(1.05))
                 .text_color(rgb(muted_hex))
-                .child(format!("CPU {:.0}%", s.cpu_percent))
-                .child(format!("RAM {:.0}%", s.ram_percent)),
+                .child(format!(
+                    "CPU {:.0}%",
+                    s.hardware.cpu_percent.max(s.cpu_percent)
+                ))
+                .child(crate::widget_shapes::footer_ram_label(s)),
         );
     }
     if let Some(grip) = resize_grip {

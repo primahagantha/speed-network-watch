@@ -102,3 +102,14 @@ Starter themes live in [`examples/themes/`](../../examples/themes/):
    ```
 4. Open a Pull Request following `.github/PULL_REQUEST_TEMPLATE.md` (e.g. `feat(docs): add <name> example theme`) or use the **Submit Theme or Shape** issue template.
 5. Do not include personal file paths, external asset URLs, or telemetry links in theme metadata.
+
+## Schema v2 (v0.5.0)
+
+`schema_version: 2` is now supported alongside v1 (v1 files continue to load and are normalized to v2 internally). v2 adds:
+
+- `font_family`, `numeric_font_family`, `font_scale_percent` (85–135), `card_radius` (0–28)
+- Custom icon glyphs: `icon_download`, `icon_upload`, `icon_cpu`, `icon_ram`, `icon_gpu`, and sanitized `logo_svg`
+- Widget placement: `widget_rel_x`, `widget_rel_y`, `widget_scale_percent`, `widget_bg`, `widget_dl_color`, `widget_ul_color`
+- Metadata: `author_url`, `tags`, `min_app_version`
+
+Themes are validated for WCAG AA contrast (≥ 4.5:1) across text, muted text, accent, download, upload, and active foreground. Design visually in the in-app **Shape & Theme Studio** or the [web JSON Builder](https://primahagantha.github.io/speed-network-watch/#builder), and install curated themes from the in-app **Community & Market** catalog (`community/catalog.json`). See the [full technical docs](https://primahagantha.github.io/speed-network-watch/#docs) for the complete field reference.

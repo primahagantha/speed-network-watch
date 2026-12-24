@@ -18,8 +18,10 @@ pub mod components;
 pub mod dashboard;
 pub mod events;
 pub mod state;
+pub mod studio;
 pub mod theme;
 pub mod widget;
+pub mod widget_shapes;
 
 /// Applies a specific `AppSkin` (and optional validated `CustomAppTheme`) to `gpui-component`
 /// and stores the resolved `Palette` in `ActivePalette` so every view stays cohesive.
@@ -36,7 +38,36 @@ pub fn apply_skin(
         ComponentThemeMode::Light
     };
     Theme::change(mode, window, cx);
+    let chrome = if skin == AppSkin::Custom {
+        if let Some(c) = custom {
+            let mut cs = theme::ActiveChromeStyle::default();
+            if !c.font_family.trim().is_empty() {
+                cs.font_family = c.font_family.trim().to_owned();
+            }
+            if !c.numeric_font_family.trim().is_empty() {
+                cs.numeric_font_family = c.numeric_font_family.trim().to_owned();
+            }
+            cs.font_scale_percent = c.font_scale_percent.clamp(85, 135);
+            cs.card_radius = c.card_radius.min(28);
+            cs
+        } else {
+            theme::ActiveChromeStyle::default()
+        }
+    } else {
+        theme::ActiveChromeStyle::default()
+    };
     sync_theme_tokens(p, cx);
+    let scale = f32::from(chrome.font_scale_percent) / 100.0;
+    {
+        let theme = Theme::global_mut(cx);
+        theme.font_family = chrome.font_family.clone().into();
+        theme.mono_font_family = chrome.numeric_font_family.clone().into();
+        theme.font_size = gpui_kit::px(16.0 * scale);
+        theme.mono_font_size = gpui_kit::px(13.0 * scale);
+        theme.radius = gpui_kit::px(chrome.card_radius as f32);
+        theme.radius_lg = gpui_kit::px((chrome.card_radius as f32) * 1.25);
+    }
+    cx.set_global(chrome);
 }
 
 /// Applies the user's Dark/Light/System theme preference to `gpui-component` and syncs semantic
@@ -131,4 +162,15 @@ pub fn t<'a>(lang: Language, id: &'a str, en: &'a str) -> &'a str {
         Language::Id => id,
         Language::En => en,
     }
+}
+
+/// Official brand logo SVG element (`assets/logo.svg`), or a validated theme `logo_svg` override.
+pub fn brand_logo(size_px: f32, custom_svg: &str) -> gpui_kit::Svg {
+    use gpui_kit::{px, Styled};
+    let el = if custom_svg.trim().is_empty() {
+        gpui_kit::svg().data(include_bytes!("../../../assets/logo.svg"))
+    } else {
+        gpui_kit::svg().data(custom_svg.as_bytes())
+    };
+    el.size(px(size_px)).flex_shrink_0()
 }

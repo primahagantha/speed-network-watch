@@ -2,20 +2,27 @@
 //!
 //! Files live under `<config_dir>/shapes/*.json` and `<config_dir>/themes/*.json`.
 //! Pure validation only — filesystem loading lives in `speed-network-watch-services`.
+//!
+//! Schema v2 adds freeform absolute positioning (`layout_mode: "freeform"` + `elements[]` with
+//! `x`, `y`, `width`, `height` in logical canvas pixels), geometric body silhouettes, per-element
+//! fonts/colors/formats/icons, inline SVG icon/logo payloads, and theme-level typography/iconography.
+//! Schema v1 files deserialize cleanly because every new field has a serde default.
 
 #![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const CUSTOM_ASSET_SCHEMA_VERSION: u32 = 1;
-pub const MAX_CUSTOM_ASSET_BYTES: u64 = 64 * 1024;
+pub const CUSTOM_ASSET_SCHEMA_VERSION: u32 = 2;
+pub const MAX_CUSTOM_ASSET_BYTES: u64 = 128 * 1024;
 pub const MAX_CUSTOM_ASSETS_PER_DIR: usize = 64;
 pub const MAX_ASSET_ID_LEN: usize = 64;
 pub const MAX_ASSET_NAME_LEN: usize = 64;
 pub const MAX_ASSET_AUTHOR_LEN: usize = 64;
 pub const MAX_ASSET_DESC_LEN: usize = 240;
-pub const MAX_SHAPE_SLOTS: usize = 12;
+pub const MAX_SHAPE_SLOTS: usize = 24;
+pub const MAX_SHAPE_ELEMENTS: usize = 64;
+pub const MAX_SVG_BYTES: usize = 16 * 1024;
 
 pub const KNOWN_SHAPE_SLOTS: &[&str] = &[
     "download",
@@ -32,13 +39,67 @@ pub const KNOWN_SHAPE_SLOTS: &[&str] = &[
     "label",
 ];
 
-fn default_schema_version() -> u32 {
-    CUSTOM_ASSET_SCHEMA_VERSION
-}
-
-fn default_slots() -> Vec<String> {
-    vec!["download".to_owned(), "upload".to_owned()]
-}
+/// Metric and visual element kinds accepted inside `ShapeElement.kind` (and modern `slots`).
+pub const KNOWN_ELEMENT_KINDS: &[&str] = &[
+    // Speed & throughput
+    "download",
+    "upload",
+    "combined",
+    "download_value",
+    "upload_value",
+    "speed_peak",
+    "sparkline",
+    "sparkline_ul",
+    "dual_sparkline",
+    "meter_dl",
+    "meter_ul",
+    "meter_combined",
+    // Hardware & memory
+    "cpu",
+    "cpu_percent",
+    "cpu_bar",
+    "meter_cpu",
+    "ram",
+    "ram_percent",
+    "ram_used",
+    "ram_total",
+    "ram_used_total",
+    "ram_bar",
+    "meter_ram",
+    "cpu_ram",
+    "gpu_percent",
+    "gpu_bar",
+    "meter_gpu",
+    "gpu_vram",
+    "gpu_vram_used",
+    "gpu_vram_total",
+    "meter_vram",
+    "gpu_name",
+    "disk_used",
+    "disk_free",
+    "disk_percent",
+    "disk_bar",
+    "swap_used",
+    "battery_percent",
+    // Network status & diagnostics
+    "ping",
+    "jitter",
+    "ip_address",
+    "gateway",
+    "ssid",
+    "adapter",
+    "status_dot",
+    // Time & decorative / brand elements
+    "clock",
+    "date",
+    "uptime",
+    "label",
+    "custom_icon",
+    "brand_logo",
+    "divider_h",
+    "divider_v",
+    "chip_bg",
+];
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum AssetValidationError {
@@ -54,8 +115,16 @@ pub enum AssetValidationError {
     InvalidDescription,
     #[error("invalid slot '{0}' (use 1..=32 lowercase ASCII letters, digits, '-' or '_')")]
     InvalidSlot(String),
+    #[error("unknown element kind '{0}' (see KNOWN_ELEMENT_KINDS)")]
+    UnknownElementKind(String),
+    #[error("too many elements ({0} > MAX_SHAPE_ELEMENTS)")]
+    TooManyElements(usize),
     #[error("invalid hex color for '{field}': '{value}' (expected #RRGGBB or #RGB)")]
     InvalidColor { field: &'static str, value: String },
+    #[error("unsafe or oversized SVG markup in '{0}' (scripts, handlers, and external hrefs are forbidden)")]
+    UnsafeSvg(&'static str),
+    #[error("invalid author_url '{0}' (must be empty or start with https://github.com/)")]
+    InvalidAuthorUrl(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -66,7 +135,233 @@ pub enum ShapeOrientation {
     Vertical,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// How child elements are laid out inside the widget canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ShapeLayoutMode {
+    /// Classic flow layout honoring `orientation` and `slots` (v1 behavior).
+    #[default]
+    Flex,
+    /// Literal freeform positioning: every entry in `elements` uses its own `(x, y, width, height)`.
+    Freeform,
+}
+
+/// Outer body silhouette painted behind widget elements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WidgetBodyShape {
+    #[default]
+    RoundedRect,
+    Capsule,
+    Circle,
+    Ellipse,
+    Chamfer,
+    Hexagon,
+    Octagon,
+    Parallelogram,
+    Ticket,
+    Arch,
+}
+
+impl WidgetBodyShape {
+    pub const ALL: [WidgetBodyShape; 10] = [
+        WidgetBodyShape::RoundedRect,
+        WidgetBodyShape::Capsule,
+        WidgetBodyShape::Circle,
+        WidgetBodyShape::Ellipse,
+        WidgetBodyShape::Chamfer,
+        WidgetBodyShape::Hexagon,
+        WidgetBodyShape::Octagon,
+        WidgetBodyShape::Parallelogram,
+        WidgetBodyShape::Ticket,
+        WidgetBodyShape::Arch,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ElementAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WidgetIconStyle {
+    #[default]
+    Arrows,
+    Chevrons,
+    Triangles,
+    Minimal,
+    CustomGlyph,
+    None,
+}
+
+/// One positioned element in a v2 widget shape.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShapeElement {
+    pub id: String,
+    pub kind: String,
+    /// Logical pixel coordinates relative to the widget body top-left (before scale).
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub font_size: f32,
+    pub font_family: String,
+    /// Optional hex override; empty string inherits kind default.
+    pub color: String,
+    /// Optional chip/track background hex; empty string for transparent.
+    pub bg_color: String,
+    pub align: ElementAlign,
+    pub format: super::hardware::MetricFormat,
+    pub prefix: String,
+    pub suffix: String,
+    /// Static text for `label`, or glyph/emoji for `custom_icon`.
+    pub text: String,
+    /// Optional inline SVG for `custom_icon` (sanitized).
+    pub icon_svg: String,
+    pub corner_radius: f32,
+    pub opacity_percent: u8,
+}
+
+impl Default for ShapeElement {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            kind: "download".to_owned(),
+            x: 8.0,
+            y: 6.0,
+            width: 100.0,
+            height: 24.0,
+            font_size: 0.0,
+            font_family: String::new(),
+            color: String::new(),
+            bg_color: String::new(),
+            align: ElementAlign::Left,
+            format: super::hardware::MetricFormat::Auto,
+            prefix: String::new(),
+            suffix: String::new(),
+            text: String::new(),
+            icon_svg: String::new(),
+            corner_radius: 8.0,
+            opacity_percent: 100,
+        }
+    }
+}
+
+impl ShapeElement {
+    pub fn of(kind: &str, x: f32, y: f32, width: f32, height: f32) -> Self {
+        Self {
+            kind: kind.to_owned(),
+            x,
+            y,
+            width,
+            height,
+            ..Self::default()
+        }
+    }
+
+    fn sanitize(&mut self, index: usize) -> Result<(), AssetValidationError> {
+        self.id = sanitize_text(&self.id, 48).ok_or(AssetValidationError::InvalidName)?;
+        if self.id.is_empty() {
+            self.id = format!("el-{index}");
+        }
+        self.kind = self.kind.trim().to_ascii_lowercase();
+        if !KNOWN_ELEMENT_KINDS.contains(&self.kind.as_str()) {
+            return Err(AssetValidationError::UnknownElementKind(self.kind.clone()));
+        }
+        self.x = clean_f32(self.x, -2_000.0, 2_000.0, 8.0);
+        self.y = clean_f32(self.y, -2_000.0, 2_000.0, 6.0);
+        self.width = clean_f32(self.width, 4.0, 1_600.0, 100.0);
+        self.height = clean_f32(self.height, 4.0, 1_200.0, 24.0);
+        self.font_size = clean_f32(self.font_size, 0.0, 96.0, 0.0);
+        if self.font_size > 0.0 && self.font_size < 5.0 {
+            self.font_size = 5.0;
+        }
+        self.font_family = sanitize_font_name(&self.font_family);
+        if !self.color.trim().is_empty() {
+            self.color = normalize_hex_strict("element.color", &self.color)?;
+        } else {
+            self.color = String::new();
+        }
+        if !self.bg_color.trim().is_empty() {
+            self.bg_color = normalize_hex_strict("element.bg_color", &self.bg_color)?;
+        } else {
+            self.bg_color = String::new();
+        }
+        self.prefix = sanitize_text(&self.prefix, 32).ok_or(AssetValidationError::InvalidName)?;
+        self.suffix = sanitize_text(&self.suffix, 32).ok_or(AssetValidationError::InvalidName)?;
+        self.text = sanitize_text(&self.text, 64).ok_or(AssetValidationError::InvalidName)?;
+        self.icon_svg = sanitize_svg_markup(&self.icon_svg, "element.icon_svg")?;
+        self.corner_radius = clean_f32(self.corner_radius, 0.0, 200.0, 8.0);
+        self.opacity_percent = self.opacity_percent.clamp(10, 100);
+        Ok(())
+    }
+}
+
+fn clean_f32(v: f32, min: f32, max: f32, default: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(min, max)
+    } else {
+        default
+    }
+}
+
+fn sanitize_text(raw: &str, max_chars: usize) -> Option<String> {
+    if raw.chars().any(char::is_control) {
+        return None;
+    }
+    Some(raw.trim().chars().take(max_chars).collect())
+}
+
+fn sanitize_font_name(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+        .take(64)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Validates inline SVG for GPUI's static resvg renderer.
+/// resvg never executes scripts, and we additionally reject script tags, event attributes,
+/// `javascript:` URIs, external `href`s, and `<foreignObject>` for defense-in-depth.
+pub fn sanitize_svg_markup(raw: &str, field: &'static str) -> Result<String, AssetValidationError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let bad = trimmed.len() > MAX_SVG_BYTES
+        || !lower.contains("<svg")
+        || [
+            "<script",
+            "javascript:",
+            "<foreignobject",
+            "onload",
+            "onclick",
+            "onerror",
+            "onmouseover",
+            "onmouseenter",
+            "onpointerdown",
+            "onbegin",
+            "href=",
+            "xlink:href",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle));
+    if bad {
+        return Err(AssetValidationError::UnsafeSvg(field));
+    }
+    Ok(trimmed.to_owned())
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CustomWidgetShape {
     #[serde(default = "default_schema_version")]
@@ -88,6 +383,45 @@ pub struct CustomWidgetShape {
     pub bg_opacity_percent: u8,
     #[serde(default = "default_slots")]
     pub slots: Vec<String>,
+    // ---- Schema v2 fields ----
+    #[serde(default)]
+    pub layout_mode: ShapeLayoutMode,
+    #[serde(default)]
+    pub body_shape: WidgetBodyShape,
+    #[serde(default = "default_accent_hex")]
+    pub accent_color: String,
+    #[serde(default)]
+    pub border_color: String,
+    #[serde(default)]
+    pub gradient_end: String,
+    #[serde(default)]
+    pub font_family: String,
+    #[serde(default)]
+    pub font_size_pt: f32,
+    #[serde(default)]
+    pub icon_style: WidgetIconStyle,
+    #[serde(default)]
+    pub download_icon: String,
+    #[serde(default)]
+    pub upload_icon: String,
+    #[serde(default)]
+    pub download_icon_svg: String,
+    #[serde(default)]
+    pub upload_icon_svg: String,
+    #[serde(default)]
+    pub elements: Vec<ShapeElement>,
+}
+
+fn default_schema_version() -> u32 {
+    CUSTOM_ASSET_SCHEMA_VERSION
+}
+
+fn default_slots() -> Vec<String> {
+    vec!["download".to_owned(), "upload".to_owned()]
+}
+
+fn default_accent_hex() -> String {
+    "#2DD4BF".to_owned()
 }
 
 impl Default for CustomWidgetShape {
@@ -110,6 +444,19 @@ impl Default for CustomWidgetShape {
             border_width: 1,
             bg_opacity_percent: 96,
             slots: default_slots(),
+            layout_mode: ShapeLayoutMode::Flex,
+            body_shape: WidgetBodyShape::RoundedRect,
+            accent_color: default_accent_hex(),
+            border_color: String::new(),
+            gradient_end: String::new(),
+            font_family: String::new(),
+            font_size_pt: 0.0,
+            icon_style: WidgetIconStyle::Arrows,
+            download_icon: String::new(),
+            upload_icon: String::new(),
+            download_icon_svg: String::new(),
+            upload_icon_svg: String::new(),
+            elements: Vec::new(),
         }
     }
 }
@@ -123,23 +470,23 @@ impl CustomWidgetShape {
             ));
         }
         self.id = normalize_asset_id(&self.id)?;
-        self.name = sanitize_single_line(&self.name, MAX_ASSET_NAME_LEN)
+        self.name = sanitize_text(&self.name, MAX_ASSET_NAME_LEN)
             .ok_or(AssetValidationError::InvalidName)?;
         if self.name.is_empty() {
             return Err(AssetValidationError::InvalidName);
         }
-        self.author = sanitize_single_line(&self.author, MAX_ASSET_AUTHOR_LEN)
+        self.author = sanitize_text(&self.author, MAX_ASSET_AUTHOR_LEN)
             .ok_or(AssetValidationError::InvalidAuthor)?;
-        self.description = sanitize_single_line(&self.description, MAX_ASSET_DESC_LEN)
+        self.description = sanitize_text(&self.description, MAX_ASSET_DESC_LEN)
             .ok_or(AssetValidationError::InvalidDescription)?;
 
-        self.width = self.width.clamp(80, 600);
-        self.height = self.height.clamp(22, 320);
-        self.corner_radius = self.corner_radius.min(64);
-        self.padding_x = self.padding_x.min(40);
-        self.padding_y = self.padding_y.min(32);
-        self.border_width = self.border_width.min(6);
-        self.bg_opacity_percent = self.bg_opacity_percent.clamp(30, 100);
+        self.width = self.width.clamp(60, 900);
+        self.height = self.height.clamp(20, 520);
+        self.corner_radius = self.corner_radius.min(260);
+        self.padding_x = self.padding_x.min(60);
+        self.padding_y = self.padding_y.min(48);
+        self.border_width = self.border_width.min(8);
+        self.bg_opacity_percent = self.bg_opacity_percent.clamp(20, 100);
 
         let mut clean_slots = Vec::with_capacity(self.slots.len().min(MAX_SHAPE_SLOTS));
         for raw_slot in self.slots.iter().take(MAX_SHAPE_SLOTS) {
@@ -158,6 +505,37 @@ impl CustomWidgetShape {
             clean_slots = default_slots();
         }
         self.slots = clean_slots;
+
+        self.accent_color = normalize_hex_strict("accent_color", &self.accent_color)?;
+        if !self.border_color.trim().is_empty() {
+            self.border_color = normalize_hex_strict("border_color", &self.border_color)?;
+        } else {
+            self.border_color = String::new();
+        }
+        if !self.gradient_end.trim().is_empty() {
+            self.gradient_end = normalize_hex_strict("gradient_end", &self.gradient_end)?;
+        } else {
+            self.gradient_end = String::new();
+        }
+        self.font_family = sanitize_font_name(&self.font_family);
+        self.font_size_pt = clean_f32(self.font_size_pt, 0.0, 64.0, 0.0);
+        if self.font_size_pt > 0.0 && self.font_size_pt < 6.0 {
+            self.font_size_pt = 6.0;
+        }
+        self.download_icon =
+            sanitize_text(&self.download_icon, 8).ok_or(AssetValidationError::InvalidName)?;
+        self.upload_icon =
+            sanitize_text(&self.upload_icon, 8).ok_or(AssetValidationError::InvalidName)?;
+        self.download_icon_svg = sanitize_svg_markup(&self.download_icon_svg, "download_icon_svg")?;
+        self.upload_icon_svg = sanitize_svg_markup(&self.upload_icon_svg, "upload_icon_svg")?;
+
+        if self.elements.len() > MAX_SHAPE_ELEMENTS {
+            return Err(AssetValidationError::TooManyElements(self.elements.len()));
+        }
+        for (idx, el) in self.elements.iter_mut().enumerate() {
+            el.sanitize(idx)?;
+        }
+
         self.schema_version = CUSTOM_ASSET_SCHEMA_VERSION;
         Ok(())
     }
@@ -166,9 +544,33 @@ impl CustomWidgetShape {
     pub fn window_size(&self) -> (f32, f32) {
         (self.width as f32, self.height as f32)
     }
+
+    /// Resolves effective icon pair for legacy flex slots based on icon style / glyph overrides.
+    pub fn icon_pair(&self) -> (&str, &str) {
+        match self.icon_style {
+            WidgetIconStyle::Arrows => ("↓", "↑"),
+            WidgetIconStyle::Chevrons => ("▾", "▴"),
+            WidgetIconStyle::Triangles => ("▼", "▲"),
+            WidgetIconStyle::Minimal => ("▪", "▫"),
+            WidgetIconStyle::CustomGlyph => {
+                let d = if self.download_icon.is_empty() {
+                    "↓"
+                } else {
+                    &self.download_icon
+                };
+                let u = if self.upload_icon.is_empty() {
+                    "↑"
+                } else {
+                    &self.upload_icon
+                };
+                (d, u)
+            }
+            WidgetIconStyle::None => ("", ""),
+        }
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CustomAppTheme {
     #[serde(default = "default_schema_version")]
@@ -193,6 +595,58 @@ pub struct CustomAppTheme {
     pub success: String,
     pub warning: String,
     pub danger: String,
+    // ---- Schema v2 typography, iconography, shape & placement controls ----
+    #[serde(default)]
+    pub font_family: String,
+    #[serde(default)]
+    pub numeric_font_family: String,
+    #[serde(default = "default_font_scale")]
+    pub font_scale_percent: u16,
+    #[serde(default = "default_card_radius")]
+    pub card_radius: u32,
+    #[serde(default)]
+    pub icon_download: String,
+    #[serde(default)]
+    pub icon_upload: String,
+    #[serde(default)]
+    pub icon_cpu: String,
+    #[serde(default)]
+    pub icon_ram: String,
+    #[serde(default)]
+    pub icon_gpu: String,
+    #[serde(default)]
+    pub logo_svg: String,
+    /// Optional widget background override when this theme is active (`""` = keep widget setting).
+    #[serde(default)]
+    pub widget_bg: String,
+    #[serde(default)]
+    pub widget_dl_color: String,
+    #[serde(default)]
+    pub widget_ul_color: String,
+    /// Optional relative screen placement controlled by theme (`0.0..=1.0`), `None` = keep user's.
+    #[serde(default)]
+    pub widget_rel_x: Option<f32>,
+    #[serde(default)]
+    pub widget_rel_y: Option<f32>,
+    /// Optional widget scale percent controlled by theme, `None` = keep user's.
+    #[serde(default)]
+    pub widget_scale_percent: Option<u8>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default = "default_min_app_version")]
+    pub min_app_version: String,
+    #[serde(default)]
+    pub author_url: String,
+}
+
+fn default_font_scale() -> u16 {
+    100
+}
+fn default_card_radius() -> u32 {
+    8
+}
+fn default_min_app_version() -> String {
+    "0.4.0".to_owned()
 }
 
 impl Default for CustomAppTheme {
@@ -219,6 +673,25 @@ impl Default for CustomAppTheme {
             success: "#34D399".to_owned(),
             warning: "#FBBF24".to_owned(),
             danger: "#F87171".to_owned(),
+            font_family: String::new(),
+            numeric_font_family: String::new(),
+            font_scale_percent: 100,
+            card_radius: 8,
+            icon_download: String::new(),
+            icon_upload: String::new(),
+            icon_cpu: String::new(),
+            icon_ram: String::new(),
+            icon_gpu: String::new(),
+            logo_svg: String::new(),
+            widget_bg: String::new(),
+            widget_dl_color: String::new(),
+            widget_ul_color: String::new(),
+            widget_rel_x: None,
+            widget_rel_y: None,
+            widget_scale_percent: None,
+            tags: Vec::new(),
+            min_app_version: default_min_app_version(),
+            author_url: String::new(),
         }
     }
 }
@@ -232,12 +705,12 @@ impl CustomAppTheme {
             ));
         }
         self.id = normalize_asset_id(&self.id)?;
-        self.name = sanitize_single_line(&self.name, MAX_ASSET_NAME_LEN)
+        self.name = sanitize_text(&self.name, MAX_ASSET_NAME_LEN)
             .ok_or(AssetValidationError::InvalidName)?;
         if self.name.is_empty() {
             return Err(AssetValidationError::InvalidName);
         }
-        self.author = sanitize_single_line(&self.author, MAX_ASSET_AUTHOR_LEN)
+        self.author = sanitize_text(&self.author, MAX_ASSET_AUTHOR_LEN)
             .ok_or(AssetValidationError::InvalidAuthor)?;
 
         self.background = normalize_hex_strict("background", &self.background)?;
@@ -256,6 +729,83 @@ impl CustomAppTheme {
         self.success = normalize_hex_strict("success", &self.success)?;
         self.warning = normalize_hex_strict("warning", &self.warning)?;
         self.danger = normalize_hex_strict("danger", &self.danger)?;
+
+        self.font_family = sanitize_font_name(&self.font_family);
+        self.numeric_font_family = sanitize_font_name(&self.numeric_font_family);
+        self.font_scale_percent = self.font_scale_percent.clamp(85, 135);
+        self.card_radius = self.card_radius.min(28);
+        for (glyph, limit) in [
+            (&mut self.icon_download, 8usize),
+            (&mut self.icon_upload, 8),
+            (&mut self.icon_cpu, 8),
+            (&mut self.icon_ram, 8),
+            (&mut self.icon_gpu, 8),
+        ] {
+            *glyph = sanitize_text(glyph, limit).ok_or(AssetValidationError::InvalidName)?;
+        }
+        self.logo_svg = sanitize_svg_markup(&self.logo_svg, "logo_svg")?;
+        for (field, hex) in [
+            ("widget_bg", &mut self.widget_bg),
+            ("widget_dl_color", &mut self.widget_dl_color),
+            ("widget_ul_color", &mut self.widget_ul_color),
+        ] {
+            if hex.trim().is_empty() {
+                *hex = String::new();
+            } else {
+                *hex = normalize_hex_strict(field, hex)?;
+            }
+        }
+        self.widget_rel_x = self.widget_rel_x.map(|v| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.94
+            }
+        });
+        self.widget_rel_y = self.widget_rel_y.map(|v| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.02
+            }
+        });
+        self.widget_scale_percent = self.widget_scale_percent.map(|s| s.clamp(70, 150));
+
+        let mut tags: Vec<String> = Vec::new();
+        for raw in self.tags.iter().take(12) {
+            let t = raw
+                .trim()
+                .to_ascii_lowercase()
+                .chars()
+                .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+                .take(24)
+                .collect::<String>();
+            if !t.is_empty() && !tags.contains(&t) {
+                tags.push(t);
+            }
+        }
+        self.tags = tags;
+        self.min_app_version = self
+            .min_app_version
+            .chars()
+            .filter(|c| c.is_ascii_digit() || *c == '.')
+            .take(20)
+            .collect();
+        if self.min_app_version.is_empty() {
+            self.min_app_version = default_min_app_version();
+        }
+        self.author_url = self.author_url.trim().to_owned();
+        if !self.author_url.is_empty()
+            && (!self.author_url.starts_with("https://github.com/")
+                || self
+                    .author_url
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control()))
+        {
+            return Err(AssetValidationError::InvalidAuthorUrl(
+                self.author_url.clone(),
+            ));
+        }
 
         self.schema_version = CUSTOM_ASSET_SCHEMA_VERSION;
         Ok(())
@@ -276,6 +826,12 @@ impl CustomAppTheme {
     pub fn meets_wcag_aa(&self) -> bool {
         self.text_contrast_ratio().is_some_and(|r| r >= 4.5)
             && self.card_text_contrast_ratio().is_some_and(|r| r >= 4.5)
+            && self.muted_contrast_ratio().is_some_and(|r| r >= 4.5)
+            && wcag_contrast_ratio(&self.text_muted, &self.card_bg).is_some_and(|r| r >= 4.5)
+            && wcag_contrast_ratio(&self.active_fg, &self.active_bg).is_some_and(|r| r >= 4.5)
+            && wcag_contrast_ratio(&self.accent, &self.card_bg).is_some_and(|r| r >= 4.5)
+            && wcag_contrast_ratio(&self.download, &self.card_bg).is_some_and(|r| r >= 4.5)
+            && wcag_contrast_ratio(&self.upload, &self.card_bg).is_some_and(|r| r >= 4.5)
     }
 }
 
@@ -301,14 +857,6 @@ pub fn normalize_asset_id(raw: &str) -> Result<String, AssetValidationError> {
 /// Returns `true` if `raw` is a safe asset ID (no path separators, traversal, or control chars).
 pub fn is_valid_asset_id(raw: &str) -> bool {
     normalize_asset_id(raw).is_ok()
-}
-
-fn sanitize_single_line(raw: &str, max_chars: usize) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.chars().any(char::is_control) {
-        return None;
-    }
-    Some(trimmed.chars().take(max_chars).collect())
 }
 
 /// Parses `#RRGGBB`, `RRGGBB`, `#RGB`, or `RGB` into `(r, g, b)`.
@@ -396,13 +944,13 @@ mod tests {
         s.validate().expect("valid shape");
         assert_eq!(s.id, "compact-ribbon");
         assert_eq!(s.name, "Compact Ribbon");
-        assert_eq!(s.width, 600);
-        assert_eq!(s.height, 22);
-        assert_eq!(s.corner_radius, 64);
-        assert_eq!(s.padding_x, 40);
-        assert_eq!(s.padding_y, 32);
-        assert_eq!(s.border_width, 6);
-        assert_eq!(s.bg_opacity_percent, 30);
+        assert_eq!(s.width, 900);
+        assert_eq!(s.height, 20);
+        assert_eq!(s.corner_radius, 260);
+        assert_eq!(s.padding_x, 60);
+        assert_eq!(s.padding_y, 48);
+        assert_eq!(s.border_width, 8);
+        assert_eq!(s.bg_opacity_percent, 20);
         assert_eq!(s.slots, vec!["download", "sparkline"]);
     }
 
@@ -430,6 +978,51 @@ mod tests {
             ..Default::default()
         };
         assert!(bad_ver.validate().is_err());
+    }
+
+    #[test]
+    fn v1_json_loads_into_v2_defaults_and_freeform_elements_validate() {
+        let v1 = r#"{"schema_version":1,"id":"old-pill","name":"Old Pill"}"#;
+        let mut s: CustomWidgetShape = serde_json::from_str(v1).expect("v1 json parses");
+        assert_eq!(s.layout_mode, ShapeLayoutMode::Flex);
+        s.layout_mode = ShapeLayoutMode::Freeform;
+        s.elements = vec![
+            ShapeElement::of("gpu_percent", 10.0, 8.0, 90.0, 22.0),
+            ShapeElement {
+                kind: "ram_used".to_owned(),
+                x: 10.0,
+                y: 32.0,
+                width: 120.0,
+                height: 20.0,
+                format: crate::hardware::MetricFormat::UsedTotal,
+                ..ShapeElement::default()
+            },
+        ];
+        s.validate().expect("v2 freeform validates");
+        assert_eq!(s.schema_version, 2);
+        assert_eq!(s.elements[0].id, "el-0");
+
+        let bad_kind = ShapeElement::of("unknown_gpu_thing", 0.0, 0.0, 10.0, 10.0);
+        let mut owner = s.clone();
+        owner.elements.push(bad_kind);
+        assert!(matches!(
+            owner.validate(),
+            Err(AssetValidationError::UnknownElementKind(_))
+        ));
+    }
+
+    #[test]
+    fn svg_sanitizer_rejects_scripts_and_external_hrefs() {
+        assert!(sanitize_svg_markup(
+            "<svg viewBox=\"0 0 24 24\"><path d=\"M1 1h22\"/></svg>",
+            "t"
+        )
+        .is_ok());
+        assert!(sanitize_svg_markup("<svg><script>alert(1)</script></svg>", "t").is_err());
+        assert!(sanitize_svg_markup("<svg onload=\"x()\"></svg>", "t").is_err());
+        assert!(
+            sanitize_svg_markup("<svg><a href=\"https://evil.example\">x</a></svg>", "t").is_err()
+        );
     }
 
     #[test]

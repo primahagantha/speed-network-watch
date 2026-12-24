@@ -728,6 +728,9 @@ pub mod imp {
     }
 
     pub fn attach_or_alloc_console() {}
+    pub fn find_window_by_title(_title: &str) -> Option<()> {
+        Some(())
+    }
     pub fn show_window(_title: &str) {}
     pub fn hide_window(_title: &str) {}
     pub fn is_window_visible(_title: &str) -> bool {
@@ -781,7 +784,8 @@ pub(crate) fn is_allowed_community_url(url: &str) -> bool {
         "https://github.com/primahagantha/speed-network-watch/",
         "https://primahagantha.github.io/speed-network-watch/",
     ];
-    ALLOWED_PREFIXES.iter().any(|p| url.starts_with(p))
+    const ALLOWED_EXACT: &str = "https://github.com/primahagantha/";
+    (url == ALLOWED_EXACT || ALLOWED_PREFIXES.iter().any(|p| url.starts_with(p)))
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
@@ -796,6 +800,9 @@ mod tests {
         ));
         assert!(is_allowed_community_url(
             "https://github.com/primahagantha/speed-network-watch/discussions"
+        ));
+        assert!(is_allowed_community_url(
+            "https://github.com/primahagantha/"
         ));
         assert!(is_allowed_community_url(
             "https://primahagantha.github.io/speed-network-watch/"

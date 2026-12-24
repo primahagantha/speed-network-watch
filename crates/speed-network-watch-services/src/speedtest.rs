@@ -10,12 +10,16 @@
 //!   and `tokio::select!` with `CancellationToken` for instant mid-download/mid-upload cancellation.
 //! - Progress callbacks throttled to <= 8 Hz to keep GPUI UI rendering at 60 FPS without message floods.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use speed_network_watch_core::speedtest::{
-    endpoint_urls, percentile_f64, steady_state_bps, SlidingRate, SpeedTestConfig, SpeedTestPhase,
+    percentile_f64, steady_state_bps, SlidingRate, SpeedTestConfig, SpeedTestPhase,
     SpeedTestProgress, SpeedTestResult,
+};
+use speed_network_watch_core::speedtest_servers::{
+    builtin_speedtest_sources, SpeedTestProtocol, SpeedTestSource,
 };
 use speed_network_watch_core::stats::{jitter, loss_percent};
 pub use tokio_util::sync::CancellationToken;
@@ -133,28 +137,59 @@ fn new_client(cfg: &SpeedTestConfig) -> Result<reqwest::Client, SpeedTestError> 
         .map_err(|e| SpeedTestError::ClientSetup(e.to_string()))
 }
 
-/// Runs a full Ping -> Download -> Upload speed test synchronously on the **calling worker thread**.
-/// Never call on the GPUI UI thread; spawn a dedicated `std::thread` and forward progress via channels.
+/// Runs a full Ping -> Download -> Upload speed test synchronously on the **calling worker thread**
+/// using the classic Cloudflare-compatible base URL (preserved for callers and loopback tests).
 pub fn run_speed_test(
-    mut config: SpeedTestConfig,
+    config: SpeedTestConfig,
     base_url: Option<String>,
     cancel: CancellationToken,
     on_progress: &dyn Fn(SpeedTestProgress),
 ) -> Result<SpeedTestResult, SpeedTestError> {
-    config.validate();
     let raw_base = base_url.unwrap_or_else(|| DEFAULT_SPEEDTEST_BASE_URL.to_owned());
     if !is_valid_http_base_url(&raw_base) {
         return Err(SpeedTestError::InvalidBaseUrl(raw_base));
     }
+    let trimmed = raw_base.trim_end_matches('/').to_owned();
+    let source = SpeedTestSource {
+        id: "custom-or-default".to_owned(),
+        name: server_label_from_base(&trimmed),
+        operator: "Custom".to_owned(),
+        region: String::new(),
+        base_url: trimmed,
+        protocol: SpeedTestProtocol::Cloudflare,
+        download_path: "/__down".to_owned(),
+        ping_path: "/__down".to_owned(),
+        upload_path: Some("/__up".to_owned()),
+        default_streams: 1,
+        auto_eligible: false,
+        builtin: false,
+    };
+    run_speed_test_with_source(config, source, 1, false, cancel, on_progress)
+}
 
+/// Multi-source, multi-stream speed test entry point (Cloudflare HTTP, LibreSpeed, direct-file mirrors).
+pub fn run_speed_test_with_source(
+    mut config: SpeedTestConfig,
+    source: SpeedTestSource,
+    streams: u8,
+    allow_upload_fallback: bool,
+    cancel: CancellationToken,
+    on_progress: &dyn Fn(SpeedTestProgress),
+) -> Result<SpeedTestResult, SpeedTestError> {
+    config.validate();
+    if !is_valid_http_base_url(&source.base_url) {
+        return Err(SpeedTestError::InvalidBaseUrl(source.base_url.clone()));
+    }
+    let streams = streams.clamp(1, 8);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| SpeedTestError::ClientSetup(e.to_string()))?;
-
     rt.block_on(run_async(
         config,
-        raw_base.trim_end_matches('/').to_owned(),
+        source,
+        streams,
+        allow_upload_fallback,
         cancel,
         on_progress,
     ))
@@ -162,15 +197,21 @@ pub fn run_speed_test(
 
 async fn run_async(
     cfg: SpeedTestConfig,
-    base: String,
+    source: SpeedTestSource,
+    streams: u8,
+    allow_upload_fallback: bool,
     cancel: CancellationToken,
     on_progress: &dyn Fn(SpeedTestProgress),
 ) -> Result<SpeedTestResult, SpeedTestError> {
     let client = new_client(&cfg)?;
     let started_at = jiff::Timestamp::now().to_string();
     let started = Instant::now();
-    let server_label = server_label_from_base(&base);
-    let (down_base, up_base) = endpoint_urls(&base);
+    let base = source.base_url.trim_end_matches('/').to_owned();
+    let server_label = if source.name.trim().is_empty() {
+        server_label_from_base(&base)
+    } else {
+        source.name.clone()
+    };
 
     let mut state = ProgressState::default();
     state.progress.server_label = server_label.clone();
@@ -197,7 +238,7 @@ async fn run_async(
         }
         sent += 1;
         let t0 = Instant::now();
-        let url = format!("{down_base}?bytes=1&nc={}", next_nonce());
+        let url = source.ping_url(next_nonce());
         let req = client
             .get(&url)
             .header(reqwest::header::CACHE_CONTROL, "no-cache")
@@ -283,7 +324,7 @@ async fn run_async(
     let mut loaded_rtts: Vec<f64> = Vec::new();
     if !state.cancelled {
         let probe_client = client.clone();
-        let probe_url = down_base.clone();
+        let probe_source = source.clone();
         let probe_cancel = cancel.clone();
         let probe_handle = tokio::spawn(async move {
             let mut samples = Vec::new();
@@ -293,7 +334,7 @@ async fn run_async(
                     _ = tokio::time::sleep(Duration::from_millis(650)) => {}
                 }
                 let t0 = Instant::now();
-                let u = format!("{probe_url}?bytes=1&nc={}", next_nonce());
+                let u = probe_source.ping_url(next_nonce());
                 let req = probe_client
                     .get(&u)
                     .header(reqwest::header::CACHE_CONTROL, "no-cache")
@@ -310,139 +351,150 @@ async fn run_async(
         });
 
         let phase_start = Instant::now();
-        let mut total_bytes: u64 = 0;
+        let total_bytes = Arc::new(AtomicU64::new(0));
+        let error_count = Arc::new(AtomicU64::new(0));
+        let http_error_status = Arc::new(AtomicU16::new(0));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<u64>();
+        let mut set = tokio::task::JoinSet::new();
+        let target_duration = Duration::from_millis(cfg.download_duration_ms);
+        let byte_cap = cfg.download_byte_cap;
+        let stream_count = streams.clamp(1, 8);
+
+        for _ in 0..stream_count {
+            let c = client.clone();
+            let src = source.clone();
+            let cancel_w = cancel.clone();
+            let tx_w = tx.clone();
+            let total_w = Arc::clone(&total_bytes);
+            let err_w = Arc::clone(&error_count);
+            let status_w = Arc::clone(&http_error_status);
+            set.spawn(async move {
+                while !cancel_w.is_cancelled() && total_w.load(Ordering::Relaxed) < byte_cap {
+                    let url = src.download_url(25_000_000, next_nonce());
+                    let req = c
+                        .get(&url)
+                        .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                        .header(reqwest::header::ACCEPT_ENCODING, "identity")
+                        .send();
+                    let sent = tokio::time::timeout(Duration::from_millis(12_000), req).await;
+                    let Ok(Ok(resp)) = sent else {
+                        err_w.fetch_add(1, Ordering::Relaxed);
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        continue;
+                    };
+                    if !resp.status().is_success() {
+                        status_w.store(resp.status().as_u16(), Ordering::Relaxed);
+                        err_w.fetch_add(1, Ordering::Relaxed);
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        continue;
+                    }
+                    let mut resp = resp;
+                    loop {
+                        let chunk = tokio::time::timeout(IDLE_CHUNK_TIMEOUT, resp.chunk()).await;
+                        match chunk {
+                            Ok(Ok(Some(bytes))) => {
+                                let n = bytes.len() as u64;
+                                total_w.fetch_add(n, Ordering::Relaxed);
+                                if tx_w.send(n).is_err() {
+                                    return;
+                                }
+                                if total_w.load(Ordering::Relaxed) >= byte_cap {
+                                    return;
+                                }
+                            }
+                            Ok(Ok(None)) => break,
+                            Ok(Err(_)) | Err(_) => {
+                                err_w.fetch_add(1, Ordering::Relaxed);
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        drop(tx);
+
+        let mut measured_bytes: u64 = 0;
         let mut after_bytes: u64 = 0;
         let mut after_start: Option<Instant> = None;
-        let mut consecutive_errors: u32 = 0;
         let mut sr = SlidingRate::new(1_000);
         let mut last_emit = Instant::now() - PROGRESS_EMIT_INTERVAL * 2;
         let mut last_best: u64 = 0;
-
         state.progress.phase = SpeedTestPhase::Download;
         on_progress(state.progress.clone());
 
-        'download_outer: while phase_start.elapsed()
-            < Duration::from_millis(cfg.download_duration_ms)
-            && total_bytes < cfg.download_byte_cap
-        {
+        loop {
             if cancel.is_cancelled() {
                 state.cancelled = true;
-                break 'download_outer;
+                break;
             }
-
-            let remaining_cap = cfg.download_byte_cap.saturating_sub(total_bytes);
-            let want = remaining_cap.min(25_000_000);
-            if want == 0 {
-                break 'download_outer;
+            let elapsed_now = phase_start.elapsed();
+            if elapsed_now >= target_duration || total_bytes.load(Ordering::Relaxed) >= byte_cap {
+                break;
             }
-            let url = format!("{down_base}?bytes={want}&nc={}", next_nonce());
-            let req = client
-                .get(&url)
-                .header(reqwest::header::CACHE_CONTROL, "no-cache")
-                .header(reqwest::header::ACCEPT_ENCODING, "identity")
-                .send();
-
-            let sent_res = tokio::select! {
+            if error_count.load(Ordering::Relaxed) >= (8 * stream_count as u64)
+                && measured_bytes == 0
+            {
+                break;
+            }
+            tokio::select! {
                 _ = cancel.cancelled() => {
                     state.cancelled = true;
-                    break 'download_outer;
+                    break;
                 }
-                r = tokio::time::timeout(Duration::from_millis(cfg.request_timeout_ms), req) => r,
-            };
-
-            let mut resp = match sent_res {
-                Ok(Ok(resp)) if resp.status().is_success() => resp,
-                Ok(Ok(resp)) if resp.status().as_u16() == 429 => {
-                    return Err(SpeedTestError::Unreachable(format!(
-                        "server {server_label} is rate-limiting requests (HTTP 429); try again shortly"
-                    )));
-                }
-                _ => {
-                    consecutive_errors += 1;
-                    if consecutive_errors >= 4 && total_bytes == 0 {
-                        return Err(SpeedTestError::Unreachable(format!(
-                            "download failed from {server_label}"
-                        )));
-                    }
-                    tokio::select! {
-                        _ = cancel.cancelled() => {
-                            state.cancelled = true;
-                            break 'download_outer;
-                        }
-                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
-                    }
-                    continue 'download_outer;
-                }
-            };
-
-            loop {
-                let chunk_fut = tokio::time::timeout(IDLE_CHUNK_TIMEOUT, resp.chunk());
-                let chunk_res = tokio::select! {
-                    _ = cancel.cancelled() => {
-                        state.cancelled = true;
-                        break 'download_outer;
-                    }
-                    c = chunk_fut => c,
-                };
-
-                match chunk_res {
-                    Ok(Ok(Some(bytes))) => {
-                        consecutive_errors = 0;
-                        let n = bytes.len() as u64;
-                        total_bytes = total_bytes.saturating_add(n);
-                        if after_start.is_none()
-                            && phase_start.elapsed() >= Duration::from_millis(cfg.warmup_ms)
-                        {
-                            after_start = Some(Instant::now());
+                maybe_n = tokio::time::timeout(Duration::from_millis(60), rx.recv()) => {
+                    if let Ok(Some(n)) = maybe_n {
+                        let now = Instant::now();
+                        measured_bytes = measured_bytes.saturating_add(n);
+                        if after_start.is_none() && phase_start.elapsed() >= Duration::from_millis(cfg.warmup_ms) {
+                            after_start = Some(now);
                         }
                         if after_start.is_some() {
                             after_bytes = after_bytes.saturating_add(n);
                         }
-
-                        let now = Instant::now();
-                        let cur = sr.push(now, total_bytes);
+                        let cur = sr.push(now, measured_bytes);
                         last_best = last_best.max(cur);
-
-                        if now.duration_since(last_emit) >= PROGRESS_EMIT_INTERVAL {
-                            last_emit = now;
-                            let avg = steady_state_bps(
-                                total_bytes,
-                                phase_start.elapsed(),
-                                after_bytes,
-                                after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
-                            );
-                            state.progress.bytes_transferred = total_bytes;
-                            state.progress.current_bps = cur;
-                            state.progress.average_bps = avg;
-                            state.progress.best_bps = last_best;
-                            state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
-                            push_capped_sample(&mut state.progress.download_samples, cur);
-                            on_progress(state.progress.clone());
-                        }
-
-                        if total_bytes >= cfg.download_byte_cap {
-                            break;
-                        }
-                    }
-                    Ok(Ok(None)) => break, // end of HTTP body; next outer iteration opens next block
-                    Ok(Err(_)) | Err(_) => {
-                        consecutive_errors += 1;
-                        break;
                     }
                 }
             }
+            if last_emit.elapsed() >= PROGRESS_EMIT_INTERVAL {
+                last_emit = Instant::now();
+                let cur = sr.push(Instant::now(), measured_bytes);
+                last_best = last_best.max(cur);
+                let avg = steady_state_bps(
+                    measured_bytes,
+                    phase_start.elapsed(),
+                    after_bytes,
+                    after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
+                );
+                state.progress.bytes_transferred = measured_bytes;
+                state.progress.current_bps = cur;
+                state.progress.average_bps = avg;
+                state.progress.best_bps = last_best;
+                state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
+                push_capped_sample(&mut state.progress.download_samples, cur);
+                on_progress(state.progress.clone());
+            }
         }
+        set.abort_all();
+        while set.join_next().await.is_some() {}
 
         download_elapsed_ms = phase_start.elapsed().as_millis() as u64;
-        download_bytes = total_bytes;
+        download_bytes = measured_bytes;
         download_bps = steady_state_bps(
-            total_bytes,
+            measured_bytes,
             phase_start.elapsed(),
             after_bytes,
             after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
         );
         download_peak_bps = last_best.max(download_bps);
         state.best_download_bps = download_peak_bps;
+        let http_status = http_error_status.load(Ordering::Relaxed);
+        if measured_bytes == 0 && http_status != 0 {
+            return Err(SpeedTestError::Unreachable(format!(
+                "server rejected request with HTTP {http_status} from {server_label}"
+            )));
+        }
         probe_handle.abort();
         if let Ok(samples) = probe_handle.await {
             loaded_rtts = samples;
@@ -458,176 +510,193 @@ async fn run_async(
     let mut upload_elapsed_ms = 0u64;
     let mut ul_loaded_rtts: Vec<f64> = Vec::new();
     if !state.cancelled {
-        let probe_client = client.clone();
-        let probe_url = down_base.clone();
-        let probe_cancel = cancel.clone();
-        let ul_probe_handle = tokio::spawn(async move {
-            let mut samples = Vec::new();
-            for _ in 0..6 {
-                tokio::select! {
-                    _ = probe_cancel.cancelled() => break,
-                    _ = tokio::time::sleep(Duration::from_millis(650)) => {}
-                }
-                let t0 = Instant::now();
-                let u = format!("{probe_url}?bytes=1&nc={}", next_nonce());
-                let req = probe_client
-                    .get(&u)
-                    .header(reqwest::header::CACHE_CONTROL, "no-cache")
-                    .header(reqwest::header::ACCEPT_ENCODING, "identity")
-                    .send();
-                if let Ok(Ok(resp)) = tokio::time::timeout(Duration::from_millis(2_500), req).await
-                {
-                    if resp.status().is_success() {
-                        samples.push(t0.elapsed().as_secs_f64() * 1_000.0);
+        if let Some((up_url, _used_fallback)) = source.effective_upload_url(allow_upload_fallback) {
+            let probe_client = client.clone();
+            let probe_source = source.clone();
+            let probe_cancel = cancel.clone();
+            let ul_probe_handle = tokio::spawn(async move {
+                let mut samples = Vec::new();
+                for _ in 0..6 {
+                    tokio::select! {
+                        _ = probe_cancel.cancelled() => break,
+                        _ = tokio::time::sleep(Duration::from_millis(650)) => {}
+                    }
+                    let t0 = Instant::now();
+                    let u = probe_source.ping_url(next_nonce());
+                    let req = probe_client
+                        .get(&u)
+                        .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                        .header(reqwest::header::ACCEPT_ENCODING, "identity")
+                        .send();
+                    if let Ok(Ok(resp)) =
+                        tokio::time::timeout(Duration::from_millis(2_500), req).await
+                    {
+                        if resp.status().is_success() {
+                            samples.push(t0.elapsed().as_secs_f64() * 1_000.0);
+                        }
                     }
                 }
-            }
-            samples
-        });
+                samples
+            });
 
-        let phase_start = Instant::now();
-        let mut total_bytes: u64 = 0;
-        let mut after_bytes: u64 = 0;
-        let mut after_start: Option<Instant> = None;
-        let mut consecutive_errors: u32 = 0;
-        let payload = vec![0x4Eu8; cfg.upload_chunk_bytes];
-        let mut last_emit = Instant::now() - PROGRESS_EMIT_INTERVAL * 2;
-        let mut best_cur: u64 = 0;
-        let mut last_cur: u64 = 0;
+            let phase_start = Instant::now();
+            let mut total_bytes: u64 = 0;
+            let mut after_bytes: u64 = 0;
+            let mut after_start: Option<Instant> = None;
+            let mut consecutive_errors: u32 = 0;
+            let payload = vec![0x4Eu8; cfg.upload_chunk_bytes];
+            let mut last_emit = Instant::now() - PROGRESS_EMIT_INTERVAL * 2;
+            let mut best_cur: u64 = 0;
+            let mut last_cur: u64 = 0;
 
-        state.progress.phase = SpeedTestPhase::Upload;
-        state.progress.current_bps = 0;
-        state.progress.average_bps = 0;
-        state.progress.best_bps = 0;
-        state.progress.bytes_transferred = 0;
-        on_progress(state.progress.clone());
+            state.progress.phase = SpeedTestPhase::Upload;
+            state.progress.current_bps = 0;
+            state.progress.average_bps = 0;
+            state.progress.best_bps = 0;
+            state.progress.bytes_transferred = 0;
+            on_progress(state.progress.clone());
 
-        'upload_outer: while phase_start.elapsed() < Duration::from_millis(cfg.upload_duration_ms)
-            && total_bytes < cfg.upload_byte_cap
-        {
-            if cancel.is_cancelled() {
-                state.cancelled = true;
-                break 'upload_outer;
-            }
-
-            let remaining = cfg.upload_byte_cap.saturating_sub(total_bytes);
-            let chunk_len = remaining.min(payload.len() as u64) as usize;
-            if chunk_len == 0 {
-                break 'upload_outer;
-            }
-            let body = if chunk_len == payload.len() {
-                payload.clone()
-            } else {
-                payload[..chunk_len].to_vec()
-            };
-
-            let req = client
-                .post(&up_base)
-                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-                .header(reqwest::header::ACCEPT_ENCODING, "identity")
-                .header(reqwest::header::CACHE_CONTROL, "no-cache")
-                .body(body)
-                .send();
-
-            let result = tokio::select! {
-                _ = cancel.cancelled() => {
+            'upload_outer: while phase_start.elapsed()
+                < Duration::from_millis(cfg.upload_duration_ms)
+                && total_bytes < cfg.upload_byte_cap
+            {
+                if cancel.is_cancelled() {
                     state.cancelled = true;
                     break 'upload_outer;
                 }
-                r = tokio::time::timeout(Duration::from_millis(cfg.request_timeout_ms), async {
-                    let mut resp = req.await?;
-                    loop {
-                        match tokio::time::timeout(IDLE_CHUNK_TIMEOUT, resp.chunk()).await {
-                            Ok(Ok(Some(_))) => continue,
-                            Ok(Ok(None)) => break,
-                            Ok(Err(e)) => return Err(e),
-                            Err(_) => break,
-                        }
-                    }
-                    Ok::<(), reqwest::Error>(())
-                }) => r,
-            };
 
-            match result {
-                Ok(Ok(())) => {
-                    consecutive_errors = 0;
-                    total_bytes = total_bytes.saturating_add(chunk_len as u64);
-                    if after_start.is_none()
-                        && phase_start.elapsed() >= Duration::from_millis(cfg.warmup_ms)
-                    {
-                        after_start = Some(Instant::now());
-                    }
-                    if after_start.is_some() {
-                        after_bytes = after_bytes.saturating_add(chunk_len as u64);
-                    }
+                let remaining = cfg.upload_byte_cap.saturating_sub(total_bytes);
+                let chunk_len = remaining.min(payload.len() as u64) as usize;
+                if chunk_len == 0 {
+                    break 'upload_outer;
+                }
+                let body = if chunk_len == payload.len() {
+                    payload.clone()
+                } else {
+                    payload[..chunk_len].to_vec()
+                };
 
-                    let now = Instant::now();
-                    let dt = phase_start.elapsed();
-                    // Approximate recent throughput using cumulative/elapsed for short loop bursts and
-                    // steady-state for display smoothing.
-                    let cur = if !dt.is_zero() {
-                        (u128::from(total_bytes).saturating_mul(1_000_000_000)
-                            / dt.as_nanos().max(1)) as u64
-                    } else {
-                        0
-                    };
-                    last_cur = cur;
-                    best_cur = best_cur.max(cur);
+                let req = client
+                    .post(&up_url)
+                    .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                    .header(reqwest::header::ACCEPT_ENCODING, "identity")
+                    .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                    .body(body)
+                    .send();
 
-                    if now.duration_since(last_emit) >= PROGRESS_EMIT_INTERVAL {
-                        last_emit = now;
-                        let avg = steady_state_bps(
-                            total_bytes,
-                            phase_start.elapsed(),
-                            after_bytes,
-                            after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
-                        );
-                        state.progress.bytes_transferred = total_bytes;
-                        state.progress.current_bps = cur;
-                        state.progress.average_bps = avg;
-                        state.progress.best_bps = best_cur;
-                        state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
-                        push_capped_sample(&mut state.progress.upload_samples, cur);
-                        on_progress(state.progress.clone());
-                    }
-
-                    if total_bytes >= cfg.upload_byte_cap {
+                let result = tokio::select! {
+                    _ = cancel.cancelled() => {
+                        state.cancelled = true;
                         break 'upload_outer;
                     }
-                }
-                Ok(Err(_)) | Err(_) => {
-                    consecutive_errors += 1;
-                    if consecutive_errors >= 4 && total_bytes == 0 {
-                        return Err(SpeedTestError::Unreachable(format!(
-                            "upload failed from {server_label}"
-                        )));
-                    }
-                    tokio::select! {
-                        _ = cancel.cancelled() => {
-                            state.cancelled = true;
+                    r = tokio::time::timeout(Duration::from_millis(cfg.request_timeout_ms), async {
+                        let mut resp = req.await.map_err(|e| e.to_string())?;
+                        if !resp.status().is_success() {
+                            return Err(format!("HTTP {}", resp.status().as_u16()));
+                        }
+                        loop {
+                            match tokio::time::timeout(IDLE_CHUNK_TIMEOUT, resp.chunk()).await {
+                                Ok(Ok(Some(_))) => continue,
+                                Ok(Ok(None)) => break,
+                                Ok(Err(e)) => return Err(e.to_string()),
+                                Err(_) => break,
+                            }
+                        }
+                        Ok::<(), String>(())
+                    }) => r,
+                };
+
+                match result {
+                    Ok(Ok(())) => {
+                        consecutive_errors = 0;
+                        total_bytes = total_bytes.saturating_add(chunk_len as u64);
+                        if after_start.is_none()
+                            && phase_start.elapsed() >= Duration::from_millis(cfg.warmup_ms)
+                        {
+                            after_start = Some(Instant::now());
+                        }
+                        if after_start.is_some() {
+                            after_bytes = after_bytes.saturating_add(chunk_len as u64);
+                        }
+
+                        let now = Instant::now();
+                        let dt = phase_start.elapsed();
+                        // Approximate recent throughput using cumulative/elapsed for short loop bursts and
+                        // steady-state for display smoothing.
+                        let cur = if !dt.is_zero() {
+                            (u128::from(total_bytes).saturating_mul(1_000_000_000)
+                                / dt.as_nanos().max(1)) as u64
+                        } else {
+                            0
+                        };
+                        last_cur = cur;
+                        best_cur = best_cur.max(cur);
+
+                        if now.duration_since(last_emit) >= PROGRESS_EMIT_INTERVAL {
+                            last_emit = now;
+                            let avg = steady_state_bps(
+                                total_bytes,
+                                phase_start.elapsed(),
+                                after_bytes,
+                                after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
+                            );
+                            state.progress.bytes_transferred = total_bytes;
+                            state.progress.current_bps = cur;
+                            state.progress.average_bps = avg;
+                            state.progress.best_bps = best_cur;
+                            state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
+                            push_capped_sample(&mut state.progress.upload_samples, cur);
+                            on_progress(state.progress.clone());
+                        }
+
+                        if total_bytes >= cfg.upload_byte_cap {
                             break 'upload_outer;
                         }
-                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                    }
+                    Ok(Err(http_err)) if http_err.starts_with("HTTP ") => {
+                        return Err(SpeedTestError::Unreachable(format!(
+                            "server rejected upload with {http_err} from {server_label}"
+                        )));
+                    }
+                    Ok(Err(_)) | Err(_) => {
+                        consecutive_errors += 1;
+                        if consecutive_errors >= 4 && total_bytes == 0 {
+                            return Err(SpeedTestError::Unreachable(format!(
+                                "upload failed from {server_label}"
+                            )));
+                        }
+                        tokio::select! {
+                            _ = cancel.cancelled() => {
+                                state.cancelled = true;
+                                break 'upload_outer;
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                        }
                     }
                 }
             }
-        }
 
-        upload_elapsed_ms = phase_start.elapsed().as_millis() as u64;
-        upload_bytes = total_bytes;
-        upload_bps = steady_state_bps(
-            total_bytes,
-            phase_start.elapsed(),
-            after_bytes,
-            after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
-        );
-        upload_peak_bps = best_cur.max(upload_bps);
-        ul_probe_handle.abort();
-        if let Ok(samples) = ul_probe_handle.await {
-            ul_loaded_rtts = samples;
+            upload_elapsed_ms = phase_start.elapsed().as_millis() as u64;
+            upload_bytes = total_bytes;
+            upload_bps = steady_state_bps(
+                total_bytes,
+                phase_start.elapsed(),
+                after_bytes,
+                after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
+            );
+            upload_peak_bps = best_cur.max(upload_bps);
+            ul_probe_handle.abort();
+            if let Ok(samples) = ul_probe_handle.await {
+                ul_loaded_rtts = samples;
+            }
+            state.progress.upload_loaded_ping_ms = mean_f64(&ul_loaded_rtts);
+            let _ = last_cur;
+        } else {
+            // Download-only mirror without fallback enabled: skip upload honestly.
+            state.progress.upload_loaded_ping_ms = None;
+            state.progress.phase = SpeedTestPhase::Upload;
+            on_progress(state.progress.clone());
         }
-        state.progress.upload_loaded_ping_ms = mean_f64(&ul_loaded_rtts);
-        let _ = last_cur;
     }
 
     state.progress.phase = if state.cancelled {
@@ -686,6 +755,85 @@ async fn run_async(
         upload_samples: state.progress.upload_samples.clone(),
         cancelled: state.cancelled,
     })
+}
+
+/// Probes built-in speed test sources concurrently and returns them sorted by measured latency.
+/// Unreachable sources are sorted last (`None` latency). Never call on the UI thread.
+pub fn rank_speedtest_sources(timeout_ms: u64) -> Vec<(SpeedTestSource, Option<f64>)> {
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(_) => {
+            return builtin_speedtest_sources()
+                .into_iter()
+                .map(|s| (s, None))
+                .collect()
+        }
+    };
+    rt.block_on(async {
+        let client = match reqwest::Client::builder()
+            .connect_timeout(Duration::from_millis(timeout_ms.min(4_000)))
+            .use_native_tls()
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .build()
+        {
+            Ok(c) => c,
+            Err(_) => {
+                return builtin_speedtest_sources()
+                    .into_iter()
+                    .map(|s| (s, None))
+                    .collect()
+            }
+        };
+        let mut set = tokio::task::JoinSet::new();
+        for src in builtin_speedtest_sources() {
+            if !src.auto_eligible {
+                continue;
+            }
+            let c = client.clone();
+            set.spawn(async move {
+                let t0 = Instant::now();
+                let url = src.ping_url(next_nonce());
+                let res = tokio::time::timeout(
+                    Duration::from_millis(timeout_ms.clamp(500, 5_000)),
+                    c.get(&url)
+                        .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                        .send(),
+                )
+                .await;
+                let ms = match res {
+                    Ok(Ok(resp)) if resp.status().is_success() => {
+                        t0.elapsed().as_secs_f64() * 1_000.0
+                    }
+                    _ => f64::INFINITY,
+                };
+                (src, ms)
+            });
+        }
+        let mut ranked: Vec<(SpeedTestSource, Option<f64>)> = Vec::new();
+        while let Some(Ok((src, ms))) = set.join_next().await {
+            ranked.push((src, if ms.is_finite() { Some(ms) } else { None }));
+        }
+        ranked.sort_by(|a, b| {
+            let la = a.1.unwrap_or(f64::INFINITY);
+            let lb = b.1.unwrap_or(f64::INFINITY);
+            la.partial_cmp(&lb).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        ranked
+    })
+}
+
+/// Picks the fastest reachable auto-eligible source (falls back to Cloudflare if probes all fail).
+pub fn pick_auto_speedtest_source(timeout_ms: u64) -> SpeedTestSource {
+    let ranked = rank_speedtest_sources(timeout_ms);
+    for (src, ms) in ranked {
+        if ms.is_some() {
+            return src;
+        }
+    }
+    speed_network_watch_core::speedtest_servers::auto_speedtest_source()
 }
 
 #[derive(Default)]

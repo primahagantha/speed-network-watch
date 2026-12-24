@@ -626,6 +626,167 @@
     });
   }
 
+  // ---- Schema v2 advanced controls (typography, icons, freeform elements) ----
+  function v2Val(id, fallback) {
+    const el = document.getElementById(id);
+    return el && el.value !== "" ? el.value : fallback;
+  }
+  function v2Num(id, fallback, min, max) {
+    return clamp(Number(v2Val(id, fallback)), min, max, fallback);
+  }
+
+  const originalBuildThemeObject = buildThemeObject;
+  buildThemeObject = function () {
+    const obj = originalBuildThemeObject();
+    obj.schema_version = 2;
+    obj.font_family = (v2Val("theme-font", "Inter") || "Inter").trim().slice(0, 48);
+    obj.numeric_font_family = (v2Val("theme-numfont", "JetBrains Mono") || "JetBrains Mono").trim().slice(0, 48);
+    obj.font_scale_percent = Math.round(v2Num("theme-scale", 100, 85, 135));
+    obj.card_radius = Math.round(v2Num("theme-radius", 12, 0, 28));
+    obj.icon_download = (v2Val("theme-icon-dl", "▼") || "▼").slice(0, 8);
+    obj.icon_upload = (v2Val("theme-icon-ul", "▲") || "▲").slice(0, 8);
+    obj.icon_cpu = (v2Val("theme-icon-cpu", "◈") || "◈").slice(0, 8);
+    obj.icon_ram = (v2Val("theme-icon-ram", "▤") || "▤").slice(0, 8);
+    obj.icon_gpu = (v2Val("theme-icon-gpu", "✦") || "✦").slice(0, 8);
+    obj.widget_rel_x = Number(v2Val("theme-wx", 0.94));
+    obj.widget_rel_y = Number(v2Val("theme-wy", 0.02));
+    obj.widget_scale_percent = Math.round(v2Num("theme-wscale", 100, 70, 150));
+    const logo = v2Val("theme-logo-svg", "");
+    if (logo && /<svg[\s>]/i.test(logo) && !/<script|on[a-z]+\s*=|foreignObject|javascript:/i.test(logo)) {
+      obj.logo_svg = logo.slice(0, 4096);
+    }
+    return obj;
+  };
+
+  const V2_KINDS = ["download", "upload", "combined", "speed_peak", "cpu_percent", "ram_percent", "ram_used", "ram_used_total", "gpu_percent", "gpu_name", "gpu_vram", "gpu_vram_used", "disk_used", "disk_free", "battery_percent", "uptime", "ping", "adapter", "status_dot", "icon_download", "icon_upload", "custom_icon", "logo", "label", "separator", "sparkline", "meter_ram", "meter_cpu", "meter_gpu"];
+  const V2_FORMATS = ["auto", "percent", "bytesUsed", "usedTotal", "percentAndUsed", "speed", "raw"];
+  let v2Elements = [
+    { id: "el1", kind: "download", x: 28, y: 10, width: 100, height: 22, format: "auto" },
+    { id: "el2", kind: "upload", x: 28, y: 34, width: 100, height: 22, format: "auto" },
+    { id: "el3", kind: "ram_percent", x: 128, y: 10, width: 110, height: 22, format: "bytesUsed" },
+    { id: "el4", kind: "gpu_percent", x: 128, y: 34, width: 110, height: 22, format: "percent" }
+  ];
+  const v2ElementsHost = document.getElementById("v2-elements");
+  function renderV2Elements() {
+    if (!v2ElementsHost) return;
+    v2ElementsHost.innerHTML = "";
+    v2Elements.forEach(function (el, idx) {
+      const row = document.createElement("div");
+      row.className = "v2-el-row";
+      row.setAttribute("data-v2-idx", String(idx));
+      const kindSel = document.createElement("select");
+      V2_KINDS.forEach(function (k) {
+        const o = document.createElement("option");
+        o.value = k; o.textContent = k;
+        if (k === el.kind) o.selected = true;
+        kindSel.appendChild(o);
+      });
+      kindSel.setAttribute("data-v2-field", "kind");
+      row.appendChild(kindSel);
+      ["x", "y", "width", "height"].forEach(function (f) {
+        const inp = document.createElement("input");
+        inp.type = "number"; inp.min = "0"; inp.max = "600";
+        inp.value = String(el[f]);
+        inp.setAttribute("data-v2-field", f);
+        inp.setAttribute("aria-label", f);
+        row.appendChild(inp);
+      });
+      const fmtSel = document.createElement("select");
+      V2_FORMATS.forEach(function (f) {
+        const o = document.createElement("option");
+        o.value = f; o.textContent = f;
+        if (f === el.format) o.selected = true;
+        fmtSel.appendChild(o);
+      });
+      fmtSel.setAttribute("data-v2-field", "format");
+      row.appendChild(fmtSel);
+      const rm = document.createElement("button");
+      rm.type = "button"; rm.className = "v2-el-remove"; rm.textContent = "✕";
+      rm.setAttribute("data-v2-remove", String(idx));
+      row.appendChild(rm);
+      v2ElementsHost.appendChild(row);
+    });
+  }
+  if (v2ElementsHost) {
+    v2ElementsHost.addEventListener("input", function (e) {
+      const row = e.target.closest("[data-v2-idx]");
+      const field = e.target.getAttribute("data-v2-field");
+      if (!row || !field) return;
+      const idx = Number(row.getAttribute("data-v2-idx"));
+      v2Elements[idx][field] = field === "kind" || field === "format" ? e.target.value : Number(e.target.value);
+      updateShapePreview();
+    });
+    v2ElementsHost.addEventListener("change", function (e) {
+      const row = e.target.closest("[data-v2-idx]");
+      const field = e.target.getAttribute("data-v2-field");
+      if (!row || !field) return;
+      const idx = Number(row.getAttribute("data-v2-idx"));
+      v2Elements[idx][field] = field === "kind" || field === "format" ? e.target.value : Number(e.target.value);
+      updateShapePreview();
+    });
+    v2ElementsHost.addEventListener("click", function (e) {
+      const btn = e.target.closest("[data-v2-remove]");
+      if (!btn) return;
+      v2Elements.splice(Number(btn.getAttribute("data-v2-remove")), 1);
+      renderV2Elements();
+      updateShapePreview();
+    });
+  }
+  const addElBtn = document.getElementById("v2-add-element");
+  if (addElBtn) {
+    addElBtn.addEventListener("click", function () {
+      v2Elements.push({
+        id: "el" + Date.now().toString(36),
+        kind: "label",
+        x: 12 + (v2Elements.length % 3) * 64,
+        y: 12 + Math.floor(v2Elements.length / 3) * 24,
+        width: 80, height: 20, format: "auto"
+      });
+      renderV2Elements();
+      updateShapePreview();
+    });
+  }
+  renderV2Elements();
+
+  const originalBuildShapeObject = buildShapeObject;
+  buildShapeObject = function () {
+    const obj = originalBuildShapeObject();
+    obj.schema_version = 2;
+    obj.layout_mode = v2Val("shape-layout-mode", "freeform") === "flex" ? "flex" : "freeform";
+    obj.body_shape = v2Val("shape-body-shape", "roundedRect");
+    obj.accent_color = normalizeHex(v2Val("shape-accent", "#2DD4BF"), "#2DD4BF");
+    const bc = v2Val("shape-border-color", "");
+    if (bc) obj.border_color = normalizeHex(bc, "#2D3648");
+    const ge = v2Val("shape-gradient", "");
+    if (ge) obj.gradient_end = normalizeHex(ge, "#0F172A");
+    obj.font_family = (v2Val("shape-font", "Segoe UI") || "Segoe UI").trim().slice(0, 48);
+    obj.font_size_pt = v2Num("shape-font-size", 11, 6, 32);
+    obj.icon_style = v2Val("shape-icon-style", "arrows");
+    obj.download_icon = v2Val("shape-dl-icon", "▼").slice(0, 8);
+    obj.upload_icon = v2Val("shape-ul-icon", "▲").slice(0, 8);
+    obj.elements = v2Elements.map(function (e, i) {
+      return {
+        id: e.id || ("el" + (i + 1)),
+        kind: e.kind,
+        x: clamp(Number(e.x) || 0, 0, 560),
+        y: clamp(Number(e.y) || 0, 0, 280),
+        width: clamp(Number(e.width) || 80, 12, 560),
+        height: clamp(Number(e.height) || 20, 8, 280),
+        format: e.format || "auto"
+      };
+    });
+    return obj;
+  };
+
+  document.querySelectorAll(".v2-details input, .v2-details select").forEach(function (inp) {
+    if (inp.closest("#v2-elements")) return;
+    const evt = inp.tagName === "SELECT" ? "change" : "input";
+    inp.addEventListener(evt, function () {
+      if (inp.closest("[data-builder-pane=\"theme\"]")) updateThemePreview();
+      else updateShapePreview();
+    });
+  });
+
   loadThemePreset("cyber-slate");
   loadShapePreset("streamer-bar");
 })();

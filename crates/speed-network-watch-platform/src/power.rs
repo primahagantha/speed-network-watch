@@ -29,6 +29,25 @@ pub fn is_on_battery() -> Option<bool> {
     }
 }
 
+/// Returns battery charge percentage (0..=100) when a battery is present, `None` on desktops.
+pub fn battery_percent() -> Option<f64> {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: `status` is valid writable stack storage matching `SYSTEM_POWER_STATUS`.
+    let res = unsafe { GetSystemPowerStatus(&mut status) };
+    if res.is_err() {
+        return None;
+    }
+    if status.BatteryFlag == BATTERY_FLAG_UNKNOWN
+        || (status.BatteryFlag & BATTERY_FLAG_NO_BATTERY) != 0
+    {
+        return None;
+    }
+    if status.BatteryLifePercent > 100 {
+        return None;
+    }
+    Some(f64::from(status.BatteryLifePercent))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

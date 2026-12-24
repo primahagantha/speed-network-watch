@@ -11,6 +11,9 @@ pub use facade::*;
 #[cfg(windows)]
 pub mod nic;
 
+#[cfg(target_os = "linux")]
+pub mod linux;
+
 #[cfg(windows)]
 pub(crate) mod autostart;
 #[cfg(windows)]

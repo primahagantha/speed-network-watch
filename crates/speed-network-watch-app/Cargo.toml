@@ -34,10 +34,27 @@ image.workspace = true
 qrcode.workspace = true
 sysinfo.workspace = true
 
-[target.'cfg(windows)'.dependencies]
 speed-network-watch-platform = { workspace = true }
+
+# OS-specific TLS backend: Schannel on Windows (no OpenSSL DLLs), rustls on Linux.
+[target.'cfg(windows)'.dependencies]
 windows.workspace = true
 raw-window-handle = "0.6"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+
+# Linux: enable GPUI's X11/Wayland platform backend and pure-Rust rustls.
+# Windows builds intentionally keep `x11` and `web-threads` disabled so only the
+# Win32 DirectComposition backend is compiled.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui-kit = { version = "1.1.0", default-features = false, features = [
+    "gpui-pre",
+    "component",
+    "assets",
+    "x11",
+    "web-threads",
+] }
+raw-window-handle = "0.6"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 
 [build-dependencies]
 embed-resource.workspace = true

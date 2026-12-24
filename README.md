@@ -5,8 +5,8 @@
 <h1 align="center">Speed Network Watch</h1>
 
 <p align="center">
-  Real-time Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit written in Rust and GPUI.<br />
-  One 27.12 MB executable. Free, open source, zero telemetry, zero paywalls, zero WebView2.
+  Real-time **Windows &amp; Linux** network speed monitor, fully shapeable floating widget, and diagnostics toolkit written in Rust and GPUI.<br />
+  One native binary. Free, open source, zero telemetry, zero paywalls, zero WebView2.
 </p>
 
 <p align="center">
@@ -22,22 +22,30 @@
 <p align="center">
   <a href="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml"><img src="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
   <a href="https://primahagantha.github.io/speed-network-watch/"><img src="https://img.shields.io/badge/pages-live%20builder-0F766E.svg" alt="GitHub Pages JSON Builder" /></a>
-  <a href="release-gate.json"><img src="https://img.shields.io/badge/version-v0.3.0-0F766E.svg" alt="Version v0.3.0" /></a>
+  <a href="release-gate.json"><img src="https://img.shields.io/badge/version-v0.5.0-0F766E.svg" alt="Version v0.5.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-334155.svg" alt="MIT or Apache-2.0 license" /></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-115E59.svg" alt="Windows 10 and 11 x64" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%2B%20Linux-115E59.svg" alt="Windows and Linux" />
   <img src="https://img.shields.io/badge/telemetry-none-065F46.svg" alt="No telemetry" />
   <img src="https://img.shields.io/badge/rust-1.85%2B-B45309.svg" alt="Rust 1.85+" />
 </p>
 
 ---
 
-Many Windows bandwidth meters lock floating layouts or quota alerts behind subscriptions, embed a browser engine in the background, or double-count traffic when a VPN is active. **Speed Network Watch** is a native Windows desktop app built in Rust and GPUI (`Direct3D 11`) that keeps every monitoring and diagnostics tool free, runs without Administrator rights, and never phones home.
+Many bandwidth meters lock floating layouts or quota alerts behind subscriptions, embed a browser engine in the background, or double-count traffic when a VPN is active. **Speed Network Watch** is a native Windows &amp; Linux desktop app built in Rust and GPUI that keeps every monitoring and diagnostics tool free, runs without Administrator rights, and never phones home.
+
+## What's new in v0.5.0
+
+- **Shape & Theme Studio** — literal freeform widget design: pixel positions, 10 body silhouettes, fonts, custom icons/SVG, GPU/VRAM/RAM byte formats, and JSON import.
+- **34 built-in widget shapes & 33 app skins** + a curated **Community Market** with maintainer approval (`@primahagantha`) and one-click install.
+- **22+ speedtest sources** with latency ranking, plus **auto-update** with release notes, download progress, and in-app install.
+- **Wi-Fi Location "Allow" button** fixes Windows BSSID/channel error code 5, plus **Linux (X11/Wayland)** support.
+- **Full technical docs** on the [website](https://primahagantha.github.io/speed-network-watch/#docs), authored & maintained by [@primahagantha](https://github.com/primahagantha) — [contributors welcome](CONTRIBUTING.md)!
 
 ## Install and Try It
 
 ### Option 1: Windows Setup EXE (Recommended, no Admin prompt)
 
-Download `SpeedNetworkWatch-Setup-0.3.0-windows-x64.exe` from [GitHub Releases](https://github.com/primahagantha/speed-network-watch/releases/latest) or build it locally from [`scripts/installer.nsi`](scripts/installer.nsi). It installs per-user into `%LOCALAPPDATA%\Programs\SpeedNetworkWatch`, creates Start Menu and Desktop shortcuts, and registers a standard uninstaller in Apps & Features.
+Download `SpeedNetworkWatch-Setup-0.5.0-windows-x64.exe` from [GitHub Releases](https://github.com/primahagantha/speed-network-watch/releases/latest) or build it locally from [`scripts/installer.nsi`](scripts/installer.nsi). It installs per-user into `%LOCALAPPDATA%\Programs\SpeedNetworkWatch`, creates Start Menu and Desktop shortcuts, and registers a standard uninstaller in Apps & Features.
 
 ```powershell
 cargo build --release -p speed-network-watch-app

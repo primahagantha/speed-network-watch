@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, Receiver, Sender};
 use parking_lot::Mutex;
+use speed_network_watch_core::community_market::{
+    parse_and_validate_catalog, CommunityMarketEntry, MARKET_CATALOG_RAW_URL,
+};
 use speed_network_watch_core::connections::SocketEntry;
 use speed_network_watch_core::csv::{format_test_history_csv, format_usage_csv};
 use speed_network_watch_core::custom_assets::{CustomAppTheme, CustomWidgetShape};
@@ -20,6 +23,7 @@ use speed_network_watch_core::diagnostics::{
     evaluate_router_vs_isp, sanitize_ping_targets, DnsBenchResult, HealthStatus, HealthVerdict,
     OutageRecord, TraceHop, MAX_CUSTOM_PING_TARGETS,
 };
+use speed_network_watch_core::hardware::HardwareMetrics;
 use speed_network_watch_core::lan::{mark_new_devices, LanDevice};
 use speed_network_watch_core::secret::SecretString;
 use speed_network_watch_core::selection::AdapterMode;
@@ -30,8 +34,9 @@ use speed_network_watch_core::wifi_analyzer::NearbyWifi;
 use speed_network_watch_core::wifi_qr::{wifi_qr_payload, WifiSecurity};
 use speed_network_watch_services::config::ConfigOverrides;
 use speed_network_watch_services::custom_assets::{
-    load_shapes_from_config, load_themes_from_config,
+    load_shapes_from_config, load_themes_from_config, save_custom_shape, save_custom_theme,
 };
+use speed_network_watch_services::hardware::HardwareSampler;
 use speed_network_watch_services::history::{OutageLog, TestHistory, UsageTracker};
 use speed_network_watch_services::processes::{ProcessEntry, ProcessMonitor};
 use speed_network_watch_services::sampler::{SamplerService, SystemClock, TickOutcome};
@@ -123,10 +128,39 @@ pub enum RuntimeEvent {
     UsageCleared,
     TestHistoryCleared,
     CrashReportsCleared,
+    HardwareUpdated(HardwareMetrics),
+    LocationAccessResult {
+        allowed: bool,
+        error: Option<String>,
+    },
+    MarketCatalogUpdated {
+        entries: Vec<CommunityMarketEntry>,
+        status: Option<String>,
+    },
+    UpdateDownloadProgress(u8),
+    UpdateDownloaded {
+        version: String,
+        file_path: PathBuf,
+        file_name: String,
+    },
+    UpdateInstallFinished {
+        message: String,
+        is_error: bool,
+    },
+    SpeedTestSourcesRanked(Vec<(String, Option<f64>)>),
+    ActivityLogsExported(PathBuf),
     Banner {
         text: String,
         is_error: bool,
     },
+}
+
+/// Trusted release asset selected for the in-app auto-updater.
+#[derive(Debug, Clone)]
+struct UpdateAsset {
+    version: String,
+    name: String,
+    url: String,
 }
 
 /// Shared runtime state accessible from UI command callbacks and worker threads.
@@ -148,6 +182,8 @@ pub struct AppRuntime {
     speedtest_base_url: Option<String>,
     last_autostart: Arc<Mutex<bool>>,
     save_lock: Arc<Mutex<()>>,
+    update_asset: Arc<Mutex<Option<UpdateAsset>>>,
+    market_entries: Arc<Mutex<Vec<CommunityMarketEntry>>>,
 }
 
 pub struct UsageSnapshot {
@@ -194,7 +230,19 @@ impl AppRuntime {
                 events_tx.clone(),
                 Arc::clone(&stop),
             ),
+            spawn_hardware_worker(events_tx.clone(), Arc::clone(&stop)),
         ];
+        let update_asset = Arc::new(Mutex::new(None));
+        let market_entries = Arc::new(Mutex::new(
+            speed_network_watch_core::community_market::bundled_community_catalog().entries,
+        ));
+        if initial_settings.auto_check_updates {
+            spawn_automatic_update_check(
+                events_tx.clone(),
+                Arc::clone(&update_asset),
+                Arc::clone(&stop),
+            );
+        }
 
         Self {
             config_dir,
@@ -214,6 +262,8 @@ impl AppRuntime {
             speedtest_base_url: overrides.speedtest_base_url,
             last_autostart,
             save_lock,
+            update_asset,
+            market_entries,
         }
     }
 
@@ -324,15 +374,23 @@ impl AppRuntime {
                     speed_network_watch_services::config::resolve_logs_dir(&self.config_dir);
                 let tx = self.events_tx.clone();
                 thread::spawn(move || {
-                    let tail = crate::logging::latest_log_tail(&logs_dir, 150, 24_576);
+                    let tail = crate::logging::latest_log_tail(&logs_dir, 400, 98_304);
                     let entries: Vec<LogEntryView> = tail
                         .lines()
                         .rev()
                         .map(|line| {
+                            let lower = line.to_ascii_lowercase();
                             let level = if line.contains(" ERROR ") || line.contains("ERROR ") {
                                 LogFilter::Error
                             } else if line.contains(" WARN ") || line.contains("WARN ") {
                                 LogFilter::Warn
+                            } else if lower.contains(" ok ")
+                                || lower.contains("success")
+                                || lower.contains("berhasil")
+                                || lower.contains("tersimpan")
+                                || lower.contains("saved")
+                            {
+                                LogFilter::Ok
                             } else {
                                 LogFilter::Info
                             };
@@ -534,10 +592,20 @@ impl AppRuntime {
             }
             UiCommand::CheckForUpdates => {
                 let tx = self.events_tx.clone();
+                let asset_slot = Arc::clone(&self.update_asset);
                 tracing::info!("checking GitHub releases for updates (manual user request)");
                 thread::spawn(move || {
-                    let res = check_for_updates_blocking(env!("CARGO_PKG_VERSION"));
-                    let _ = tx.try_send(RuntimeEvent::UpdateCheckFinished(res));
+                    match check_for_updates_blocking(env!("CARGO_PKG_VERSION")) {
+                        Ok((info, asset)) => {
+                            if let Some(a) = asset {
+                                *asset_slot.lock() = Some(a);
+                            }
+                            let _ = tx.try_send(RuntimeEvent::UpdateCheckFinished(Ok(info)));
+                        }
+                        Err(err) => {
+                            let _ = tx.try_send(RuntimeEvent::UpdateCheckFinished(Err(err)));
+                        }
+                    }
                 });
             }
             UiCommand::ExportUsageCsv => {
@@ -755,6 +823,141 @@ impl AppRuntime {
                     });
                 }
             }
+            UiCommand::RequestLocationAccess => {
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let result = speed_network_watch_platform::request_location_access();
+                    let (allowed, error) = match result {
+                        Ok(ok) => (ok, None),
+                        Err(err) => (false, Some(err.to_string())),
+                    };
+                    tracing::info!(allowed, "Windows Location permission result");
+                    let _ = tx.try_send(RuntimeEvent::LocationAccessResult { allowed, error });
+                });
+            }
+            UiCommand::OpenLocationSettings => {
+                if let Err(err) = speed_network_watch_platform::open_location_settings() {
+                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Gagal membuka pengaturan lokasi: {err}"),
+                        is_error: true,
+                    });
+                }
+            }
+            UiCommand::SelectSpeedTestSource(id) => {
+                let mut cfg = self.settings.lock().clone();
+                cfg.speedtest_source_id = id;
+                self.save_current_settings(cfg);
+            }
+            UiCommand::SetCustomSpeedTestUrl(url) => {
+                let mut cfg = self.settings.lock().clone();
+                cfg.custom_speedtest_url = url.trim().to_owned();
+                self.save_current_settings(cfg);
+            }
+            UiCommand::SetSpeedTestStreams(streams) => {
+                let mut cfg = self.settings.lock().clone();
+                cfg.speedtest_streams = streams.clamp(1, 8);
+                self.save_current_settings(cfg);
+            }
+            UiCommand::RankSpeedTestSources => {
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let ranked =
+                        speed_network_watch_services::speedtest::rank_speedtest_sources(1_200)
+                            .into_iter()
+                            .map(|(src, lat)| (src.id, lat))
+                            .collect();
+                    let _ = tx.try_send(RuntimeEvent::SpeedTestSourcesRanked(ranked));
+                });
+            }
+            UiCommand::DownloadUpdate => {
+                self.start_download_update();
+            }
+            UiCommand::InstallDownloadedUpdate => {
+                self.start_install_update();
+            }
+            UiCommand::OpenAuthorProfile => {
+                if let Err(err) =
+                    crate::win32::open_community_url("https://github.com/primahagantha/")
+                {
+                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Gagal membuka profil penulis: {err}"),
+                        is_error: true,
+                    });
+                }
+            }
+            UiCommand::OpenWebsiteUrl(url) => {
+                const ALLOWED: [&str; 2] = [
+                    "https://primahagantha.github.io/speed-network-watch/",
+                    "https://github.com/primahagantha/speed-network-watch/",
+                ];
+                if ALLOWED.iter().any(|p| url.starts_with(p))
+                    && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+                {
+                    if let Err(err) = crate::win32::open_community_url(&url) {
+                        let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Gagal membuka situs: {err}"),
+                            is_error: true,
+                        });
+                    }
+                }
+            }
+            UiCommand::ToggleAutoUpdate(enabled) => {
+                let mut cfg = self.settings.lock().clone();
+                cfg.auto_check_updates = enabled;
+                self.save_current_settings(cfg);
+                if enabled {
+                    spawn_automatic_update_check(
+                        self.events_tx.clone(),
+                        Arc::clone(&self.update_asset),
+                        Arc::clone(&self.stop),
+                    );
+                }
+            }
+            UiCommand::RefreshMarketCatalog => {
+                self.refresh_market_catalog();
+            }
+            UiCommand::ApplyMarketTheme(id) => {
+                self.apply_market_asset(&id, true);
+            }
+            UiCommand::ApplyMarketShape(id) => {
+                self.apply_market_asset(&id, false);
+            }
+            UiCommand::SaveCustomShape(shape) => {
+                self.save_asset_shape(*shape);
+            }
+            UiCommand::SaveCustomTheme(theme) => {
+                self.save_asset_theme(*theme);
+            }
+            UiCommand::DeleteCustomShape(id) => {
+                self.delete_asset(
+                    &speed_network_watch_services::config::resolve_shapes_dir(&self.config_dir),
+                    &id,
+                );
+            }
+            UiCommand::DeleteCustomTheme(id) => {
+                self.delete_asset(
+                    &speed_network_watch_services::config::resolve_themes_dir(&self.config_dir),
+                    &id,
+                );
+            }
+            UiCommand::ImportCustomAssetText(text) => {
+                self.import_custom_asset_text(&text);
+            }
+            UiCommand::CloneCurrentSkinToCustom => {
+                self.clone_current_skin_to_custom();
+            }
+            UiCommand::ExportActivityLogs => {
+                self.export_activity_logs();
+            }
+            UiCommand::ClearActivityView => {}
+            UiCommand::NudgeShapeElement { .. }
+            | UiCommand::ResizeShapeElement { .. }
+            | UiCommand::AddShapeElement(_)
+            | UiCommand::RemoveShapeElement(_)
+            | UiCommand::SetShapeBodyShape(_)
+            | UiCommand::SetShapeDimensions { .. }
+            | UiCommand::SetShapeTypography { .. }
+            | UiCommand::SetEditorSelectedElement(_) => {}
             // Window lifecycle and tray-menu commands are handled directly by the GPUI shell in `main.rs`.
             UiCommand::ShowMainWindow
             | UiCommand::OpenMainPage(_)
@@ -838,6 +1041,338 @@ impl AppRuntime {
         });
     }
 
+    /// Persists a settings snapshot off the GPUI thread with backup + serialization lock.
+    pub fn save_current_settings(&self, mut clean: AppSettings) {
+        clean.validate();
+        *self.settings.lock() = clean.clone();
+        let dir = self.config_dir.clone();
+        let tx = self.events_tx.clone();
+        let save_lock = Arc::clone(&self.save_lock);
+        thread::spawn(move || {
+            let _guard = save_lock.lock();
+            if let Err(err) = settings_store::save_to_dir(&dir, &clean) {
+                tracing::error!(error = %err, "failed to save settings");
+                let _ = tx.try_send(RuntimeEvent::Banner {
+                    text: format!("Pengaturan gagal disimpan: {err}"),
+                    is_error: true,
+                });
+            }
+        });
+    }
+
+    fn start_download_update(&self) {
+        let asset = match self.update_asset.lock().clone() {
+            Some(a) => a,
+            None => {
+                let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                    text: "Belum ada rilis yang terdeteksi. Klik Cek Pembaruan terlebih dahulu."
+                        .to_owned(),
+                    is_error: true,
+                });
+                return;
+            }
+        };
+        let dir = self.config_dir.clone().join("updates");
+        let tx = self.events_tx.clone();
+        thread::spawn(move || {
+            if let Err(err) = download_release_asset(&asset, &dir, &tx) {
+                tracing::warn!(error = %err, "update download failed");
+                let _ = tx.try_send(RuntimeEvent::Banner {
+                    text: format!("Unduhan pembaruan gagal: {err}"),
+                    is_error: true,
+                });
+            }
+        });
+    }
+
+    fn start_install_update(&self) {
+        let asset = self.update_asset.lock().clone();
+        let dir = self.config_dir.clone().join("updates");
+        let tx = self.events_tx.clone();
+        thread::spawn(move || {
+            let message = match install_downloaded_asset(&dir, asset.as_ref()) {
+                Ok(msg) => msg,
+                Err(err) => {
+                    let _ = tx.try_send(RuntimeEvent::UpdateInstallFinished {
+                        message: format!("Instalasi pembaruan gagal: {err}"),
+                        is_error: true,
+                    });
+                    return;
+                }
+            };
+            let _ = tx.try_send(RuntimeEvent::UpdateInstallFinished {
+                message,
+                is_error: false,
+            });
+        });
+    }
+
+    fn refresh_market_catalog(&self) {
+        let tx = self.events_tx.clone();
+        let store = Arc::clone(&self.market_entries);
+        thread::spawn(move || match fetch_market_catalog_blocking() {
+            Ok(catalog) => {
+                *store.lock() = catalog.entries.clone();
+                let status = format!(
+                    "Katalog komunitas tersinkron ({} entri, diperbarui {}).",
+                    catalog.entries.len(),
+                    catalog.updated_at
+                );
+                let _ = tx.try_send(RuntimeEvent::MarketCatalogUpdated {
+                    entries: catalog.entries,
+                    status: Some(status),
+                });
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "market catalog sync failed");
+                let _ = tx.try_send(RuntimeEvent::MarketCatalogUpdated {
+                    entries: Vec::new(),
+                    status: Some(format!("Sinkronisasi katalog gagal: {err}")),
+                });
+            }
+        });
+    }
+
+    fn apply_market_asset(&self, id: &str, is_theme: bool) {
+        let entry = self
+            .market_entries
+            .lock()
+            .iter()
+            .find(|e| e.id == id)
+            .cloned();
+        let Some(entry) = entry else {
+            let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                text: format!("Entri katalog '{id}' tidak ditemukan."),
+                is_error: true,
+            });
+            return;
+        };
+        let config_dir = self.config_dir.clone();
+        let tx = self.events_tx.clone();
+        let name = entry.name.clone();
+        let current = self.settings.lock().clone();
+        thread::spawn(move || {
+            let res = if is_theme {
+                entry.validated_theme().and_then(|mut theme| {
+                    save_custom_theme(
+                        &speed_network_watch_services::config::resolve_themes_dir(&config_dir),
+                        &theme,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    theme.validate().map_err(|e| e.to_string())?;
+                    Ok(theme.id)
+                })
+            } else {
+                entry.validated_shape().and_then(|mut shape| {
+                    save_custom_shape(
+                        &speed_network_watch_services::config::resolve_shapes_dir(&config_dir),
+                        &shape,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    shape.validate().map_err(|e| e.to_string())?;
+                    Ok(shape.id)
+                })
+            };
+            match res {
+                Ok(asset_id) => {
+                    let mut cfg = current;
+                    if is_theme {
+                        cfg.app_skin = speed_network_watch_core::settings::AppSkin::Custom;
+                        cfg.custom_theme_id = Some(asset_id.clone());
+                    } else {
+                        cfg.widget.layout =
+                            speed_network_watch_core::settings::WidgetLayout::Custom;
+                        cfg.widget.custom_shape_id = Some(asset_id.clone());
+                    }
+                    let _ = settings_store::save_to_dir(&config_dir, &cfg);
+                    let (shapes, themes, errors) = load_custom_assets(&config_dir);
+                    let _ = tx.try_send(RuntimeEvent::CustomAssetsLoaded {
+                        shapes,
+                        themes,
+                        errors,
+                    });
+                    let _ = tx.try_send(RuntimeEvent::Banner {
+                        text: format!(
+                            "'{name}' berhasil dipasang dari Market Komunitas dan langsung aktif."
+                        ),
+                        is_error: false,
+                    });
+                }
+                Err(err) => {
+                    let _ = tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Gagal memasang '{name}': {err}"),
+                        is_error: true,
+                    });
+                }
+            }
+        });
+    }
+
+    fn save_asset_shape(&self, shape: CustomWidgetShape) {
+        let dir = speed_network_watch_services::config::resolve_shapes_dir(&self.config_dir);
+        let tx = self.events_tx.clone();
+        let config_dir = self.config_dir.clone();
+        thread::spawn(move || {
+            let res = save_custom_shape(&dir, &shape)
+                .map_err(|e| e.to_string())
+                .and_then(|_| {
+                    let mut cfg = settings_store::load_from_dir(&config_dir).settings;
+                    cfg.widget.layout = speed_network_watch_core::settings::WidgetLayout::Custom;
+                    cfg.widget.custom_shape_id = Some(shape.id.clone());
+                    settings_store::save_to_dir(&config_dir, &cfg).map_err(|e| e.to_string())?;
+                    Ok(())
+                });
+            emit_asset_saved(tx, config_dir, "bentuk", "shape", res);
+        });
+    }
+
+    fn save_asset_theme(&self, theme: CustomAppTheme) {
+        let dir = speed_network_watch_services::config::resolve_themes_dir(&self.config_dir);
+        let tx = self.events_tx.clone();
+        let config_dir = self.config_dir.clone();
+        thread::spawn(move || {
+            let res = save_custom_theme(&dir, &theme)
+                .map_err(|e| e.to_string())
+                .and_then(|_| {
+                    let mut cfg = settings_store::load_from_dir(&config_dir).settings;
+                    cfg.app_skin = speed_network_watch_core::settings::AppSkin::Custom;
+                    cfg.custom_theme_id = Some(theme.id.clone());
+                    settings_store::save_to_dir(&config_dir, &cfg).map_err(|e| e.to_string())?;
+                    Ok(())
+                });
+            emit_asset_saved(tx, config_dir, "tema", "theme", res);
+        });
+    }
+
+    fn delete_asset(&self, dir: &Path, id: &str) {
+        let tx = self.events_tx.clone();
+        let config_dir = self.config_dir.clone();
+        let dir = dir.to_path_buf();
+        let id = id.to_owned();
+        thread::spawn(move || {
+            let safe = speed_network_watch_core::custom_assets::is_valid_asset_id(&id);
+            let res = if safe {
+                fs::remove_file(dir.join(format!("{id}.json"))).map_err(|e| e.to_string())
+            } else {
+                Err("invalid asset id".to_owned())
+            };
+            emit_asset_saved(tx, config_dir, "aset", "asset", res);
+        });
+    }
+
+    fn import_custom_asset_text(&self, text: &str) {
+        let config_dir = self.config_dir.clone();
+        let tx = self.events_tx.clone();
+        let payload = text.to_owned();
+        thread::spawn(move || {
+            let trimmed = payload.trim().trim_start_matches('\u{feff}');
+            // Try theme first (schema v2 with is_dark), then shape; both share `id`/`schema_version`.
+            let looks_like_theme =
+                trimmed.contains("\"background\"") && trimmed.contains("\"accent\"");
+            let res: Result<(), String> = if looks_like_theme {
+                (|| -> Result<(), String> {
+                    let mut theme: CustomAppTheme = serde_json::from_str(trimmed)
+                        .map_err(|e| format!("JSON tema tidak valid: {e}"))?;
+                    theme
+                        .validate()
+                        .map_err(|e| format!("validasi tema gagal: {e}"))?;
+                    save_custom_theme(
+                        &speed_network_watch_services::config::resolve_themes_dir(&config_dir),
+                        &theme,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    Ok(())
+                })()
+            } else {
+                (|| -> Result<(), String> {
+                    let mut shape: CustomWidgetShape = serde_json::from_str(trimmed)
+                        .map_err(|e| format!("JSON bentuk tidak valid: {e}"))?;
+                    shape
+                        .validate()
+                        .map_err(|e| format!("validasi bentuk gagal: {e}"))?;
+                    save_custom_shape(
+                        &speed_network_watch_services::config::resolve_shapes_dir(&config_dir),
+                        &shape,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    Ok(())
+                })()
+            };
+            emit_asset_saved(tx, config_dir, "aset", "asset", res);
+        });
+    }
+
+    fn clone_current_skin_to_custom(&self) {
+        let cfg = self.settings.lock().clone();
+        let palette = speed_network_watch_ui::theme::palette_for_skin(cfg.app_skin, None);
+        let to_hex = |v: u32| format!("#{v:06X}");
+        let mut theme = CustomAppTheme {
+            schema_version: 2,
+            id: format!(
+                "custom-{}",
+                speed_network_watch_ui::theme::skin_label(cfg.app_skin)
+                    .to_lowercase()
+                    .replace([' ', '\''], "-")
+            ),
+            name: format!(
+                "{} Custom",
+                speed_network_watch_ui::theme::skin_label(cfg.app_skin)
+            ),
+            author: "primahagantha".to_owned(),
+            is_dark: palette.is_dark,
+            background: to_hex(palette.background),
+            sidebar_bg: to_hex(palette.sidebar_bg),
+            card_bg: to_hex(palette.card_bg),
+            card_alt: to_hex(palette.card_alt),
+            active_bg: to_hex(palette.active_bg),
+            active_fg: to_hex(palette.active_fg),
+            border: to_hex(palette.border),
+            border_soft: to_hex(palette.border_soft),
+            text: to_hex(palette.text),
+            text_muted: to_hex(palette.text_muted),
+            accent: to_hex(palette.accent),
+            download: to_hex(palette.download),
+            upload: to_hex(palette.upload),
+            success: to_hex(palette.success),
+            warning: to_hex(palette.warning),
+            danger: to_hex(palette.danger),
+            font_family: "Segoe UI".to_owned(),
+            numeric_font_family: "Consolas".to_owned(),
+            font_scale_percent: 100,
+            card_radius: 8,
+            ..CustomAppTheme::default()
+        };
+        let _ = theme.validate();
+        self.save_asset_theme(theme);
+    }
+
+    fn export_activity_logs(&self) {
+        let logs_dir = speed_network_watch_services::config::resolve_logs_dir(&self.config_dir);
+        let exports = self.config_dir.clone().join("exports");
+        let tx = self.events_tx.clone();
+        thread::spawn(move || {
+            let tail = crate::logging::latest_log_tail(&logs_dir, 500, 262_144);
+            let stamp = jiff::Timestamp::now().strftime("%Y%m%d-%H%M%S").to_string();
+            let path = exports.join(format!("activity-log-{stamp}.log"));
+            let res = (|| -> std::io::Result<PathBuf> {
+                fs::create_dir_all(&exports)?;
+                fs::write(&path, tail.as_bytes())?;
+                Ok(path)
+            })();
+            match res {
+                Ok(p) => {
+                    let _ = tx.try_send(RuntimeEvent::ActivityLogsExported(p));
+                }
+                Err(err) => {
+                    let _ = tx.try_send(RuntimeEvent::Banner {
+                        text: format!("Ekspor log aktivitas gagal: {err}"),
+                        is_error: true,
+                    });
+                }
+            }
+        });
+    }
+
     pub fn shutdown(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(tok) = self.active_cancel.lock().as_ref() {
@@ -871,23 +1406,7 @@ fn spawn_sampler(
     thread::Builder::new()
         .name("snw-sampler".to_owned())
         .spawn(move || {
-            #[cfg(windows)]
             let source = speed_network_watch_platform::default_nic_source();
-            #[cfg(not(windows))]
-            let source = {
-                struct Unsupported;
-                impl speed_network_watch_core::nic_source::NicSource for Unsupported {
-                    fn snapshot(
-                        &self,
-                    ) -> Result<
-                        Vec<speed_network_watch_core::adapter::AdapterSnapshot>,
-                        speed_network_watch_core::nic_source::NicSourceError,
-                    > {
-                        Err(speed_network_watch_core::nic_source::NicSourceError::UnsupportedOs)
-                    }
-                }
-                Unsupported
-            };
 
             let mut sampler = SamplerService::new(source, SystemClock);
             let usage_path = config_dir.join(USAGE_FILE);
@@ -1174,14 +1693,7 @@ fn build_tick_event(
 }
 
 fn current_on_battery() -> Option<bool> {
-    #[cfg(windows)]
-    {
-        speed_network_watch_platform::is_on_battery()
-    }
-    #[cfg(not(windows))]
-    {
-        None
-    }
+    speed_network_watch_platform::is_on_battery()
 }
 
 fn effective_refresh_ms(base_ms: u32, battery_saver_auto: bool, on_battery: Option<bool>) -> u32 {
@@ -1208,19 +1720,9 @@ fn load_custom_assets(
 }
 
 fn scan_nearby_wifi_detailed() -> (Vec<NearbyWifi>, Option<String>) {
-    #[cfg(windows)]
-    {
-        match speed_network_watch_platform::scan_wifi_detailed() {
-            Ok(report) => (report.networks, report.status_note),
-            Err(err) => (Vec::new(), Some(err.to_string())),
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        (
-            Vec::new(),
-            Some("Windows WLAN API unavailable on this OS".to_owned()),
-        )
+    match speed_network_watch_platform::scan_wifi_detailed() {
+        Ok(report) => (report.networks, report.status_note),
+        Err(err) => (Vec::new(), Some(err.to_string())),
     }
 }
 
@@ -1233,44 +1735,34 @@ pub fn wifi_security_from_auth(auth: &str) -> WifiSecurity {
 }
 
 fn list_saved_wifi_profile_views() -> (Vec<SavedWifiProfileView>, Option<String>) {
-    #[cfg(windows)]
-    {
-        match speed_network_watch_platform::list_saved_wifi_profiles() {
-            Ok(list) => {
-                let views = list
-                    .into_iter()
-                    .map(|p| {
-                        let qr_payload = wifi_qr_payload(
-                            &p.ssid,
-                            None,
-                            wifi_security_from_auth(&p.auth_algorithm),
-                            false,
-                        );
-                        SavedWifiProfileView {
-                            interface_guid: p.interface_guid,
-                            interface_description: p.interface_description,
-                            name: p.name,
-                            ssid: p.ssid,
-                            security: p.security,
-                            auth_algorithm: p.auth_algorithm,
-                            cipher_algorithm: p.cipher_algorithm,
-                            has_password: p.has_password,
-                            revealed_password: None,
-                            qr_payload,
-                        }
-                    })
-                    .collect();
-                (views, None)
-            }
-            Err(err) => (Vec::new(), Some(err.to_string())),
+    match speed_network_watch_platform::list_saved_wifi_profiles() {
+        Ok(list) => {
+            let views = list
+                .into_iter()
+                .map(|p| {
+                    let qr_payload = wifi_qr_payload(
+                        &p.ssid,
+                        None,
+                        wifi_security_from_auth(&p.auth_algorithm),
+                        false,
+                    );
+                    SavedWifiProfileView {
+                        interface_guid: p.interface_guid,
+                        interface_description: p.interface_description,
+                        name: p.name,
+                        ssid: p.ssid,
+                        security: p.security,
+                        auth_algorithm: p.auth_algorithm,
+                        cipher_algorithm: p.cipher_algorithm,
+                        has_password: p.has_password,
+                        revealed_password: None,
+                        qr_payload,
+                    }
+                })
+                .collect();
+            (views, None)
         }
-    }
-    #[cfg(not(windows))]
-    {
-        (
-            Vec::new(),
-            Some("Windows WLAN API unavailable on this OS".to_owned()),
-        )
+        Err(err) => (Vec::new(), Some(err.to_string())),
     }
 }
 
@@ -1278,20 +1770,9 @@ fn reveal_saved_wifi_password(
     interface_guid: &str,
     profile_name: &str,
 ) -> (Option<SecretString>, Option<String>) {
-    #[cfg(windows)]
-    {
-        match speed_network_watch_platform::get_saved_wifi_password(interface_guid, profile_name) {
-            Ok(secret) => (secret, None),
-            Err(err) => (None, Some(err.to_string())),
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (interface_guid, profile_name);
-        (
-            None,
-            Some("Windows WLAN API unavailable on this OS".to_owned()),
-        )
+    match speed_network_watch_platform::get_saved_wifi_password(interface_guid, profile_name) {
+        Ok(secret) => (secret, None),
+        Err(err) => (None, Some(err.to_string())),
     }
 }
 
@@ -1316,7 +1797,27 @@ fn execute_multi_ping(targets: &[String]) -> Vec<PingView> {
     results
 }
 
-fn check_for_updates_blocking(current_version: &str) -> Result<UpdateInfo, String> {
+/// Platform TLS: Schannel (`native-tls`) on Windows, rustls with platform verifier on Linux.
+trait PlatformTls {
+    fn use_platform_tls(self) -> Self;
+}
+
+impl PlatformTls for reqwest::ClientBuilder {
+    fn use_platform_tls(self) -> Self {
+        #[cfg(windows)]
+        {
+            self.use_native_tls()
+        }
+        #[cfg(not(windows))]
+        {
+            self.use_rustls_tls()
+        }
+    }
+}
+
+fn check_for_updates_blocking(
+    current_version: &str,
+) -> Result<(UpdateInfo, Option<UpdateAsset>), String> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1324,11 +1825,91 @@ fn check_for_updates_blocking(current_version: &str) -> Result<UpdateInfo, Strin
     rt.block_on(check_for_updates_async(current_version))
 }
 
-async fn check_for_updates_async(current_version: &str) -> Result<UpdateInfo, String> {
+fn spawn_automatic_update_check(
+    tx: Sender<RuntimeEvent>,
+    asset_slot: Arc<Mutex<Option<UpdateAsset>>>,
+    stop: Arc<AtomicBool>,
+) {
+    thread::spawn(move || {
+        // Delay startup check so the app window appears immediately.
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        thread::sleep(Duration::from_secs(12));
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        match check_for_updates_blocking(env!("CARGO_PKG_VERSION")) {
+            Ok((info, asset)) => {
+                if let Some(a) = asset {
+                    *asset_slot.lock() = Some(a);
+                }
+                if info.has_update {
+                    tracing::info!(version = %info.latest_version, "automatic update check found new release");
+                    let _ = tx.try_send(RuntimeEvent::UpdateCheckFinished(Ok(info)));
+                }
+            }
+            Err(err) => tracing::debug!(error = %err, "automatic update check skipped"),
+        }
+    });
+}
+
+fn spawn_hardware_worker(
+    tx: Sender<RuntimeEvent>,
+    stop: Arc<AtomicBool>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut sampler = HardwareSampler::new();
+        // Initial refresh establishes GPU usage deltas on sysinfo.
+        let _ = sampler.sample();
+        while !stop.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(950));
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let mut hw = sampler.sample();
+            hw.battery_percent = speed_network_watch_platform::battery_percent().map(|v| v as f32);
+            let _ = tx.try_send(RuntimeEvent::HardwareUpdated(hw.clone()));
+        }
+    })
+}
+
+fn emit_asset_saved(
+    tx: Sender<RuntimeEvent>,
+    config_dir: PathBuf,
+    id_label: &'static str,
+    en_label: &'static str,
+    res: Result<(), String>,
+) {
+    match res {
+        Ok(()) => {
+            let (shapes, themes, errors) = load_custom_assets(&config_dir);
+            let _ = tx.try_send(RuntimeEvent::CustomAssetsLoaded {
+                shapes,
+                themes,
+                errors,
+            });
+            let _ = tx.try_send(RuntimeEvent::Banner {
+                text: format!("{id_label}/ {en_label} berhasil disimpan dan dimuat ulang."),
+                is_error: false,
+            });
+        }
+        Err(err) => {
+            let _ = tx.try_send(RuntimeEvent::Banner {
+                text: format!("Gagal menyimpan {en_label}: {err}"),
+                is_error: true,
+            });
+        }
+    }
+}
+
+async fn check_for_updates_async(
+    current_version: &str,
+) -> Result<(UpdateInfo, Option<UpdateAsset>), String> {
     let user_agent = format!("speed-network-watch/{current_version}");
     let client = reqwest::Client::builder()
         .timeout(UPDATE_CHECK_TIMEOUT)
-        .use_native_tls()
+        .use_platform_tls()
         .redirect(reqwest::redirect::Policy::limited(5))
         .user_agent(user_agent)
         .build()
@@ -1371,7 +1952,7 @@ async fn check_for_updates_async(current_version: &str) -> Result<UpdateInfo, St
 fn parse_release_update_info(
     current_version: &str,
     json: &serde_json::Value,
-) -> Result<UpdateInfo, String> {
+) -> Result<(UpdateInfo, Option<UpdateAsset>), String> {
     let raw_tag = json
         .get("tag_name")
         .and_then(serde_json::Value::as_str)
@@ -1394,12 +1975,242 @@ fn parse_release_update_info(
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
     let notes_summary = summarize_release_notes(raw_notes, 240);
-    Ok(UpdateInfo {
-        latest_version,
-        has_update,
-        release_url,
-        notes_summary,
+    let published_at = json
+        .get("published_at")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let mut asset_names = Vec::new();
+    let mut chosen: Option<(u8, UpdateAsset)> = None;
+    if let Some(assets) = json.get("assets").and_then(serde_json::Value::as_array) {
+        for a in assets {
+            let Some(name) = a.get("name").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(url) = a
+                .get("browser_download_url")
+                .and_then(serde_json::Value::as_str)
+            else {
+                continue;
+            };
+            if !is_trusted_asset_url(url)
+                || name
+                    .chars()
+                    .any(|c| c.is_control() || c == '/' || c == '\\')
+            {
+                continue;
+            }
+            asset_names.push(name.to_owned());
+            let lower = name.to_lowercase();
+            let priority: Option<u8> = if cfg!(windows) {
+                if lower.ends_with(".exe") {
+                    Some(0)
+                } else if lower.ends_with(".msi") {
+                    Some(1)
+                } else {
+                    None
+                }
+            } else if lower.ends_with(".appimage") {
+                Some(0)
+            } else if lower.ends_with(".deb") {
+                Some(1)
+            } else if lower.ends_with(".tar.gz") {
+                Some(2)
+            } else {
+                None
+            };
+            if let Some(prio) = priority {
+                if chosen.as_ref().is_none_or(|(best, _)| prio < *best) {
+                    chosen = Some((
+                        prio,
+                        UpdateAsset {
+                            version: latest_version.clone(),
+                            name: name.to_owned(),
+                            url: url.to_owned(),
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    asset_names.sort();
+    Ok((
+        UpdateInfo {
+            latest_version,
+            has_update,
+            release_url,
+            notes_summary,
+            full_notes: raw_notes.to_owned(),
+            asset_names,
+            published_at,
+        },
+        chosen.map(|(_, a)| a),
+    ))
+}
+
+fn is_trusted_asset_url(url: &str) -> bool {
+    const ALLOWED: &str = "https://github.com/primahagantha/speed-network-watch/releases/download/";
+    url.starts_with(ALLOWED) && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+fn fetch_market_catalog_blocking(
+) -> Result<speed_network_watch_core::community_market::CommunityCatalog, String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("failed to initialize runtime: {e}"))?;
+    rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .timeout(UPDATE_CHECK_TIMEOUT)
+            .use_platform_tls()
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .user_agent("speed-network-watch-community-catalog")
+            .build()
+            .map_err(|e| format!("HTTP client error: {e}"))?;
+        let mut resp = client
+            .get(MARKET_CATALOG_RAW_URL)
+            .send()
+            .await
+            .map_err(|e| format!("request failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("GitHub returned HTTP {}", resp.status().as_u16()));
+        }
+        const MAX_BYTES: usize = speed_network_watch_core::community_market::MAX_CATALOG_BYTES;
+        let mut body = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("failed reading response: {e}"))?
+        {
+            if body.len().saturating_add(chunk.len()) > MAX_BYTES {
+                return Err("catalog exceeded size limit".to_owned());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let text = String::from_utf8(body).map_err(|e| format!("invalid UTF-8: {e}"))?;
+        parse_and_validate_catalog(&text)
     })
+}
+
+fn download_release_asset(
+    asset: &UpdateAsset,
+    dir: &Path,
+    tx: &Sender<RuntimeEvent>,
+) -> Result<PathBuf, String> {
+    if !is_trusted_asset_url(&asset.url) {
+        return Err("update asset URL is not on the official release domain".to_owned());
+    }
+    const MAX_ASSET_BYTES: u64 = 180 * 1024 * 1024;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("failed to initialize runtime: {e}"))?;
+    rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(180))
+            .use_platform_tls()
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::limited(5))
+            .user_agent(format!("speed-network-watch/{}", asset.version))
+            .build()
+            .map_err(|e| format!("HTTP client error: {e}"))?;
+        let mut resp = client
+            .get(&asset.url)
+            .send()
+            .await
+            .map_err(|e| format!("request failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("GitHub returned HTTP {}", resp.status().as_u16()));
+        }
+        let total = resp
+            .content_length()
+            .filter(|&n| n > 0 && n <= MAX_ASSET_BYTES);
+        if resp.content_length().is_some_and(|n| n > MAX_ASSET_BYTES) {
+            return Err("update asset exceeds 180 MB safety limit".to_owned());
+        }
+        fs::create_dir_all(dir).map_err(|e| format!("create updates dir: {e}"))?;
+        let target = dir.join(&asset.name);
+        let tmp = dir.join(format!("{}.part", asset.name));
+        let mut file = fs::File::create(&tmp).map_err(|e| format!("create temp file: {e}"))?;
+        let mut written = 0u64;
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("download stream failed: {e}"))?
+        {
+            written = written.saturating_add(chunk.len() as u64);
+            if written > MAX_ASSET_BYTES {
+                let _ = fs::remove_file(&tmp);
+                return Err("update asset exceeded 180 MB safety limit".to_owned());
+            }
+            use std::io::Write;
+            file.write_all(&chunk)
+                .map_err(|e| format!("write failed: {e}"))?;
+            if let Some(total) = total {
+                let pct = ((written as f64 / total as f64) * 100.0).round() as u8;
+                let _ = tx.try_send(RuntimeEvent::UpdateDownloadProgress(pct.min(100)));
+            }
+        }
+        drop(file);
+        fs::rename(&tmp, &target).map_err(|e| format!("finalize file: {e}"))?;
+        let _ = tx.try_send(RuntimeEvent::UpdateDownloadProgress(100));
+        let _ = tx.try_send(RuntimeEvent::UpdateDownloaded {
+            version: asset.version.clone(),
+            file_path: target.clone(),
+            file_name: asset.name.clone(),
+        });
+        Ok(target)
+    })
+}
+
+fn install_downloaded_asset(dir: &Path, asset: Option<&UpdateAsset>) -> Result<String, String> {
+    let canon_dir = fs::canonicalize(dir).map_err(|e| format!("updates folder missing: {e}"))?;
+    let name = asset
+        .map(|a| a.name.as_str())
+        .ok_or_else(|| "no downloaded update detected".to_owned())?;
+    let path = canon_dir.join(name);
+    if !path.starts_with(&canon_dir) || !path.is_file() {
+        return Err("downloaded installer not found".to_owned());
+    }
+    let lower = name.to_lowercase();
+    if cfg!(windows) {
+        if lower.ends_with(".msi") {
+            let _ = std::process::Command::new("msiexec")
+                .arg("/i")
+                .arg(&path)
+                .spawn()
+                .map_err(|e| format!("launch msiexec: {e}"))?;
+            Ok("Pemasang MSI dibuka. Ikuti petunjuk instalasi di layar.".to_owned())
+        } else if lower.ends_with(".exe") {
+            let _ = std::process::Command::new(&path)
+                .spawn()
+                .map_err(|e| format!("launch installer: {e}"))?;
+            Ok("Pemasang pembaruan dibuka. Aplikasi lama akan diperbarui setelah instalasi selesai."
+                .to_owned())
+        } else {
+            Err("format berkas pembaruan tidak didukung di Windows".to_owned())
+        }
+    } else if lower.ends_with(".appimage") {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(&path)
+                .map_err(|e| format!("metadata: {e}"))?
+                .permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&path, perms).map_err(|e| format!("chmod: {e}"))?;
+        }
+        let _ = std::process::Command::new(&path)
+            .spawn()
+            .map_err(|e| format!("launch AppImage: {e}"))?;
+        Ok("AppImage pembaruan diluncurkan.".to_owned())
+    } else {
+        Ok(format!(
+            "Beraset pembaruan siap di {} ({}). Tutup aplikasi lalu ganti biner/paket dengan berkas ini.",
+            path.display(),
+            name
+        ))
+    }
 }
 
 fn sanitize_release_url(raw: &str) -> String {
@@ -1505,93 +2316,64 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
 }
 
 fn collect_network_and_wifi() -> RuntimeEvent {
-    #[cfg(windows)]
-    {
-        let info = speed_network_watch_platform::network_info()
-            .ok()
-            .map(|ni| NetworkInfoView {
-                hostname: ni.hostname,
-                os_description: ni.os_description,
-                dns_servers: ni.dns_servers,
-                default_gateway: ni.default_gateway,
-                local_ipv4: ni.local_ipv4,
-                local_ipv6: ni.local_ipv6,
-                primary_adapter: ni.primary_adapter,
-            });
-        let (wifi, wifi_note) = match speed_network_watch_platform::wifi_status() {
-            Ok(list) => {
-                let rows = list
-                    .into_iter()
-                    .map(|w| {
-                        let ssid = w.ssid.unwrap_or_else(|| "-".to_owned());
-                        let qr_payload = wifi_qr_payload(&ssid, None, WifiSecurity::Open, false);
-                        WifiRow {
-                            description: w.description,
-                            is_connected: w.is_connected,
-                            ssid,
-                            profile_name: w.profile_name.unwrap_or_else(|| "-".to_owned()),
-                            signal_quality_pct: w.signal_quality_pct,
-                            bssid: w.bssid.unwrap_or_else(|| "-".to_owned()),
-                            phy_standard: w.phy_standard.unwrap_or_else(|| "-".to_owned()),
-                            rx_rate_mbps: w.rx_rate_mbps.unwrap_or(0.0),
-                            tx_rate_mbps: w.tx_rate_mbps.unwrap_or(0.0),
-                            qr_payload,
-                        }
-                    })
-                    .collect();
-                (rows, None)
-            }
-            Err(err) => (Vec::new(), Some(err.to_string())),
-        };
-        RuntimeEvent::NetworkInfo {
-            info,
-            wifi,
-            wifi_note,
+    let info = speed_network_watch_platform::network_info()
+        .ok()
+        .map(|ni| NetworkInfoView {
+            hostname: ni.hostname,
+            os_description: ni.os_description,
+            dns_servers: ni.dns_servers,
+            default_gateway: ni.default_gateway,
+            local_ipv4: ni.local_ipv4,
+            local_ipv6: ni.local_ipv6,
+            primary_adapter: ni.primary_adapter,
+        });
+    let (wifi, wifi_note) = match speed_network_watch_platform::wifi_status() {
+        Ok(list) => {
+            let rows = list
+                .into_iter()
+                .map(|w| {
+                    let ssid = w.ssid.unwrap_or_else(|| "-".to_owned());
+                    let qr_payload = wifi_qr_payload(&ssid, None, WifiSecurity::Open, false);
+                    WifiRow {
+                        description: w.description,
+                        is_connected: w.is_connected,
+                        ssid,
+                        profile_name: w.profile_name.unwrap_or_else(|| "-".to_owned()),
+                        signal_quality_pct: w.signal_quality_pct,
+                        bssid: w.bssid.unwrap_or_else(|| "-".to_owned()),
+                        phy_standard: w.phy_standard.unwrap_or_else(|| "-".to_owned()),
+                        rx_rate_mbps: w.rx_rate_mbps.unwrap_or(0.0),
+                        tx_rate_mbps: w.tx_rate_mbps.unwrap_or(0.0),
+                        qr_payload,
+                    }
+                })
+                .collect();
+            (rows, None)
         }
-    }
-    #[cfg(not(windows))]
-    {
-        RuntimeEvent::NetworkInfo {
-            info: None,
-            wifi: Vec::new(),
-            wifi_note: Some("Windows WLAN API unavailable on this OS".to_owned()),
-        }
+        Err(err) => (Vec::new(), Some(err.to_string())),
+    };
+    RuntimeEvent::NetworkInfo {
+        info,
+        wifi,
+        wifi_note,
     }
 }
 
 fn execute_ping(target: &str) -> PingView {
-    #[cfg(windows)]
-    {
-        match speed_network_watch_platform::ping_host(target, 4, 1_500) {
-            Ok(r) => PingView {
-                target: r.target,
-                sent: r.sent,
-                received: r.received,
-                loss_percent: r.loss_percent,
-                min_ms: r.min_ms,
-                avg_ms: r.avg_ms,
-                max_ms: r.max_ms,
-                jitter_ms: r.jitter_ms,
-                samples_ms: r.samples_ms,
-                error: r.error,
-            },
-            Err(err) => PingView {
-                target: target.to_owned(),
-                sent: 0,
-                received: 0,
-                loss_percent: 0.0,
-                min_ms: None,
-                avg_ms: None,
-                max_ms: None,
-                jitter_ms: None,
-                samples_ms: Vec::new(),
-                error: Some(err.to_string()),
-            },
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        PingView {
+    match speed_network_watch_platform::ping_host(target, 4, 1_500) {
+        Ok(r) => PingView {
+            target: r.target,
+            sent: r.sent,
+            received: r.received,
+            loss_percent: r.loss_percent,
+            min_ms: r.min_ms,
+            avg_ms: r.avg_ms,
+            max_ms: r.max_ms,
+            jitter_ms: r.jitter_ms,
+            samples_ms: r.samples_ms,
+            error: r.error,
+        },
+        Err(err) => PingView {
             target: target.to_owned(),
             sent: 0,
             received: 0,
@@ -1601,21 +2383,13 @@ fn execute_ping(target: &str) -> PingView {
             max_ms: None,
             jitter_ms: None,
             samples_ms: Vec::new(),
-            error: Some("ICMP ping requires Windows IP Helper".to_owned()),
-        }
+            error: Some(err.to_string()),
+        },
     }
 }
 
 fn apply_autostart(enabled: bool) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        speed_network_watch_platform::set_autostart_enabled(enabled).map_err(|e| e.to_string())
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = enabled;
-        Ok(())
-    }
+    speed_network_watch_platform::set_autostart_enabled(enabled).map_err(|e| e.to_string())
 }
 
 fn write_export_report(dir: &Path, history: &[SpeedTestResult]) -> Result<PathBuf, std::io::Error> {
@@ -1659,7 +2433,6 @@ pub fn run_self_test(config_dir: &Path) -> Result<serde_json::Value, String> {
     let mut settings = loaded.settings;
     settings.validate();
 
-    #[cfg(windows)]
     let (adapter_count, up_count, sample1_dl, sample1_ul, hostname, wifi_status_str) = {
         let source = speed_network_watch_platform::default_nic_source();
         let mut sampler = SamplerService::new(source, SystemClock);
@@ -1681,15 +2454,6 @@ pub fn run_self_test(config_dir: &Path) -> Result<serde_json::Value, String> {
             wifi,
         )
     };
-    #[cfg(not(windows))]
-    let (adapter_count, up_count, sample1_dl, sample1_ul, hostname, wifi_status_str) = (
-        0usize,
-        0usize,
-        0u64,
-        0u64,
-        "non-windows".to_owned(),
-        "unsupported".to_owned(),
-    );
 
     let mut mon = ProcessMonitor::new();
     let procs = mon.refresh(5);

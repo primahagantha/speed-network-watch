@@ -18,7 +18,7 @@ Every agent and contributor must follow these invariants.
 8. **Zero Telemetry, Zero Paywalls, Honest Metrics**: Never add subscriptions, trials, promo URL openers, Infatica-style SDKs, or device telemetry. Explicitly disclose Windows limitations (e.g., per-process B/s requires ETW + Admin; show real CPU/RAM from `sysinfo`).
 9. **Privacy & Path Neutrality**: Never hardcode personal directories, usernames, drive letters, device serials, Wi-Fi keys, public IPs/MACs, or AI session/brain paths. Never commit `raw/`, `LAPORAN-*.md`, or `.env`.
 10. **Bilingual Strings (`id` & `en`)**: Route all user-visible strings through `speed_network_watch_core::i18n::text` or `speed_network_watch_ui::t(lang, id, en)`.
-11. **GPUI Kit Stack & Patch**: Keep `gpui-kit = "1.1.0"` (`gpui-pre`, `component`, `assets`; NO `gpui-fast`, `x11`, `web-threads`), `windows = "0.62"`, `reqwest = "0.13"` (`native-tls` → Schannel), and the `[patch.crates-io]` stable `strip_prefix` patch until upstream fixes it (see `docs/adr/0005-patch-gpui-macros-stable-rust.md`).
+11. **GPUI Kit Stack & Patch**: Keep `gpui-kit = "1.1.0"` (`gpui-pre`, `component`, `assets`; NO `gpui-fast`, `x11`, `web-threads` on Windows; Linux enables `x11` + `web-threads` via target-specific deps), `windows = "0.62"`, `reqwest = "0.13"` (`native-tls` → Schannel on Windows, `rustls` + platform verifier on Linux), and the `[patch.crates-io]` stable `strip_prefix` patches (including `gpui_platform_linux`) until upstream fixes them (see `docs/adr/0005-patch-gpui-macros-stable-rust.md`).
 
 ---
 

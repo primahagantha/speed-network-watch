@@ -6,13 +6,19 @@ This document tracks how Speed Network Watch builds reach Windows users, what is
 
 | Channel / Control | Status | Notes |
 | :--- | :---: | :--- |
-| Portable ZIP (`SpeedNetworkWatch-vX.Y.Z-windows-x64.zip`) | **Live (CI gated)** | Produced by `.github/workflows/release.yml` when `release-gate.json` enables a release. |
-| Per-user NSIS Setup EXE (`scripts/installer.nsi`) | **Live (local build)** | Installs to `%LOCALAPPDATA%\Programs\SpeedNetworkWatch` with zero Admin UAC prompt. Wiring into CI release job is planned. |
-| Release checksums (`SHA256SUMS.txt`) | **Live** | Generated automatically on release builds. |
+| Windows x64 Installer (`SpeedNetworkWatch-Setup-X.Y.Z-windows-x64.exe`) | **Live (CI gated)** | Built by `makensis scripts/installer.nsi` in `.github/workflows/release.yml`; installs to `%LOCALAPPDATA%\Programs\SpeedNetworkWatch` with zero Admin UAC prompt. |
+| Windows x64 Portable ZIP (`SpeedNetworkWatch-vX.Y.Z-windows-x64.zip`) | **Live (CI gated)** | Produced by `.github/workflows/release.yml` when `release-gate.json` enables a release. |
+| Windows x64 Standalone (`SpeedNetworkWatch-vX.Y.Z-windows-x64-standalone.exe`) | **Live (CI gated)** | Single unsigned executable. |
+| Linux x64 AppImage (`SpeedNetworkWatch-vX.Y.Z-linux-x64.AppImage`) | **Live (CI gated)** | Built by `scripts/package-linux.sh` on `ubuntu-latest`; not code-signed. |
+| Linux x64 deb (`SpeedNetworkWatch-vX.Y.Z-linux-x64.deb`) | **Live (CI gated)** | Debian/Ubuntu package with `.desktop` entry and 256×256 icon. |
+| Linux x64 Portable tar.gz (`SpeedNetworkWatch-vX.Y.Z-linux-x64.tar.gz`) | **Live (CI gated)** | Extract and run; includes AppRun, desktop entry, icon and licenses. |
+| Linux x64 Standalone (`speed-network-watch-linux-x64`) | **Live (CI gated)** | Single executable. |
+| Release checksums (`SHA256SUMS.txt`) | **Live** | Generated automatically for every asset on release builds. |
+| Contributor-credited release notes | **Live** | `scripts/generate-release-notes.py` builds a top download matrix and per-change action/area/thanks attribution from commits, PRs and issues. |
 | Authenticode Code Signing (SignPath Foundation) | **Pending** | Pre-1.0 builds ship **unsigned**. Windows SmartScreen may warn until signing is active. |
 | WinGet package (`primahagantha.SpeedNetworkWatch`) | **Template ready** | Manifest template at [`packaging/winget/primahagantha.SpeedNetworkWatch.yaml`](../packaging/winget/primahagantha.SpeedNetworkWatch.yaml). |
 | Scoop manifest (`speed-network-watch`) | **Template ready** | Manifest template at [`packaging/scoop/speed-network-watch.json`](../packaging/scoop/speed-network-watch.json). |
-| Manual opt-in update check | **Live (v0.4.0)** | Zero background polling. Triggered only by clicking Check for Updates in About (Schannel TLS, streaming 512 KB cap, SemVer check, repo allowlist). |
+| Auto-update check (v0.5.0) | **Live (v0.5.0)** | Optional startup check + manual Check for Updates in About; shows release notes, downloads verified GitHub release assets with progress, and installs locally (Schannel on Windows, rustls on Linux). |
 
 ---
 

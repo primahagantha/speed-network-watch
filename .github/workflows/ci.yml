@@ -258,8 +258,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-    # Advisory-only until upstream gpui-kit transitive advisories are verified on CI.
-    continue-on-error: true
+    # Full advisory/license/bans/sources audit; must pass on both Windows and Linux targets.
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
