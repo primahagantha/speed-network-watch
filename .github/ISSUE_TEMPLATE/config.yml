@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Documentation & Clean-Room Spec"
+    url: "https://github.com/primahagantha/speed-network-watch#readme"
+    about: "Read architecture notes, build steps, and the feature matrix."
+  - name: "Security Advisories (Private)"
+    url: "https://github.com/primahagantha/speed-network-watch/security/advisories/new"
+    about: "Report security vulnerabilities privately — never in public issues."

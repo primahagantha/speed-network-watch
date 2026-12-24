@@ -1,0 +1,3 @@
+# Keep clippy pragmatic: avoid false-positive friction on constants and small structs.
+too-many-arguments-threshold = 8
+type-complexity-threshold = 300

@@ -1,0 +1,230 @@
+//! Shared view-model entity observed by both the dashboard window and the floating widget.
+
+use std::collections::VecDeque;
+
+use gpui_kit::Context;
+use speed_network_watch_core::selection::AdapterMode;
+use speed_network_watch_core::settings::AppSettings;
+use speed_network_watch_core::speedtest::{SpeedTestPhase, SpeedTestProgress, SpeedTestResult};
+
+use crate::events::{CommandSink, UiCommand};
+
+pub const SPARKLINE_LEN: usize = 60;
+
+#[derive(Debug, Clone, Default)]
+pub struct TickView {
+    pub download_bps: u64,
+    pub upload_bps: u64,
+    pub mode_label: String,
+    pub selected_summary: String,
+    pub fell_back: bool,
+    pub sample_count: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct AdapterRow {
+    pub id: String,
+    pub index: u32,
+    pub name: String,
+    pub description: String,
+    pub kind_label: String,
+    pub is_up: bool,
+    pub link_mbps: u64,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+    pub mac: String,
+    pub is_default_route: bool,
+    pub is_selected: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct WifiRow {
+    pub description: String,
+    pub is_connected: bool,
+    pub ssid: String,
+    pub profile_name: String,
+    pub signal_quality_pct: Option<u32>,
+    pub bssid: String,
+    pub phy_standard: String,
+    pub rx_rate_mbps: f64,
+    pub tx_rate_mbps: f64,
+    pub qr_payload: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProcessRow {
+    pub pid: u32,
+    pub name: String,
+    pub memory_bytes: u64,
+    pub cpu_percent: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct NetworkInfoView {
+    pub hostname: String,
+    pub os_description: String,
+    pub dns_servers: Vec<String>,
+    pub default_gateway: Option<String>,
+    pub local_ipv4: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PingView {
+    pub target: String,
+    pub sent: u32,
+    pub received: u32,
+    pub loss_percent: f64,
+    pub min_ms: Option<f64>,
+    pub avg_ms: Option<f64>,
+    pub max_ms: Option<f64>,
+    pub jitter_ms: Option<f64>,
+    pub samples_ms: Vec<f64>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub settings: AppSettings,
+    pub tick: TickView,
+    pub download_history: VecDeque<u64>,
+    pub upload_history: VecDeque<u64>,
+    pub session_down_bytes: u64,
+    pub session_up_bytes: u64,
+    pub adapters: Vec<AdapterRow>,
+    pub speedtest_progress: SpeedTestProgress,
+    pub speedtest_running: bool,
+    pub speedtest_error: Option<String>,
+    pub last_result: Option<SpeedTestResult>,
+    pub test_history: Vec<SpeedTestResult>,
+    pub usage_days: Vec<(String, u64, u64)>,
+    pub usage_total_down: u64,
+    pub usage_total_up: u64,
+    pub wifi: Vec<WifiRow>,
+    pub wifi_note: Option<String>,
+    pub network_info: Option<NetworkInfoView>,
+    pub processes: Vec<ProcessRow>,
+    pub process_mem: (u64, u64),
+    pub ping_result: Option<PingView>,
+    pub ping_running: bool,
+    pub ping_target: String,
+    pub banner: Option<String>,
+    command_sink: CommandSink,
+}
+
+impl AppState {
+    pub fn new(settings: AppSettings, command_sink: CommandSink) -> Self {
+        Self {
+            settings,
+            tick: TickView {
+                mode_label: "Auto".to_owned(),
+                ..TickView::default()
+            },
+            download_history: VecDeque::with_capacity(SPARKLINE_LEN),
+            upload_history: VecDeque::with_capacity(SPARKLINE_LEN),
+            session_down_bytes: 0,
+            session_up_bytes: 0,
+            adapters: Vec::new(),
+            speedtest_progress: SpeedTestProgress::default(),
+            speedtest_running: false,
+            speedtest_error: None,
+            last_result: None,
+            test_history: Vec::new(),
+            usage_days: Vec::new(),
+            usage_total_down: 0,
+            usage_total_up: 0,
+            wifi: Vec::new(),
+            wifi_note: None,
+            network_info: None,
+            processes: Vec::new(),
+            process_mem: (0, 0),
+            ping_result: None,
+            ping_running: false,
+            ping_target: "1.1.1.1".to_owned(),
+            banner: None,
+            command_sink,
+        }
+    }
+
+    pub fn send(&self, cmd: UiCommand) {
+        (self.command_sink)(cmd);
+    }
+
+    /// Updates settings, validates invariants, notifies observers, and schedules persistence/side effects.
+    pub fn update_settings(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut AppSettings)) {
+        edit(&mut self.settings);
+        self.settings.validate();
+        let snapshot = self.settings.clone();
+        self.send(UiCommand::SaveSettings(Box::new(snapshot)));
+        cx.notify();
+    }
+
+    pub fn set_mode_label(&mut self, mode: AdapterMode) {
+        self.tick.mode_label = match mode {
+            AdapterMode::Auto => "Auto",
+            AdapterMode::Manual => "Manual",
+            AdapterMode::All => "All",
+        }
+        .to_owned();
+    }
+
+    pub fn push_speed_sample(&mut self, download_bps: u64, upload_bps: u64, interval_ms: u32) {
+        if self.download_history.len() >= SPARKLINE_LEN {
+            self.download_history.pop_front();
+        }
+        if self.upload_history.len() >= SPARKLINE_LEN {
+            self.upload_history.pop_front();
+        }
+        self.download_history.push_back(download_bps);
+        self.upload_history.push_back(upload_bps);
+        self.session_down_bytes = self
+            .session_down_bytes
+            .saturating_add(download_bps.saturating_mul(u64::from(interval_ms)) / 1_000);
+        self.session_up_bytes = self
+            .session_up_bytes
+            .saturating_add(upload_bps.saturating_mul(u64::from(interval_ms)) / 1_000);
+    }
+
+    pub fn record_speedtest_progress(&mut self, p: SpeedTestProgress) {
+        self.speedtest_running = !matches!(
+            p.phase,
+            SpeedTestPhase::Done
+                | SpeedTestPhase::Cancelled
+                | SpeedTestPhase::Failed
+                | SpeedTestPhase::Idle
+        );
+        self.speedtest_progress = p;
+    }
+
+    pub fn record_speedtest_finished(
+        &mut self,
+        result: std::result::Result<SpeedTestResult, String>,
+    ) {
+        self.speedtest_running = false;
+        match result {
+            Ok(r) => {
+                self.speedtest_progress.phase = if r.cancelled {
+                    SpeedTestPhase::Cancelled
+                } else {
+                    SpeedTestPhase::Done
+                };
+                self.speedtest_error = None;
+                if !r.cancelled {
+                    self.last_result = Some(r.clone());
+                    self.test_history.insert(0, r);
+                    self.test_history.truncate(200);
+                }
+            }
+            Err(err) => {
+                self.speedtest_progress.phase = SpeedTestPhase::Failed;
+                self.speedtest_error = Some(err);
+            }
+        }
+    }
+
+    pub fn today_usage(&self) -> (u64, u64) {
+        self.usage_days
+            .last()
+            .map(|(_, d, u)| (*d, *u))
+            .unwrap_or((0, 0))
+    }
+}

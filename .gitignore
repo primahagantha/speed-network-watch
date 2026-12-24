@@ -1,0 +1,72 @@
+# --- Rust build artifacts ---
+/target/
+**/target/
+**/*.rs.bk
+Cargo.lock.orig
+
+# --- Audit evidence & reverse-engineering dumps (LOCAL ONLY, 51 MB + PII) ---
+# Contains screenshots, REA IL/member dumps, and raw/localdata-copy (WiFi cache, logs, IP/MAC).
+# Use committed clean-room behavioral specs in docs/spec/ instead. Never commit raw/.
+/raw/
+/LAPORAN-NET-SPEED-METER.md
+
+# --- Secrets, credentials, signing certificates ---
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
+secrets/
+*.secret
+
+# --- Agent runtime memory, caches, code index, and local agent overrides ---
+# Canonical context: AGENTS.md, .agent/rules/, .agent/skills/ (committed, like phonecam).
+/.workbuddy-ai/
+/.claude/
+/.agents/
+/.codegraph/
+/.codeindex/
+/.cache/
+CLAUDE.local.md
+
+# --- Editors / IDEs ---
+.idea/
+.vs/
+.vscode/
+*.user
+*.suo
+
+# --- OS noise ---
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# --- Logs, temporary files, local screenshots & test outputs ---
+*.log
+logs/
+tmp/
+.temp/
+/release/
+/artifacts/
+release-notes.md
+*.profraw
+*.pdb
+__pycache__/
+*.pyc
+
+# --- Packaging outputs (built binaries/installers are NEVER tracked; icons & helpers ARE) ---
+/dist/installer/
+/dist/portable_staging/
+/dist/*.zip
+/dist/*.exe
+/dist/*.txt
+/dist/SHA256SUMS.txt
+/dist/unpacked/*.exe
+/dist/unpacked/*.dll
+/dist/unpacked/*.pdb
+/dist/unpacked/*.zip
+!dist/unpacked/icon.ico
+!dist/unpacked/*.bat
+!dist/unpacked/README-QUICKSTART.txt

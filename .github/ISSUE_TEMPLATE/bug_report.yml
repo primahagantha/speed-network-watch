@@ -1,0 +1,89 @@
+name: "Bug Report"
+description: "Report a bug in Speed Network Watch"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: App Version
+      description: Version shown on the About page (or commit hash).
+      placeholder: "e.g. 0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Windows Version
+      options:
+        - Windows 11
+        - Windows 10 (1809+)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Area
+      options:
+        - Floating Widget
+        - Dashboard / Speed Graph
+        - Adapter Config / VPN Filtering
+        - Speed Test / History
+        - Usage Stats / Data Plan
+        - WiFi / QR Code
+        - Network Info / Interface
+        - Active Process
+        - Network Tools (Ping / DNS / Traceroute)
+        - Stop Watch / Export
+        - Settings / Tray / Autostart
+        - Build / Packaging
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      placeholder: "Describe the bug clearly..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Speed Network Watch
+        2. Go to ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Log Lines (Redacted)
+      description: "Remove Wi-Fi passwords, public IPs, MACs, and local usernames before pasting."
+      render: shell
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues to avoid duplicates.
+          required: true
+        - label: I redacted sensitive network info (passwords, BSSID/MAC, public IP).
+          required: true

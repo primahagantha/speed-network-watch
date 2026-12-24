@@ -1,0 +1,9 @@
+[alias]
+# Fast inner-loop commands (run scripts/check-policy.py and scripts/check-version-sync.py for gates).
+ck = "check --workspace --all-targets"
+t = "test --workspace"
+ci-gate = "clippy --workspace --all-targets -- -D warnings"
+pure-test = "test -p speed-network-watch-core -p speed-network-watch-platform -p speed-network-watch-services"
+
+[term]
+color = "auto"

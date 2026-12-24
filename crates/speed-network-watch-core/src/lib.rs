@@ -1,0 +1,22 @@
+//! Speed Network Watch pure domain logic.
+//!
+//! Dependency & purity invariants:
+//! - `#![forbid(unsafe_code)]`: zero FFI, zero OS handles, zero process spawns.
+//! - Speeds inside `core` are **bytes per second** (`u64`), never bits; formatting converts explicitly.
+//! - Intervals use `std::time::Duration` / monotonic `Instant`; billing/quota dates are passed in as `CivilDate`.
+
+#![forbid(unsafe_code)]
+
+pub mod adapter;
+pub mod dataplan;
+pub mod i18n;
+pub mod nic_source;
+pub mod quality;
+pub mod rate;
+pub mod secret;
+pub mod selection;
+pub mod settings;
+pub mod speedtest;
+pub mod stats;
+pub mod units;
+pub mod wifi_qr;

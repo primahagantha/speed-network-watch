@@ -1,0 +1,44 @@
+changelog:
+  categories:
+    - title: "Features & Enhancements"
+      labels:
+        - "feature"
+        - "enhancement"
+        - "feat"
+    - title: "Bug Fixes & Stability"
+      labels:
+        - "fix"
+        - "bug"
+        - "patch"
+    - title: "Security & Privacy Hardening"
+      labels:
+        - "security"
+    - title: "Performance Optimizations"
+      labels:
+        - "performance"
+        - "perf"
+    - title: "UI & Floating Widget"
+      labels:
+        - "ui"
+        - "widget"
+        - "gpui"
+    - title: "Windows Platform & Diagnostics"
+      labels:
+        - "platform"
+        - "wifi"
+        - "speedtest"
+        - "tools"
+    - title: "Documentation, ADRs & Agent Skills"
+      labels:
+        - "docs"
+        - "skills"
+    - title: "CI/CD, Packaging & Dependencies"
+      labels:
+        - "ci"
+        - "build"
+        - "installer"
+        - "deps"
+  exclude:
+    labels:
+      - "ignore-for-release"
+      - "chore"

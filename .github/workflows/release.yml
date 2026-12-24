@@ -1,0 +1,206 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - master
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Tag or release version (e.g. v0.1.0)"
+        required: false
+        default: "v0.1.0"
+      force_release:
+        description: "Bypass release-gate.json and force release"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  check-gate:
+    name: Check Release Gatekeeper
+    runs-on: ubuntu-latest
+    outputs:
+      release_enabled: ${{ steps.gate.outputs.release_enabled }}
+      tag_name: ${{ steps.gate.outputs.tag_name }}
+      is_prerelease: ${{ steps.gate.outputs.is_prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Evaluate Release Gate (release-gate.json)
+        id: gate
+        shell: bash
+        run: |
+          FORCE="${{ github.event.inputs.force_release }}"
+          if [ "$FORCE" = "true" ]; then
+            TAG="${{ github.event.inputs.tag_name || 'v0.1.0' }}"
+            [[ "$TAG" =~ ^v ]] || TAG="v$TAG"
+            [[ "$TAG" =~ - ]] && PRERELEASE="true" || PRERELEASE="false"
+            echo "release_enabled=true" >> "$GITHUB_OUTPUT"
+            echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
+            echo "is_prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ ! -f "release-gate.json" ]; then
+            echo "::warning::release-gate.json not found; release publishing stays disabled."
+            echo "release_enabled=false" >> "$GITHUB_OUTPUT"
+            echo "tag_name=v0.1.0" >> "$GITHUB_OUTPUT"
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ENABLED=$(jq -r '.release_enabled // false' release-gate.json)
+          VERSION=$(jq -r '.version // "0.1.0"' release-gate.json)
+          ALLOW_PRE=$(jq -r '.allow_prerelease // false' release-gate.json)
+
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            VERSION="${{ github.ref_name }}"
+          fi
+          [[ "$VERSION" =~ ^v ]] || VERSION="v$VERSION"
+          if [[ "$VERSION" =~ - ]] || [ "$ALLOW_PRE" = "true" ]; then
+            PRERELEASE="true"
+          else
+            PRERELEASE="false"
+          fi
+
+          echo "release_enabled=$ENABLED" >> "$GITHUB_OUTPUT"
+          echo "tag_name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+          if [ "$ENABLED" != "true" ]; then
+            echo "RELEASE GATE CLOSED ('release_enabled' is false in release-gate.json). Skipping publish."
+          else
+            echo "RELEASE GATE OPEN for $VERSION (prerelease=$PRERELEASE)."
+          fi
+
+  build-windows:
+    name: Build Windows x64 Release
+    needs: [check-gate]
+    if: needs.check-gate.outputs.release_enabled == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify policy & version sync
+        shell: pwsh
+        run: |
+          python scripts/check-policy.py
+          python scripts/check-version-sync.py
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "rust-release-windows"
+
+      - name: Run quality gates
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Build release binary
+        run: cargo build --release -p speed-network-watch-app --bin speed-network-watch
+
+      - name: Stage portable bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ needs.check-gate.outputs.tag_name }}"
+          $staging = "dist/portable_staging"
+          if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+
+          Copy-Item "target/release/speed-network-watch.exe" -Destination "$staging/speed-network-watch.exe" -Force
+          Set-Content -Path "$staging/speed-network-watch.portable" -Value "portable" -NoNewline
+          foreach ($doc in @("README.md", "LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-NOTICES.md")) {
+            if (Test-Path $doc) { Copy-Item $doc -Destination "$staging/$doc" -Force }
+          }
+          if (Test-Path "assets/icon.ico") {
+            Copy-Item "assets/icon.ico" -Destination "$staging/icon.ico" -Force
+          }
+
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Compress-Archive -Path "$staging/*" -DestinationPath "dist/SpeedNetworkWatch-$tag-windows-x64.zip" -Force
+
+      - name: Upload Windows portable archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: dist/SpeedNetworkWatch-*-windows-x64.zip
+          if-no-files-found: error
+
+      - name: Upload standalone executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: target/release/speed-network-watch.exe
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [check-gate, build-windows]
+    if: needs.check-gate.outputs.release_enabled == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download portable archive
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-portable
+          path: release-assets
+
+      - name: Download standalone binary
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          sha256sum SpeedNetworkWatch-*.zip speed-network-watch.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Generate release notes
+        run: |
+          python3 scripts/generate-release-notes.py "${{ needs.check-gate.outputs.tag_name }}" release-notes.md
+          cat release-notes.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/SpeedNetworkWatch-*.zip
+            release-assets/speed-network-watch.exe
+            release-assets/SHA256SUMS.txt
+          name: ${{ needs.check-gate.outputs.is_prerelease == 'true' && format('Speed Network Watch Pre-Release {0}', needs.check-gate.outputs.tag_name) || format('Speed Network Watch {0}', needs.check-gate.outputs.tag_name) }}
+          tag_name: ${{ needs.check-gate.outputs.tag_name }}
+          body_path: release-notes.md
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ needs.check-gate.outputs.is_prerelease == 'true' }}

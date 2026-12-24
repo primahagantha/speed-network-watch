@@ -1,0 +1,189 @@
+//! Local-only usage accumulation and speed-test history persistence.
+//!
+//! Stored under the user's config directory as human-readable JSON. Nothing is uploaded anywhere.
+//! Per-process network byte accounting requires ETW (admin) and is intentionally NOT fabricated here;
+//! totals come from cumulative NIC octet deltas (`GetIfTable2`) via `RateTracker`-style baselining.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use speed_network_watch_core::speedtest::SpeedTestResult;
+
+use crate::atomic_io::{atomic_write_json, AtomicIoError};
+
+pub const MAX_TEST_HISTORY: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyUsage {
+    /// Local calendar day `YYYY-MM-DD` supplied by the caller.
+    pub date: String,
+    pub download_bytes: u64,
+    pub upload_bytes: u64,
+}
+
+impl DailyUsage {
+    pub fn total_bytes(&self) -> u64 {
+        self.download_bytes.saturating_add(self.upload_bytes)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageHistory {
+    pub days: Vec<DailyUsage>,
+}
+
+#[derive(Debug, Default)]
+pub struct UsageTracker {
+    pub history: UsageHistory,
+    last_totals: Option<(u64, u64)>,
+}
+
+impl UsageTracker {
+    pub fn load_from_file(path: &Path) -> Self {
+        let history = fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<UsageHistory>(&b).ok())
+            .unwrap_or_default();
+        Self {
+            history,
+            last_totals: None,
+        }
+    }
+
+    /// Observes cumulative NIC octets; counter resets or decreases contribute 0 for that interval.
+    pub fn observe(&mut self, today: &str, rx_total: u64, tx_total: u64, retention_days: u32) {
+        if let Some((prx, ptx)) = self.last_totals {
+            let drx = rx_total.saturating_sub(prx);
+            let dtx = tx_total.saturating_sub(ptx);
+            if drx > 0 || dtx > 0 {
+                let pos = match self
+                    .history
+                    .days
+                    .binary_search_by(|d| d.date.as_str().cmp(today))
+                {
+                    Ok(idx) => idx,
+                    Err(idx) => {
+                        self.history.days.insert(
+                            idx,
+                            DailyUsage {
+                                date: today.to_owned(),
+                                download_bytes: 0,
+                                upload_bytes: 0,
+                            },
+                        );
+                        idx
+                    }
+                };
+                let entry = &mut self.history.days[pos];
+                entry.download_bytes = entry.download_bytes.saturating_add(drx);
+                entry.upload_bytes = entry.upload_bytes.saturating_add(dtx);
+            }
+        }
+        self.last_totals = Some((rx_total, tx_total));
+        self.prune(retention_days);
+    }
+
+    pub fn prune(&mut self, retention_days: u32) {
+        let keep = retention_days.clamp(1, 365) as usize;
+        if self.history.days.len() > keep {
+            let drop_n = self.history.days.len() - keep;
+            self.history.days.drain(0..drop_n);
+        }
+    }
+
+    pub fn total_download_bytes(&self) -> u64 {
+        self.history.days.iter().map(|d| d.download_bytes).sum()
+    }
+
+    pub fn total_upload_bytes(&self) -> u64 {
+        self.history.days.iter().map(|d| d.upload_bytes).sum()
+    }
+
+    pub fn save_to_file(&self, path: &Path) -> Result<PathBuf, AtomicIoError> {
+        atomic_write_json(path, &self.history)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TestHistory {
+    pub entries: Vec<SpeedTestResult>,
+}
+
+impl TestHistory {
+    pub fn load_from_file(path: &Path) -> Self {
+        fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn push(&mut self, result: SpeedTestResult) {
+        self.entries.insert(0, result);
+        self.entries.truncate(MAX_TEST_HISTORY);
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub fn save_to_file(&self, path: &Path) -> Result<PathBuf, AtomicIoError> {
+        atomic_write_json(path, self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_tracker_handles_baseline_and_reset() {
+        let mut u = UsageTracker::default();
+        u.observe("2026-12-24", 10_000, 5_000, 30);
+        assert_eq!(u.total_download_bytes(), 0, "baseline contributes zero");
+        u.observe("2026-12-24", 12_500, 5_200, 30);
+        assert_eq!(u.total_download_bytes(), 2_500);
+        assert_eq!(u.total_upload_bytes(), 200);
+        u.observe("2026-12-24", 100, 10, 30);
+        assert_eq!(
+            u.total_download_bytes(),
+            2_500,
+            "counter reset never subtracts usage"
+        );
+        u.observe("2026-12-25", 600, 60, 30);
+        assert_eq!(u.history.days.len(), 2);
+    }
+
+    #[test]
+    fn retention_and_history_cap_enforced() {
+        let mut u = UsageTracker::default();
+        let mut totals = 0u64;
+        for day in 1..=40 {
+            totals += 1_000;
+            u.observe(&format!("2026-02-{day:02}"), totals, 0, 7);
+        }
+        assert_eq!(u.history.days.len(), 7);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("test-history.json");
+        let mut h = TestHistory::default();
+        let r = SpeedTestResult {
+            started_at: "2026-12-24T00:00:00Z".to_owned(),
+            duration_ms: 1000,
+            download_bps: 125_000,
+            upload_bps: 62_500,
+            ping_ms: Some(10.0),
+            jitter_ms: Some(1.0),
+            packet_loss_pct: Some(0.0),
+            server_label: "unit-test".to_owned(),
+            cancelled: false,
+        };
+        for _ in 0..250 {
+            h.push(r.clone());
+        }
+        assert_eq!(h.entries.len(), MAX_TEST_HISTORY);
+        h.save_to_file(&path).unwrap();
+        let loaded = TestHistory::load_from_file(&path);
+        assert_eq!(loaded.entries.len(), MAX_TEST_HISTORY);
+    }
+}

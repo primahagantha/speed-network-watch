@@ -1,0 +1,673 @@
+//! HTTP throughput speed test engine (`reqwest` async on a dedicated current-thread Tokio runtime).
+//!
+//! Transport & accuracy decisions:
+//! - TLS via Windows **Schannel** (`native-tls` feature -> `secur32.dll`): zero OpenSSL DLLs, zero
+//!   C crypto builds, uses Windows enterprise root certificates.
+//! - `Accept-Encoding: identity` + `Cache-Control: no-cache` + unique cache-busting query nonce so
+//!   compressible payloads or proxy caches can never produce fake multi-gigabit numbers.
+//! - TCP slow-start warmup (`config.warmup_ms`) excluded from final steady-state averages.
+//! - Idle-chunk timeout (15 s) rather than total-transfer timeout so long transfers are not killed,
+//!   and `tokio::select!` with `CancellationToken` for instant mid-download/mid-upload cancellation.
+//! - Progress callbacks throttled to <= 8 Hz to keep GPUI UI rendering at 60 FPS without message floods.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use speed_network_watch_core::speedtest::{
+    endpoint_urls, steady_state_bps, SlidingRate, SpeedTestConfig, SpeedTestPhase,
+    SpeedTestProgress, SpeedTestResult,
+};
+use speed_network_watch_core::stats::{jitter, loss_percent};
+use tokio_util::sync::CancellationToken;
+
+use crate::config::is_valid_http_base_url;
+
+pub const DEFAULT_SPEEDTEST_BASE_URL: &str = "https://speed.cloudflare.com";
+const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(120);
+const IDLE_CHUNK_TIMEOUT: Duration = Duration::from_secs(15);
+static NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug, thiserror::Error)]
+pub enum SpeedTestError {
+    #[error("invalid speed test base URL: {0}")]
+    InvalidBaseUrl(String),
+    #[error("HTTP client setup failed: {0}")]
+    ClientSetup(String),
+    #[error("speed test server unreachable: {0}")]
+    Unreachable(String),
+}
+
+fn next_nonce() -> u64 {
+    let time_part = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    time_part
+        ^ NONCE_COUNTER
+            .fetch_add(1, Ordering::Relaxed)
+            .rotate_left(17)
+}
+
+fn server_label_from_base(base: &str) -> String {
+    let no_scheme = base
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    no_scheme.split('/').next().unwrap_or("custom").to_owned()
+}
+
+fn new_client(cfg: &SpeedTestConfig) -> Result<reqwest::Client, SpeedTestError> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_millis(cfg.request_timeout_ms))
+        .use_native_tls()
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .pool_max_idle_per_host(4)
+        .build()
+        .map_err(|e| SpeedTestError::ClientSetup(e.to_string()))
+}
+
+/// Runs a full Ping -> Download -> Upload speed test synchronously on the **calling worker thread**.
+/// Never call on the GPUI UI thread; spawn a dedicated `std::thread` and forward progress via channels.
+pub fn run_speed_test(
+    mut config: SpeedTestConfig,
+    base_url: Option<String>,
+    cancel: CancellationToken,
+    on_progress: &dyn Fn(SpeedTestProgress),
+) -> Result<SpeedTestResult, SpeedTestError> {
+    config.validate();
+    let raw_base = base_url.unwrap_or_else(|| DEFAULT_SPEEDTEST_BASE_URL.to_owned());
+    if !is_valid_http_base_url(&raw_base) {
+        return Err(SpeedTestError::InvalidBaseUrl(raw_base));
+    }
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| SpeedTestError::ClientSetup(e.to_string()))?;
+
+    rt.block_on(run_async(
+        config,
+        raw_base.trim_end_matches('/').to_owned(),
+        cancel,
+        on_progress,
+    ))
+}
+
+async fn run_async(
+    cfg: SpeedTestConfig,
+    base: String,
+    cancel: CancellationToken,
+    on_progress: &dyn Fn(SpeedTestProgress),
+) -> Result<SpeedTestResult, SpeedTestError> {
+    let client = new_client(&cfg)?;
+    let started_at = jiff::Timestamp::now().to_string();
+    let started = Instant::now();
+    let server_label = server_label_from_base(&base);
+    let (down_base, up_base) = endpoint_urls(&base);
+
+    let mut state = ProgressState::default();
+
+    // ---- Phase 1: Latency / jitter / loss ----
+    let mut rtts: Vec<f64> = Vec::new();
+    let mut sent: u64 = 0;
+    let mut received: u64 = 0;
+
+    for i in 0..cfg.ping_count {
+        if cancel.is_cancelled() {
+            state.cancelled = true;
+            break;
+        }
+        sent += 1;
+        let t0 = Instant::now();
+        let url = format!("{down_base}?bytes=1&nc={}", next_nonce());
+        let req = client
+            .get(&url)
+            .header(reqwest::header::CACHE_CONTROL, "no-cache")
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .send();
+
+        let outcome = tokio::select! {
+            _ = cancel.cancelled() => {
+                state.cancelled = true;
+                None
+            }
+            r = tokio::time::timeout(Duration::from_millis(cfg.request_timeout_ms), req) => Some(r),
+        };
+
+        match outcome {
+            None => break,
+            Some(Ok(Ok(resp))) if resp.status().is_success() => {
+                // Response headers arrived -> round-trip complete. Dropping body releases connection.
+                rtts.push(t0.elapsed().as_secs_f64() * 1_000.0);
+                received += 1;
+                drop(resp);
+            }
+            Some(Ok(Ok(resp))) => {
+                drop(resp);
+            }
+            Some(Ok(Err(_))) | Some(Err(_)) => {
+                if cancel.is_cancelled() {
+                    state.cancelled = true;
+                    break;
+                }
+            }
+        }
+
+        state.progress.phase = SpeedTestPhase::Ping;
+        state.progress.ping_ms = mean_f64(&rtts);
+        state.progress.jitter_ms = jitter(&rtts);
+        state.progress.packet_loss_pct = loss_percent(sent, received);
+        state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
+        state.progress.bytes_transferred = 0;
+        state.progress.current_bps = 0;
+        state.progress.average_bps = 0;
+        on_progress(state.progress.clone());
+
+        if i + 1 < cfg.ping_count {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    if rtts.is_empty() && !state.cancelled {
+        // Latency failure does not abort throughput phases (some firewalls block ICMP-like endpoints),
+        // but keep `ping_ms = None` so UI reports unavailable honestly rather than 0 ms.
+        state.progress.ping_ms = None;
+    }
+
+    // ---- Phase 2: Download ----
+    let mut download_bps = 0u64;
+    if !state.cancelled {
+        let phase_start = Instant::now();
+        let mut total_bytes: u64 = 0;
+        let mut after_bytes: u64 = 0;
+        let mut after_start: Option<Instant> = None;
+        let mut consecutive_errors: u32 = 0;
+        let mut sr = SlidingRate::new(1_000);
+        let mut last_emit = Instant::now() - PROGRESS_EMIT_INTERVAL * 2;
+        let mut last_best: u64 = 0;
+
+        state.progress.phase = SpeedTestPhase::Download;
+        on_progress(state.progress.clone());
+
+        'download_outer: while phase_start.elapsed()
+            < Duration::from_millis(cfg.download_duration_ms)
+            && total_bytes < cfg.download_byte_cap
+        {
+            if cancel.is_cancelled() {
+                state.cancelled = true;
+                break 'download_outer;
+            }
+
+            let remaining_cap = cfg.download_byte_cap.saturating_sub(total_bytes);
+            let want = if remaining_cap > 0 {
+                remaining_cap.min(25_000_000)
+            } else {
+                25_000_000
+            };
+            if want == 0 {
+                break 'download_outer;
+            }
+            let url = format!("{down_base}?bytes={want}&nc={}", next_nonce());
+            let req = client
+                .get(&url)
+                .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                .header(reqwest::header::ACCEPT_ENCODING, "identity")
+                .send();
+
+            let sent_res = tokio::select! {
+                _ = cancel.cancelled() => {
+                    state.cancelled = true;
+                    break 'download_outer;
+                }
+                r = tokio::time::timeout(Duration::from_millis(cfg.request_timeout_ms), req) => r,
+            };
+
+            let mut resp = match sent_res {
+                Ok(Ok(resp)) if resp.status().is_success() => resp,
+                _ => {
+                    consecutive_errors += 1;
+                    if consecutive_errors >= 4 && total_bytes == 0 {
+                        return Err(SpeedTestError::Unreachable(format!(
+                            "download failed from {server_label}"
+                        )));
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue 'download_outer;
+                }
+            };
+
+            loop {
+                let chunk_fut = tokio::time::timeout(IDLE_CHUNK_TIMEOUT, resp.chunk());
+                let chunk_res = tokio::select! {
+                    _ = cancel.cancelled() => {
+                        state.cancelled = true;
+                        break 'download_outer;
+                    }
+                    c = chunk_fut => c,
+                };
+
+                match chunk_res {
+                    Ok(Ok(Some(bytes))) => {
+                        consecutive_errors = 0;
+                        let n = bytes.len() as u64;
+                        total_bytes = total_bytes.saturating_add(n);
+                        if after_start.is_none()
+                            && phase_start.elapsed() >= Duration::from_millis(cfg.warmup_ms)
+                        {
+                            after_start = Some(Instant::now());
+                        }
+                        if after_start.is_some() {
+                            after_bytes = after_bytes.saturating_add(n);
+                        }
+
+                        let now = Instant::now();
+                        let cur = sr.push(now, total_bytes);
+                        last_best = last_best.max(cur);
+
+                        if now.duration_since(last_emit) >= PROGRESS_EMIT_INTERVAL {
+                            last_emit = now;
+                            let avg = steady_state_bps(
+                                total_bytes,
+                                phase_start.elapsed(),
+                                after_bytes,
+                                after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
+                            );
+                            state.progress.bytes_transferred = total_bytes;
+                            state.progress.current_bps = cur;
+                            state.progress.average_bps = avg;
+                            state.progress.best_bps = last_best;
+                            state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
+                            on_progress(state.progress.clone());
+                        }
+
+                        if total_bytes >= cfg.download_byte_cap {
+                            break;
+                        }
+                    }
+                    Ok(Ok(None)) => break, // end of HTTP body; next outer iteration opens next block
+                    Ok(Err(_)) | Err(_) => {
+                        consecutive_errors += 1;
+                        break;
+                    }
+                }
+            }
+        }
+
+        download_bps = steady_state_bps(
+            total_bytes,
+            phase_start.elapsed(),
+            after_bytes,
+            after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
+        );
+        state.best_download_bps = download_bps;
+    }
+
+    // ---- Phase 3: Upload ----
+    let mut upload_bps = 0u64;
+    if !state.cancelled {
+        let phase_start = Instant::now();
+        let mut total_bytes: u64 = 0;
+        let mut after_bytes: u64 = 0;
+        let mut after_start: Option<Instant> = None;
+        let mut consecutive_errors: u32 = 0;
+        let payload = vec![0x4Eu8; cfg.upload_chunk_bytes];
+        let mut last_emit = Instant::now() - PROGRESS_EMIT_INTERVAL * 2;
+        let mut best_cur: u64 = 0;
+        let mut last_cur: u64 = 0;
+
+        state.progress.phase = SpeedTestPhase::Upload;
+        state.progress.current_bps = 0;
+        state.progress.average_bps = 0;
+        state.progress.best_bps = 0;
+        state.progress.bytes_transferred = 0;
+        on_progress(state.progress.clone());
+
+        'upload_outer: while phase_start.elapsed() < Duration::from_millis(cfg.upload_duration_ms)
+            && total_bytes < cfg.upload_byte_cap
+        {
+            if cancel.is_cancelled() {
+                state.cancelled = true;
+                break 'upload_outer;
+            }
+
+            let remaining = cfg.upload_byte_cap.saturating_sub(total_bytes);
+            let chunk_len = if remaining > 0 {
+                remaining.min(payload.len() as u64) as usize
+            } else {
+                payload.len()
+            };
+            let body = if chunk_len == payload.len() {
+                payload.clone()
+            } else {
+                payload[..chunk_len].to_vec()
+            };
+
+            let req = client
+                .post(&up_base)
+                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                .header(reqwest::header::ACCEPT_ENCODING, "identity")
+                .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                .body(body)
+                .send();
+
+            let result = tokio::select! {
+                _ = cancel.cancelled() => {
+                    state.cancelled = true;
+                    break 'upload_outer;
+                }
+                r = tokio::time::timeout(Duration::from_millis(cfg.request_timeout_ms), async {
+                    let mut resp = req.await?;
+                    loop {
+                        match tokio::time::timeout(IDLE_CHUNK_TIMEOUT, resp.chunk()).await {
+                            Ok(Ok(Some(_))) => continue,
+                            Ok(Ok(None)) => break,
+                            Ok(Err(e)) => return Err(e),
+                            Err(_) => break,
+                        }
+                    }
+                    Ok::<(), reqwest::Error>(())
+                }) => r,
+            };
+
+            match result {
+                Ok(Ok(())) => {
+                    consecutive_errors = 0;
+                    total_bytes = total_bytes.saturating_add(chunk_len as u64);
+                    if after_start.is_none()
+                        && phase_start.elapsed() >= Duration::from_millis(cfg.warmup_ms)
+                    {
+                        after_start = Some(Instant::now());
+                    }
+                    if after_start.is_some() {
+                        after_bytes = after_bytes.saturating_add(chunk_len as u64);
+                    }
+
+                    let now = Instant::now();
+                    let dt = phase_start.elapsed();
+                    // Approximate recent throughput using cumulative/elapsed for short loop bursts and
+                    // steady-state for display smoothing.
+                    let cur = if !dt.is_zero() {
+                        (u128::from(total_bytes).saturating_mul(1_000_000_000)
+                            / dt.as_nanos().max(1)) as u64
+                    } else {
+                        0
+                    };
+                    last_cur = cur;
+                    best_cur = best_cur.max(cur);
+
+                    if now.duration_since(last_emit) >= PROGRESS_EMIT_INTERVAL {
+                        last_emit = now;
+                        let avg = steady_state_bps(
+                            total_bytes,
+                            phase_start.elapsed(),
+                            after_bytes,
+                            after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
+                        );
+                        state.progress.bytes_transferred = total_bytes;
+                        state.progress.current_bps = cur;
+                        state.progress.average_bps = avg;
+                        state.progress.best_bps = best_cur;
+                        state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
+                        on_progress(state.progress.clone());
+                    }
+
+                    if total_bytes >= cfg.upload_byte_cap {
+                        break 'upload_outer;
+                    }
+                }
+                Ok(Err(_)) | Err(_) => {
+                    consecutive_errors += 1;
+                    if consecutive_errors >= 4 && total_bytes == 0 {
+                        return Err(SpeedTestError::Unreachable(format!(
+                            "upload failed from {server_label}"
+                        )));
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+
+        upload_bps = steady_state_bps(
+            total_bytes,
+            phase_start.elapsed(),
+            after_bytes,
+            after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
+        );
+        let _ = last_cur;
+    }
+
+    state.progress.phase = if state.cancelled {
+        SpeedTestPhase::Cancelled
+    } else {
+        SpeedTestPhase::Done
+    };
+    state.progress.current_bps = 0;
+    state.progress.average_bps = if state.cancelled {
+        0
+    } else {
+        download_bps.max(upload_bps)
+    };
+    state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
+    on_progress(state.progress.clone());
+
+    Ok(SpeedTestResult {
+        started_at,
+        duration_ms: started.elapsed().as_millis() as u64,
+        download_bps,
+        upload_bps,
+        ping_ms: state.progress.ping_ms,
+        jitter_ms: state.progress.jitter_ms,
+        packet_loss_pct: state.progress.packet_loss_pct,
+        server_label,
+        cancelled: state.cancelled,
+    })
+}
+
+#[derive(Default)]
+struct ProgressState {
+    progress: SpeedTestProgress,
+    cancelled: bool,
+    best_download_bps: u64,
+}
+
+fn mean_f64(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        None
+    } else {
+        Some(values.iter().sum::<f64>() / values.len() as f64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::thread;
+
+    struct LoopbackServer {
+        base_url: String,
+        stop: Arc<AtomicBool>,
+        handle: Option<thread::JoinHandle<()>>,
+    }
+
+    impl LoopbackServer {
+        fn start() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let addr = listener.local_addr().unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_t = stop.clone();
+            let handle = thread::spawn(move || {
+                while !stop_t.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, _)) => handle_conn(stream),
+                        Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(3));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+            Self {
+                base_url: format!("http://{addr}"),
+                stop,
+                handle: Some(handle),
+            }
+        }
+    }
+
+    impl Drop for LoopbackServer {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(h) = self.handle.take() {
+                let _ = h.join();
+            }
+        }
+    }
+
+    fn handle_conn(mut stream: TcpStream) {
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+        let mut buf = Vec::with_capacity(2048);
+        let mut chunk = [0u8; 2048];
+        let header_end = loop {
+            if let Some(pos) = find_subslice(&buf, b"\r\n\r\n") {
+                break pos + 4;
+            }
+            if buf.len() > 32 * 1024 {
+                return;
+            }
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        };
+
+        let header_text = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+        let first_line = header_text.lines().next().unwrap_or("");
+        let content_length = header_text
+            .lines()
+            .filter_map(|l| l.split_once(':'))
+            .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+
+        if first_line.starts_with("POST") {
+            let mut already = buf.len() - header_end;
+            while already < content_length {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => already += n,
+                }
+            }
+            let body = b"OK";
+            let _ = write_all_resp(&mut stream, body.len(), b"OK");
+        } else {
+            let bytes_param = first_line
+                .split_whitespace()
+                .next()
+                .and_then(|path| path.split('?').nth(1))
+                .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("bytes=")))
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1024)
+                .min(4 * 1024 * 1024);
+            let zeros = vec![0u8; bytes_param];
+            let _ = write_all_resp(&mut stream, bytes_param, &zeros);
+        }
+    }
+
+    fn write_all_resp(
+        stream: &mut TcpStream,
+        content_len: usize,
+        body: &[u8],
+    ) -> std::io::Result<()> {
+        let hdr = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {content_len}\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(hdr.as_bytes())?;
+        stream.write_all(body)?;
+        stream.flush()
+    }
+
+    fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        haystack.windows(needle.len()).position(|w| w == needle)
+    }
+
+    fn tiny_config() -> SpeedTestConfig {
+        SpeedTestConfig {
+            download_duration_ms: 3_000,
+            upload_duration_ms: 3_000,
+            download_byte_cap: 256 * 1024,
+            upload_byte_cap: 192 * 1024,
+            upload_chunk_bytes: 64 * 1024,
+            ping_count: 3,
+            request_timeout_ms: 3_000,
+            warmup_ms: 100,
+        }
+    }
+
+    #[test]
+    fn full_speed_test_runs_offline_against_loopback() {
+        let server = LoopbackServer::start();
+        let cancel = CancellationToken::new();
+        let progress_count = std::cell::Cell::new(0usize);
+        let res = run_speed_test(tiny_config(), Some(server.base_url.clone()), cancel, &|p| {
+            progress_count.set(progress_count.get() + 1);
+            assert!(matches!(
+                p.phase,
+                SpeedTestPhase::Ping
+                    | SpeedTestPhase::Download
+                    | SpeedTestPhase::Upload
+                    | SpeedTestPhase::Done
+            ));
+        })
+        .expect("loopback speed test succeeds");
+
+        assert!(!res.cancelled, "{res:?}");
+        assert_eq!(
+            res.server_label,
+            server.base_url.trim_start_matches("http://")
+        );
+        assert!(
+            res.download_bps > 0,
+            "download throughput measured: {res:?}"
+        );
+        assert!(res.upload_bps > 0, "upload throughput measured: {res:?}");
+        assert!(res.ping_ms.is_some(), "HTTP ping measured");
+        assert!(progress_count.get() >= 3, "emits phase transitions");
+        assert!(res.duration_ms < 5_000);
+    }
+
+    #[test]
+    fn pre_cancelled_token_finishes_immediately_as_cancelled() {
+        let server = LoopbackServer::start();
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let phases = std::cell::RefCell::new(Vec::new());
+        let t0 = Instant::now();
+        let res = run_speed_test(tiny_config(), Some(server.base_url.clone()), cancel, &|p| {
+            phases.borrow_mut().push(p.phase)
+        })
+        .unwrap();
+        assert!(res.cancelled);
+        assert!(t0.elapsed() < Duration::from_millis(2_000));
+        assert!(phases.borrow().contains(&SpeedTestPhase::Cancelled));
+    }
+
+    #[test]
+    fn rejects_urls_with_credentials() {
+        let cancel = CancellationToken::new();
+        let err = run_speed_test(
+            tiny_config(),
+            Some("https://user:pass@example.com".to_owned()),
+            cancel,
+            &|_| {},
+        )
+        .unwrap_err();
+        assert!(matches!(err, SpeedTestError::InvalidBaseUrl(_)));
+    }
+}

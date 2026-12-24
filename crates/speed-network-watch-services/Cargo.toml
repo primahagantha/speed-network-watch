@@ -1,0 +1,30 @@
+[package]
+name = "speed-network-watch-services"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Orchestration services for Speed Network Watch: sampling, settings persistence, HTTP speed tests, usage history, processes"
+
+[dependencies]
+speed-network-watch-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+dirs.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+reqwest.workspace = true
+sysinfo.workspace = true
+jiff.workspace = true
+qrcode.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

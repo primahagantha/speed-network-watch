@@ -1,0 +1,41 @@
+#!/bin/sh
+# Fast pre-commit hygiene gate for Speed Network Watch.
+# Blocks raw/ dumps, audit reports, secrets, policy violations, and version drift.
+
+set -e
+
+PY_BIN=""
+for cand in python3 python; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+    PY_BIN="$cand"
+    break
+  fi
+done
+
+# 1. Block forbidden staged paths even if force-added.
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [ -n "$STAGED" ]; then
+  FORBIDDEN="$(echo "$STAGED" | grep -vx '\.env\.example' | grep -E '^(raw/|LAPORAN-.*\.md$|\.env($|\.)|.*\.pfx$|.*\.p12$|.*\.key$|.*\.pem$)' || true)"
+  if [ -n "$FORBIDDEN" ]; then
+    echo "ERROR: refusing to commit restricted/sensitive path:" >&2
+    echo "$FORBIDDEN" >&2
+    exit 1
+  fi
+fi
+
+# 2. Policy & version-sync checks (when scripts exist).
+if [ -n "$PY_BIN" ]; then
+  if [ -f "scripts/check-policy.py" ]; then
+    "$PY_BIN" scripts/check-policy.py --staged
+  fi
+  if [ -f "scripts/check-version-sync.py" ] && echo "$STAGED" | grep -Eq '^(Cargo\.toml|release-gate\.json|scripts/installer\.nsi|packaging/)'; then
+    "$PY_BIN" scripts/check-version-sync.py
+  fi
+fi
+
+# 3. Check Rust formatting when .rs files are staged.
+if echo "$STAGED" | grep -q '\.rs$'; then
+  if command -v cargo >/dev/null 2>&1; then
+    cargo fmt --all -- --check
+  fi
+fi

@@ -1,0 +1,46 @@
+name: "Feature Request"
+description: "Propose a feature or enhancement for Speed Network Watch"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      placeholder: "What problem or workflow gap does this solve?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      placeholder: "Describe the desired behavior..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Target Component
+      options:
+        - Floating Widget
+        - Dashboard & Charts
+        - Speed Test & Quality
+        - Adapters & Interfaces
+        - Data Plan & Usage Stats
+        - WiFi & Network Info
+        - Network Tools & Diagnostics
+        - Settings, Themes & i18n
+        - Tray, Hotkeys & Shell
+        - Docs / Packaging / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: privacy_impact
+    attributes:
+      label: Privacy & Permission Impact
+      description: "Does this require new outbound endpoints, Administrator privileges, or OS permissions?"
+    validations:
+      required: false

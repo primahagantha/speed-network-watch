@@ -1,0 +1,18 @@
+[package]
+name = "speed-network-watch-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure deterministic domain logic for Speed Network Watch (no OS, UI, or network side effects)"
+
+[dependencies]
+serde.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

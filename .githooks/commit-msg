@@ -1,0 +1,80 @@
+#!/bin/sh
+# Validate commit messages against Conventional Commits (.commitlintrc.json).
+# Runs with Python 3 (zero npm requirement); falls back cleanly if missing.
+
+MSG_FILE="$1"
+if [ -z "$MSG_FILE" ] || [ ! -f "$MSG_FILE" ]; then
+  exit 0
+fi
+
+PY_BIN=""
+for cand in python3 python; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+    PY_BIN="$cand"
+    break
+  fi
+done
+if [ -z "$PY_BIN" ]; then
+  echo "WARN: working python not found; skipping local commit-msg lint (CI enforces it)." >&2
+  exit 0
+fi
+
+exec "$PY_BIN" - "$MSG_FILE" <<'PYEOF'
+import json, re, sys
+from pathlib import Path
+
+msg_path = Path(sys.argv[1])
+lines = [
+    ln.rstrip("\r\n")
+    for ln in msg_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not ln.startswith("#")
+]
+if not lines:
+    print("ERROR: empty commit message", file=sys.stderr)
+    sys.exit(1)
+
+header = lines[0].strip()
+# Allow Git-generated merge/revert/fixup headers
+if header.startswith(("Merge ", "Revert \"", "fixup! ", "squash! ")):
+    sys.exit(0)
+
+rc = Path(".commitlintrc.json")
+allowed_types = {
+    "build", "chore", "ci", "docs", "feat", "fix",
+    "perf", "refactor", "revert", "security", "style", "test",
+}
+if rc.is_file():
+    cfg = json.loads(rc.read_text(encoding="utf-8"))
+    for rule_name, spec in cfg.get("rules", {}).items():
+        if rule_name == "type-enum" and len(spec) >= 3:
+            allowed_types = set(spec[2])
+
+m = re.match(r"^([a-z]+)(?:\(([a-z0-9-]+)\))?(!)?: (.+)$", header)
+if not m:
+    print(f"ERROR: invalid Conventional Commit header:\n  {header}", file=sys.stderr)
+    print("Expected: <type>(<scope>): <lowercase summary>  (max 100 chars, no trailing period)", file=sys.stderr)
+    print(f"Allowed types: {', '.join(sorted(allowed_types))}", file=sys.stderr)
+    sys.exit(1)
+
+ctype, scope, bang, subject = m.groups()
+errors = []
+if ctype not in allowed_types:
+    errors.append(f"unknown type '{ctype}' (allowed: {', '.join(sorted(allowed_types))})")
+if len(header) > 100:
+    errors.append(f"header length {len(header)} exceeds 100 characters")
+if subject.endswith("."):
+    errors.append("subject must not end with a period")
+if subject != subject.strip():
+    errors.append("subject has leading/trailing whitespace")
+if subject and subject[0].isupper():
+    errors.append("subject should start lowercase (imperative mood)")
+
+if len(lines) >= 2 and lines[1].strip() != "":
+    errors.append("second line must be blank (body-leading-blank)")
+
+if errors:
+    print(f"ERROR: commit message failed validation:\n  {header}", file=sys.stderr)
+    for err in errors:
+        print(f"  - {err}", file=sys.stderr)
+    sys.exit(1)
+PYEOF
