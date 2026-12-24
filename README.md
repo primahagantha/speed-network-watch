@@ -38,13 +38,13 @@ Most Windows network speed meters lock basic layouts, history, or alerts behind 
 
 | Layer | Crate | Status |
 | :--- | :--- | :--- |
-| Domain logic & i18n (`id` / `en`) | `speed-network-watch-core` | Compiles · `#![forbid(unsafe_code)]` · **31/31 tests pass** |
-| Windows OS boundary | `speed-network-watch-platform` | Compiles · audited `// SAFETY:` comments · **8/8 tests pass** |
-| Async workers & persistence | `speed-network-watch-services` | Compiles · `#![forbid(unsafe_code)]` · **12/12 tests pass** |
+| Domain logic & i18n (`id` / `en`) | `speed-network-watch-core` | Compiles · `#![forbid(unsafe_code)]` · **32/32 tests pass** |
+| Windows OS boundary | `speed-network-watch-platform` | Compiles · audited `// SAFETY:` comments · **9/9 tests pass** |
+| Async workers & persistence | `speed-network-watch-services` | Compiles · `#![forbid(unsafe_code)]` · **14/14 tests pass** |
 | GPUI dashboard & floating widget | `speed-network-watch-ui` | Compiles cleanly · `#![forbid(unsafe_code)]` · 14 pages + widget view |
-| Desktop binary, tray & CLI | `speed-network-watch-app` | Skeleton `main.rs` + `build.rs` icon/VERSIONINFO (next coding phase) |
+| Desktop binary, tray & CLI | `speed-network-watch-app` | Compiles & runs · `19.55 MB` release · **4/4 E2E tests pass** (`72.96 MB` RAM) |
 
-See [`docs/spec/features-matrix.md`](docs/spec/features-matrix.md) for the full feature-by-feature parity checklist.
+See [`docs/spec/features-matrix.md`](docs/spec/features-matrix.md) for the full feature-by-feature parity checklist and [`docs/benchmarks.md`](docs/benchmarks.md) for measured timings.
 
 ---
 

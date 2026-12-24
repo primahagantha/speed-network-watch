@@ -9,6 +9,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Full desktop binary runtime in `speed-network-watch-app`:
+  - `cli.rs` (`clap` flags: `--config-dir`, `--minimized`, `--no-widget`, `--console`, `--self-test`).
+  - `logging.rs` (daily rotating `tracing-appender` logs under `<config_dir>/logs`).
+  - `win32.rs` (`SingleInstanceGuard`, DWM drag, show/hide/topmost, safe `ShellExecuteW` folder open).
+  - `tray.rs` (dedicated message-only Win32 `Shell_NotifyIconW` tray thread with clean `NIM_DELETE` on drop).
+  - `runtime.rs` (background sampler, on-demand `ProcessMonitor`, speed test worker with cancellation, ICMP ping, WLAN/network info, atomic settings/autostart, TXT export, headless `--self-test`).
+- End-to-end test suite (`crates/speed-network-watch-app/tests/e2e.rs`) and release hot-path benchmark (`examples/bench_hotpath.rs`), plus measured footprint report (`docs/benchmarks.md`: `19.55 MB` EXE, `72.96 MB` live WorkingSet, `1.42 ms` live `GetIfTable2`).
+- Additional unit tests covering DPAPI corrupt-blob fail-closed handling, `atomic_io` custom extension preservation, `UsageTracker` unsorted/duplicate date merging & baseline reset, and `RateTracker` steady-state pruning.
+
+### Fixed
+- `speed-network-watch-platform/src/network_info.rs`: pass `GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST` to `GetAdaptersAddresses` (with `262_144` buffer cap) so default gateways are populated reliably.
+- `speed-network-watch-platform/src/nic.rs`: format MAC bytes via `write!` instead of allocating a temporary `String` per byte.
+- `speed-network-watch-core/src/rate.rs`: reuse `HashMap` entries in `RateTracker::update` instead of clearing and re-cloning every adapter ID each tick.
+- `speed-network-watch-services/src/atomic_io.rs`: append `.tmp` without clobbering non-`.json` extensions.
+- `speed-network-watch-services/src/history.rs`: sort/merge duplicate dates on load and expose `reset_baseline()` to prevent fake multi-GB jumps when switching adapters.
+- `speed-network-watch-services/src/speedtest.rs`: re-export `CancellationToken`, select cancellation during retry/ping sleeps, surface HTTP `429` rate-limit errors explicitly, and remove unreachable branches.
+- `speed-network-watch-ui/src/components.rs`: remove dead statement and expand QR quiet zone from `2` to `4` modules per ISO/IEC 18004.
+
+### Added (Initial Scaffolding)
 - Repository initiation modeled after clean-room native Rust engineering standards:
   - Dual licensing (`LICENSE`, `LICENSE-MIT`, `LICENSE-APACHE`), `THIRD-PARTY-NOTICES.md`, `CODE_OF_CONDUCT.md`, and `deny.toml`.
   - Conventional Commits (`.commitlintrc.json`), local git hooks (`.githooks/commit-msg`, `.githooks/pre-commit`), and policy/version-sync/release-notes scripts under `scripts/`.

@@ -92,7 +92,6 @@ pub fn sparkline(p: &Palette, values: &[u64], color_hex: u32, height_px: f32) ->
                 .rounded_md(),
         );
     }
-    let _ = p;
     row
 }
 
@@ -172,7 +171,7 @@ pub fn qr_matrix(payload: &str, module_px: f32) -> AnyElement {
         return div().child("QR encode failed").into_any_element();
     };
     let w = code.width();
-    let quiet = 2usize;
+    let quiet = 4usize;
     let total = w + quiet * 2;
     let outer_px = (total as f32) * module_px;
 

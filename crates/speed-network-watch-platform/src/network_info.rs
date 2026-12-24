@@ -7,8 +7,8 @@
 use std::net::{Ipv4Addr, UdpSocket};
 
 use windows::Win32::NetworkManagement::IpHelper::{
-    GetAdaptersAddresses, GetNetworkParams, FIXED_INFO_W2KSP1, GET_ADAPTERS_ADDRESSES_FLAGS,
-    IP_ADAPTER_ADDRESSES_LH, IP_ADDRESS_STRING,
+    GetAdaptersAddresses, GetNetworkParams, FIXED_INFO_W2KSP1, GAA_FLAG_INCLUDE_GATEWAYS,
+    GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH, IP_ADDRESS_STRING,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Networking::WinSock::SOCKADDR_IN;
@@ -47,7 +47,11 @@ fn local_ipv4_via_route_probe() -> Option<String> {
 
 fn default_gateway_via_adapters() -> Option<String> {
     let mut size: u32 = 15_000;
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
     for _ in 0..3 {
+        if size > 262_144 {
+            return None;
+        }
         let words = (size as usize).div_ceil(8);
         let mut buf = vec![0u64; words];
         let mut returned = size;
@@ -55,7 +59,7 @@ fn default_gateway_via_adapters() -> Option<String> {
         let rc = unsafe {
             GetAdaptersAddresses(
                 AF_INET_U16 as u32,
-                GET_ADAPTERS_ADDRESSES_FLAGS(0),
+                flags,
                 None,
                 Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
                 &mut returned,

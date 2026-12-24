@@ -21,8 +21,8 @@ Honest status tracker mapping [`product-spec.md`](product-spec.md) to the actual
 | Network tools — Native ICMP Ping (`IcmpSendEcho2`) | Done | Done | — | Wired | Pending | DNS/IP Lookup & Traceroute tabs planned |
 | Network tools — Quality & Bufferbloat grading | Done | — | — | Wired | Pending | Pure deterministic rules in `core::quality` |
 | Stop Watch & TXT export | — | — | — | Partial | Pending | Timer/laps in UI; byte stats & export planned |
-| System tray, single-instance, close-to-tray, hotkeys | — | — | — | — | Pending | Next milestone in `speed-network-watch-app` |
-| Autostart (`HKCU\...\Run`, zero Admin) | — | Done | — | Wired | Pending | Wire from `app` on settings save |
+| System tray, single-instance, close-to-tray, CLI | — | — | — | — | Done | `tray.rs`, `win32.rs`, `cli.rs`, `--self-test` verified |
+| Autostart (`HKCU\...\Run`, zero Admin) | — | Done | — | Wired | Done | Synced from `SaveSettings` in `runtime.rs` |
 | DPAPI `protect`/`unprotect` + `zeroize` `SecretString` | Done | Done | — | — | Pending | Ready for sensitive local storage |
 | Screen Capture (PNG/JPEG/BMP, multi-monitor) | — | — | — | — | Pending | Planned after core desktop shell lands |
 | NSIS installer + portable ZIP | — | — | — | — | Partial | Portable ZIP in `release.yml`; `installer.nsi` planned |

@@ -18,7 +18,9 @@ pub fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<PathBuf
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let mut tmp_name = path.as_os_str().to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = PathBuf::from(tmp_name);
     let mut json = serde_json::to_vec_pretty(value)?;
     json.push(b'\n');
     {
@@ -28,4 +30,20 @@ pub fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<PathBuf
     }
     fs::rename(&tmp, path)?;
     Ok(path.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_custom_extension_and_cleans_tmp() {
+        let tmp_dir = tempfile::tempdir().expect("tempdir");
+        let target = tmp_dir.path().join("state.dat");
+        let written = atomic_write_json(&target, &serde_json::json!({"ok": true})).expect("write");
+        assert_eq!(written, target);
+        assert!(target.is_file());
+        assert!(!tmp_dir.path().join("state.dat.tmp").exists());
+        assert!(!tmp_dir.path().join("state.json.tmp").exists());
+    }
 }

@@ -18,7 +18,7 @@ use speed_network_watch_core::speedtest::{
     SpeedTestProgress, SpeedTestResult,
 };
 use speed_network_watch_core::stats::{jitter, loss_percent};
-use tokio_util::sync::CancellationToken;
+pub use tokio_util::sync::CancellationToken;
 
 use crate::config::is_valid_http_base_url;
 
@@ -164,7 +164,13 @@ async fn run_async(
         on_progress(state.progress.clone());
 
         if i + 1 < cfg.ping_count {
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            tokio::select! {
+                _ = cancel.cancelled() => {
+                    state.cancelled = true;
+                    break;
+                }
+                _ = tokio::time::sleep(Duration::from_millis(25)) => {}
+            }
         }
     }
 
@@ -199,11 +205,7 @@ async fn run_async(
             }
 
             let remaining_cap = cfg.download_byte_cap.saturating_sub(total_bytes);
-            let want = if remaining_cap > 0 {
-                remaining_cap.min(25_000_000)
-            } else {
-                25_000_000
-            };
+            let want = remaining_cap.min(25_000_000);
             if want == 0 {
                 break 'download_outer;
             }
@@ -224,6 +226,11 @@ async fn run_async(
 
             let mut resp = match sent_res {
                 Ok(Ok(resp)) if resp.status().is_success() => resp,
+                Ok(Ok(resp)) if resp.status().as_u16() == 429 => {
+                    return Err(SpeedTestError::Unreachable(format!(
+                        "server {server_label} is rate-limiting requests (HTTP 429); try again shortly"
+                    )));
+                }
                 _ => {
                     consecutive_errors += 1;
                     if consecutive_errors >= 4 && total_bytes == 0 {
@@ -231,7 +238,13 @@ async fn run_async(
                             "download failed from {server_label}"
                         )));
                     }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    tokio::select! {
+                        _ = cancel.cancelled() => {
+                            state.cancelled = true;
+                            break 'download_outer;
+                        }
+                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                    }
                     continue 'download_outer;
                 }
             };
@@ -331,11 +344,10 @@ async fn run_async(
             }
 
             let remaining = cfg.upload_byte_cap.saturating_sub(total_bytes);
-            let chunk_len = if remaining > 0 {
-                remaining.min(payload.len() as u64) as usize
-            } else {
-                payload.len()
-            };
+            let chunk_len = remaining.min(payload.len() as u64) as usize;
+            if chunk_len == 0 {
+                break 'upload_outer;
+            }
             let body = if chunk_len == payload.len() {
                 payload.clone()
             } else {
@@ -422,7 +434,13 @@ async fn run_async(
                             "upload failed from {server_label}"
                         )));
                     }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    tokio::select! {
+                        _ = cancel.cancelled() => {
+                            state.cancelled = true;
+                            break 'upload_outer;
+                        }
+                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                    }
                 }
             }
         }

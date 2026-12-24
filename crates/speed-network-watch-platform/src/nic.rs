@@ -7,6 +7,7 @@
 //! - Requires no administrator elevation (`asInvoker`).
 
 use std::ffi::c_void;
+use std::fmt::Write as _;
 use std::ptr;
 
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -89,7 +90,7 @@ fn convert_row(row: &MIB_IF_ROW2, is_default_route: bool) -> AdapterSnapshot {
             if idx > 0 {
                 s.push(':');
             }
-            s.push_str(&format!("{b:02X}"));
+            let _ = write!(s, "{b:02X}");
         }
         Some(s)
     } else {

@@ -41,14 +41,21 @@ pub struct UsageTracker {
 
 impl UsageTracker {
     pub fn load_from_file(path: &Path) -> Self {
-        let history = fs::read(path)
+        let mut history = fs::read(path)
             .ok()
             .and_then(|b| serde_json::from_slice::<UsageHistory>(&b).ok())
             .unwrap_or_default();
+        normalize_days(&mut history.days);
         Self {
             history,
             last_totals: None,
         }
+    }
+
+    /// Clears the cumulative octet baseline (call whenever monitored adapter selection changes so
+    /// switching between Auto/Manual/All never logs a fake multi-GB usage spike).
+    pub fn reset_baseline(&mut self) {
+        self.last_totals = None;
     }
 
     /// Observes cumulative NIC octets; counter resets or decreases contribute 0 for that interval.
@@ -103,6 +110,20 @@ impl UsageTracker {
     pub fn save_to_file(&self, path: &Path) -> Result<PathBuf, AtomicIoError> {
         atomic_write_json(path, &self.history)
     }
+}
+
+fn normalize_days(days: &mut Vec<DailyUsage>) {
+    days.sort_by(|a, b| a.date.cmp(&b.date));
+    let mut merged: Vec<DailyUsage> = Vec::with_capacity(days.len());
+    for d in days.drain(..) {
+        if let Some(last) = merged.last_mut().filter(|last| last.date == d.date) {
+            last.download_bytes = last.download_bytes.saturating_add(d.download_bytes);
+            last.upload_bytes = last.upload_bytes.saturating_add(d.upload_bytes);
+        } else {
+            merged.push(d);
+        }
+    }
+    *days = merged;
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -185,5 +206,27 @@ mod tests {
         h.save_to_file(&path).unwrap();
         let loaded = TestHistory::load_from_file(&path);
         assert_eq!(loaded.entries.len(), MAX_TEST_HISTORY);
+    }
+
+    #[test]
+    fn unsorted_duplicate_days_merge_on_load_and_baseline_resets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("usage.json");
+        let raw = r#"{"days":[
+            {"date":"2026-12-25","download_bytes":200,"upload_bytes":20},
+            {"date":"2026-12-24","download_bytes":100,"upload_bytes":10},
+            {"date":"2026-12-24","download_bytes":50,"upload_bytes":5}
+        ]}"#;
+        fs::write(&path, raw).unwrap();
+        let mut tracker = UsageTracker::load_from_file(&path);
+        assert_eq!(tracker.history.days.len(), 2);
+        assert_eq!(tracker.history.days[0].date, "2026-12-24");
+        assert_eq!(tracker.history.days[0].download_bytes, 150);
+        assert_eq!(tracker.history.days[0].upload_bytes, 15);
+
+        tracker.observe("2026-12-25", 10_000, 0, 30);
+        tracker.reset_baseline();
+        tracker.observe("2026-12-25", 99_000_000, 0, 30);
+        assert_eq!(tracker.history.days[1].download_bytes, 200);
     }
 }

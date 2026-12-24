@@ -100,4 +100,9 @@ mod tests {
         let dec = unprotect(&enc).expect("unprotect");
         assert_eq!(dec, secret);
     }
+
+    #[test]
+    fn dpapi_corrupt_ciphertext_fails_closed() {
+        assert!(unprotect(b"not-a-valid-dpapi-blob").is_err());
+    }
 }

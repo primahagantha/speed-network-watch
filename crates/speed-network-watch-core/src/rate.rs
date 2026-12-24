@@ -103,10 +103,15 @@ impl RateTracker {
         }
 
         self.last_at = Some(now);
-        self.last_counters.clear();
+        self.last_counters
+            .retain(|id, _| adapters.iter().any(|a| &a.id == id));
         for adapter in adapters {
-            self.last_counters
-                .insert(adapter.id.clone(), (adapter.rx_bytes, adapter.tx_bytes));
+            if let Some(slot) = self.last_counters.get_mut(&adapter.id) {
+                *slot = (adapter.rx_bytes, adapter.tx_bytes);
+            } else {
+                self.last_counters
+                    .insert(adapter.id.clone(), (adapter.rx_bytes, adapter.tx_bytes));
+            }
         }
         out
     }
@@ -174,5 +179,17 @@ mod tests {
         );
         // Only 'a' had a baseline; 'b' is baselined now without flooding 5 GB/s.
         assert_eq!(s.download_bps, 1000);
+    }
+
+    #[test]
+    fn removed_adapter_is_pruned_and_steady_state_tracks_cleanly() {
+        let t0 = Instant::now();
+        let mut tracker = RateTracker::default();
+        tracker.update(&[adapter("a", 0, 0), adapter("b", 0, 0)], &["a".into()], t0);
+        let t1 = t0 + Duration::from_secs(1);
+        let s1 = tracker.update(&[adapter("a", 1000, 500)], &["a".into()], t1);
+        assert_eq!(s1.download_bps, 1000);
+        assert_eq!(tracker.last_counters.len(), 1);
+        assert!(tracker.last_counters.contains_key("a"));
     }
 }
