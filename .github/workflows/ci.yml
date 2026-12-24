@@ -15,8 +15,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   commitlint:
@@ -47,7 +46,7 @@ jobs:
           git log -1 --pretty=%B | npx --no-install commitlint --config .commitlintrc.json
 
   policy-and-version:
-    name: Policy & Version Sync Gates
+    name: Policy, Version Sync & JSON Gates
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -69,10 +68,89 @@ jobs:
       - name: Run version synchronization check
         run: python3 scripts/check-version-sync.py
 
+      - name: Validate example shapes, themes, and packaging JSON
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          hex_re = re.compile(r"^#[0-9A-Fa-f]{6}$")
+          slug_re = re.compile(r"^[a-z0-9_-]{1,48}$")
+          valid_slots = {"download", "upload", "combined", "sparkline", "cpu_ram"}
+          theme_keys = [
+              "background", "sidebar_bg", "card_bg", "card_alt",
+              "active_bg", "active_fg", "border", "border_soft",
+              "text", "text_muted", "accent", "download", "upload",
+              "success", "warning", "danger",
+          ]
+          shape_keys = [
+              "schema_version", "id", "name", "width", "height",
+              "corner_radius", "show_sparkline", "show_units", "show_cpu_ram",
+              "orientation", "padding_x", "padding_y", "border_width",
+              "bg_opacity_percent", "slots",
+          ]
+
+          errors = []
+          json_files = sorted(Path("examples").rglob("*.json"))
+          if not json_files:
+              errors.append("No JSON files found under examples/")
+
+          for path in json_files:
+              if path.stat().st_size > 65536:
+                  errors.append(f"{path}: exceeds 64 KB limit")
+                  continue
+              try:
+                  data = json.loads(path.read_text(encoding="utf-8-sig"))
+              except Exception as exc:
+                  errors.append(f"{path}: invalid JSON ({exc})")
+                  continue
+              if not isinstance(data, dict):
+                  errors.append(f"{path}: root must be an object")
+                  continue
+              if data.get("schema_version") != 1:
+                  errors.append(f"{path}: schema_version must be 1")
+              ident = data.get("id", "")
+              if not isinstance(ident, str) or not slug_re.match(ident):
+                  errors.append(f"{path}: invalid id slug {ident!r}")
+              elif path.stem != ident:
+                  errors.append(f"{path}: filename stem must match id {ident!r}")
+
+              if path.parent.name == "shapes":
+                  missing = [k for k in shape_keys if k not in data]
+                  if missing:
+                      errors.append(f"{path}: missing shape keys {missing}")
+                  if data.get("orientation") not in ("horizontal", "vertical"):
+                      errors.append(f"{path}: invalid orientation {data.get('orientation')!r}")
+                  slots = data.get("slots", [])
+                  if not isinstance(slots, list) or not slots or any(s not in valid_slots for s in slots):
+                      errors.append(f"{path}: invalid slots {slots!r}")
+              elif path.parent.name == "themes":
+                  if not isinstance(data.get("is_dark"), bool):
+                      errors.append(f"{path}: is_dark must be boolean")
+                  for k in theme_keys:
+                      val = data.get(k)
+                      if not isinstance(val, str) or not hex_re.match(val):
+                          errors.append(f"{path}: {k} must be #RRGGBB (got {val!r})")
+
+          for scoop in sorted(Path("packaging/scoop").glob("*.json")):
+              try:
+                  json.loads(scoop.read_text(encoding="utf-8"))
+              except Exception as exc:
+                  errors.append(f"{scoop}: invalid JSON ({exc})")
+
+          if errors:
+              for err in errors:
+                  print(f"::error::{err}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Validated {len(json_files)} example JSON file(s) and Scoop manifest(s).")
+          PY
+
   rust-windows:
     name: Rust CI (Windows x64)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -103,13 +181,29 @@ jobs:
       - name: Test workspace
         run: cargo test --workspace
 
-      - name: Build and self-test debug binary
+      - name: Build release binary, check size ceiling, and run self-test
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          cargo build -p speed-network-watch-app --bin speed-network-watch
+          cargo build --release -p speed-network-watch-app --bin speed-network-watch
+          $exe = "target/release/speed-network-watch.exe"
+          $bytes = (Get-Item $exe).Length
+          $mb = [math]::Round($bytes / 1MB, 2)
+          $ceilingMB = 30.0
+          $summary = @(
+            "### Release Binary Footprint",
+            "| Metric | Value | Limit |",
+            "| :--- | :---: | :---: |",
+            "| ``speed-network-watch.exe`` | **$mb MB** ($bytes bytes) | <= $ceilingMB MB |"
+          )
+          $summary -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Write-Host "Release binary size: $mb MB ($bytes bytes), ceiling: $ceilingMB MB"
+          if ($mb -gt $ceilingMB) {
+            throw "Binary size regression: $mb MB exceeds $ceilingMB MB ceiling"
+          }
+
           $tmpCfg = Join-Path $env:RUNNER_TEMP "snw-ci-selftest"
-          $out = & "target/debug/speed-network-watch.exe" --config-dir $tmpCfg --self-test | Out-String
+          $out = & $exe --config-dir $tmpCfg --self-test | Out-String
           $json = $out | ConvertFrom-Json
           if ($json.adapters_total -lt 1) {
             throw "Expected at least 1 network adapter from --self-test"

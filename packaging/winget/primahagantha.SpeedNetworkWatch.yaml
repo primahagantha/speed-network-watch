@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+# Template manifest for microsoft/winget-pkgs submission.
+# Before submitting:
+#   1. Publish a tagged GitHub Release containing SpeedNetworkWatch-Setup-0.3.0-windows-x64.exe.
+#   2. Replace InstallerSha256 below with the real uppercase 64-hex SHA-256 from SHA256SUMS.txt.
+#   3. Run: winget validate --manifest packaging/winget/
+
+PackageIdentifier: primahagantha.SpeedNetworkWatch
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: primahagantha
+PublisherUrl: https://github.com/primahagantha
+PublisherSupportUrl: https://github.com/primahagantha/speed-network-watch/issues
+Author: primahagantha
+PackageName: Speed Network Watch
+PackageUrl: https://primahagantha.github.io/speed-network-watch/
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/primahagantha/speed-network-watch/blob/master/LICENSE
+Copyright: Copyright (c) primahagantha
+ShortDescription: Native Rust and GPUI network speed monitor, floating widget, and diagnostics toolkit for Windows.
+Description: |-
+  Speed Network Watch is a free, open-source Windows network speed meter and
+  diagnostics toolkit built with native Rust and GPUI (Direct3D 11). It runs
+  without Administrator privileges, ships zero telemetry or paywalls, and
+  includes a customizable floating widget, HTTP speed test with bufferbloat
+  grading, native ICMP ping/traceroute, Wi-Fi channel analyzer, active TCP/UDP
+  connections table, LAN device scanner, data usage tracking, and JSON themes
+  and shapes.
+Moniker: speed-network-watch
+Tags:
+  - bandwidth
+  - diagnostics
+  - gpui
+  - network
+  - ping
+  - rust
+  - speed-meter
+  - speed-test
+  - wifi
+  - windows
+ReleaseNotesUrl: https://github.com/primahagantha/speed-network-watch/releases/tag/v0.3.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+UpgradeBehavior: install
+Commands:
+  - speed-network-watch
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/primahagantha/speed-network-watch/releases/download/v0.3.0/SpeedNetworkWatch-Setup-0.3.0-windows-x64.exe
+    InstallerSha256: REPLACE_WITH_REAL_INSTALLER_SHA256
+ManifestType: singleton
+ManifestVersion: 1.6.0

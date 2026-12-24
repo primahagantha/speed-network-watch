@@ -5,4 +5,4 @@ contact_links:
     about: "Read architecture notes, build steps, and the feature matrix."
   - name: "Security Advisories (Private)"
     url: "https://github.com/primahagantha/speed-network-watch/security/advisories/new"
-    about: "Report security vulnerabilities privately — never in public issues."
+    about: "Report security vulnerabilities privately. Never post them in public issues."

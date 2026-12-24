@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "cyber-slate",
+  "name": "Cyber Slate",
+  "author": "primahagantha",
+  "is_dark": true,
+  "background": "#0E1117",
+  "sidebar_bg": "#131720",
+  "card_bg": "#181D27",
+  "card_alt": "#222936",
+  "active_bg": "#102A3A",
+  "active_fg": "#7DD3FC",
+  "border": "#2D3648",
+  "border_soft": "#232B3A",
+  "text": "#EEF2F7",
+  "text_muted": "#9AA6B8",
+  "accent": "#38BDF8",
+  "download": "#38BDF8",
+  "upload": "#FBBF24",
+  "success": "#34D399",
+  "warning": "#FCD34D",
+  "danger": "#F87171"
+}

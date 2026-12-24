@@ -25,6 +25,9 @@
 - [ ] `crates/speed-network-watch-ui` (GPUI dashboard & floating widget)
 - [ ] `crates/speed-network-watch-app` (desktop binary, tray, CLI)
 - [ ] `patches/` (upstream GPUI patch)
+- [ ] `examples/` (custom widget shapes or app themes)
+- [ ] `website/` (GitHub Pages static site)
+- [ ] `packaging/` (WinGet / Scoop manifest templates)
 - [ ] `scripts/` / `.github/` / `docs/`
 
 ## Checklist
@@ -34,6 +37,7 @@
 - [ ] `python scripts/check-version-sync.py` passes
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings` passes
 - [ ] `cargo test --workspace` passes
+- [ ] Any added/edited JSON under `examples/` or `packaging/scoop/` parses cleanly and matches schema
 - [ ] Commit messages follow Conventional Commits (`.commitlintrc.json`)
 - [ ] No secrets, Wi-Fi keys, telemetry, ads, paywalls, or `raw/` files committed
 - [ ] `release-gate.json` remains unchanged (unless this PR explicitly authorizes a release)

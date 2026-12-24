@@ -1,0 +1,58 @@
+name: "Submit Theme or Shape"
+description: "Share a custom JSON app theme or floating widget shape with the community"
+title: "[Theme/Shape]: "
+labels: ["enhancement", "community"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use the interactive builder at `https://primahagantha.github.io/speed-network-watch/#builder` to generate and check your JSON file.
+        For direct repo inclusion, you can also open a PR adding the file under `examples/themes/` or `examples/shapes/`.
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Submission Type
+      options:
+        - Custom App Theme (themes/*.json)
+        - Custom Widget Shape (shapes/*.json)
+    validations:
+      required: true
+
+  - type: input
+    id: slug
+    attributes:
+      label: ID / Slug
+      description: "Lowercase letters, digits, dashes, or underscores (1-48 chars, matching filename)."
+      placeholder: "e.g. nordic-mist or ultra-bar"
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Short Description & Target Setup
+      placeholder: "Explain the mood, readability, or monitor layout this works best on..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: json_payload
+    attributes:
+      label: JSON Definition
+      description: "Paste the full UTF-8 JSON (schema_version: 1). Must be <= 64 KB with zero external URLs or personal paths."
+      render: json
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Submission Checks
+      options:
+        - label: Validated with `python -m json.tool` (no syntax errors).
+          required: true
+        - label: Theme pairs checked for readable contrast (>= 4.5:1 WCAG AA recommended) or shape tested at 100% scale.
+          required: true
+        - label: Contains no personal paths, external image URLs, or telemetry links.
+          required: true
