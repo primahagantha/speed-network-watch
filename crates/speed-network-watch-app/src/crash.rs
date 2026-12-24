@@ -225,13 +225,15 @@ fn encode_char(ch: char) -> String {
     }
 }
 
-/// Redacts credentials, Wi-Fi QR keys, long hex tokens, MACs, user paths, and public IPv4s.
+/// Redacts credentials, Wi-Fi QR SSID/keys, XML keyMaterial, long hex tokens, MACs, user paths, and IPs (v4 & v6).
 pub fn sanitize_text(input: &str) -> String {
     let mut s = redact_url_credentials(input);
     s = redact_wifi_qr_password(&s);
+    s = redact_xml_key_material(&s);
     s = redact_secret_kv(&s);
     s = redact_user_dirs(&s);
     s = redact_mac_addresses(&s);
+    s = redact_ipv6_addresses(&s);
     s = redact_long_hex(&s);
     redact_public_ipv4(&s)
 }
@@ -259,40 +261,121 @@ fn redact_url_credentials(input: &str) -> String {
 }
 
 fn redact_wifi_qr_password(input: &str) -> String {
+    let s = redact_wifi_qr_field(input, b'P');
+    redact_wifi_qr_field(&s, b'S')
+}
+
+fn redact_wifi_qr_field(input: &str, key: u8) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let matches_field = if i + 3 <= bytes.len()
+            && (bytes[i] == b';' || bytes[i] == b':')
+            && bytes[i + 1].eq_ignore_ascii_case(&key)
+            && bytes[i + 2] == b':'
+        {
+            if bytes[i] == b';' {
+                true
+            } else {
+                i >= 4 && bytes[i - 4..i].eq_ignore_ascii_case(b"WIFI")
+            }
+        } else if i + 2 <= bytes.len()
+            && bytes[i].eq_ignore_ascii_case(&key)
+            && bytes[i + 1] == b':'
+            && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+        {
+            // Leading `P:...;` or `S:...;` (require a terminating `;` on the same line to avoid prose false positives).
+            let after = &input[i + 2..];
+            let line_end = after.find(['\n', '\r']).unwrap_or(after.len());
+            after[..line_end].contains(';')
+        } else {
+            false
+        };
+        if matches_field {
+            let prefix_len = if bytes[i] == b';' || bytes[i] == b':' {
+                3
+            } else {
+                2
+            };
+            out.push_str(&input[i..i + prefix_len]);
+            let after = &input[i + prefix_len..];
+            let mut escaped = false;
+            let mut end = after.len();
+            for (rel, ch) in after.char_indices() {
+                if escaped {
+                    escaped = false;
+                    continue;
+                }
+                if ch == '\\' {
+                    escaped = true;
+                } else if ch == ';' || ch == '\n' || ch == '\r' {
+                    end = rel;
+                    break;
+                }
+            }
+            out.push_str("[REDACTED]");
+            i += prefix_len + end;
+        } else {
+            let ch = input[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn redact_xml_key_material(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
-    while let Some(pos) = rest.find(";P:") {
-        out.push_str(&rest[..pos + 3]);
-        let after = &rest[pos + 3..];
-        let mut escaped = false;
-        let mut end = after.len();
-        for (i, ch) in after.char_indices() {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if ch == '\\' {
-                escaped = true;
-            } else if ch == ';' {
-                end = i;
-                break;
-            }
+    while let Some(pos) = find_ascii_case_insensitive(rest, "<keymaterial") {
+        let after_tag = &rest[pos + "<keymaterial".len()..];
+        let is_tag_end = after_tag
+            .as_bytes()
+            .first()
+            .is_some_and(|b| matches!(b, b'>' | b' ' | b'\t' | b'\r' | b'\n'));
+        if !is_tag_end {
+            out.push_str(&rest[..pos + "<keymaterial".len()]);
+            rest = after_tag;
+            continue;
         }
-        out.push_str("[REDACTED]");
-        rest = &after[end..];
+        let Some(gt_rel) = after_tag.find('>') else {
+            out.push_str(rest);
+            return out;
+        };
+        let open_end = pos + "<keymaterial".len() + gt_rel + 1;
+        out.push_str(&rest[..open_end]);
+        let content = &rest[open_end..];
+        if let Some(close_rel) = find_ascii_case_insensitive(content, "</keymaterial>") {
+            out.push_str("[REDACTED]");
+            rest = &content[close_rel..];
+        } else {
+            out.push_str("[REDACTED]");
+            let stop = content.find(['\n', '\r']).unwrap_or(content.len());
+            rest = &content[stop..];
+        }
     }
     out.push_str(rest);
     out
 }
 
 fn redact_secret_kv(input: &str) -> String {
-    const KEYS: [&str; 6] = [
+    const KEYS: [&str; 15] = [
         "password",
         "passphrase",
         "keymaterial",
         "authorization",
+        "profile_name",
+        "api_key",
         "token",
         "secret",
+        "bssid",
+        "ssid",
+        "profile",
+        "psk",
+        "pass",
+        "key",
+        "wpa",
     ];
     let mut out = String::with_capacity(input.len());
     for line in input.split_inclusive('\n') {
@@ -301,9 +384,11 @@ fn redact_secret_kv(input: &str) -> String {
         while idx < line.len() {
             let mut matched: Option<(usize, usize)> = None;
             for key in KEYS {
-                if let Some(rel) = lower[idx..].find(key) {
-                    let abs = idx + rel;
+                let mut search_from = idx;
+                while let Some(rel) = lower[search_from..].find(key) {
+                    let abs = search_from + rel;
                     let after_key = abs + key.len();
+                    search_from = after_key;
                     let ok_prefix = abs == 0 || !line.as_bytes()[abs - 1].is_ascii_alphanumeric();
                     if !ok_prefix {
                         continue;
@@ -316,6 +401,7 @@ fn redact_secret_kv(input: &str) -> String {
                             if matched.is_none_or(|(best, _)| abs < best) {
                                 matched = Some((abs, val_start));
                             }
+                            break;
                         }
                     }
                 }
@@ -327,7 +413,7 @@ fn redact_secret_kv(input: &str) -> String {
                 out.push_str(&rest[..lead_ws]);
                 let val_part = &rest[lead_ws..];
                 let val_end = val_part
-                    .find(['\n', '\r', ';', ',', '&'])
+                    .find(['\n', '\r', ';', ',', '&', '}', ']'])
                     .unwrap_or(val_part.len());
                 out.push_str("[REDACTED]");
                 idx = val_start + lead_ws + val_end;
@@ -384,18 +470,102 @@ fn redact_mac_addresses(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut i = 0usize;
     while i < bytes.len() {
-        if i + 17 <= bytes.len() && is_mac(&bytes[i..i + 17]) {
-            let before_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        let before_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if before_ok && i + 17 <= bytes.len() && is_mac(&bytes[i..i + 17]) {
             let after_ok = i + 17 == bytes.len() || !bytes[i + 17].is_ascii_alphanumeric();
-            if before_ok && after_ok {
+            if after_ok {
                 out.push_str("[REDACTED_MAC]");
                 i += 17;
+                continue;
+            }
+        }
+        if before_ok && i + 14 <= bytes.len() && is_cisco_mac(&bytes[i..i + 14]) {
+            let after_ok = i + 14 == bytes.len() || !bytes[i + 14].is_ascii_alphanumeric();
+            if after_ok {
+                out.push_str("[REDACTED_MAC]");
+                i += 14;
                 continue;
             }
         }
         let ch = input[i..].chars().next().unwrap_or(' ');
         out.push(ch);
         i += ch.len_utf8();
+    }
+    out
+}
+
+fn is_cisco_mac(slice: &[u8]) -> bool {
+    if slice[4] != b'.' || slice[9] != b'.' {
+        return false;
+    }
+    for (idx, b) in slice.iter().enumerate() {
+        if idx == 4 || idx == 9 {
+            continue;
+        }
+        if !b.is_ascii_hexdigit() {
+            return false;
+        }
+    }
+    true
+}
+
+fn redact_ipv6_addresses(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_hexdigit() || bytes[i] == b':' {
+            let start = i;
+            let mut has_colon = false;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_hexdigit() || bytes[i] == b':' || bytes[i] == b'.')
+            {
+                if bytes[i] == b':' {
+                    has_colon = true;
+                }
+                i += 1;
+            }
+            if has_colon {
+                let raw = &input[start..i];
+                let core = raw.trim_end_matches('.');
+                let trail_dots = &raw[core.len()..];
+                let (candidate, trail_colon) = if core.parse::<std::net::Ipv6Addr>().is_ok() {
+                    (core, "")
+                } else if let Some(stripped) = core.strip_suffix(':') {
+                    (stripped, ":")
+                } else {
+                    (core, "")
+                };
+                if let Ok(ip) = candidate.parse::<std::net::Ipv6Addr>() {
+                    if !ip.is_loopback() && !ip.is_unspecified() {
+                        // Also consume optional zone ID (`%eth0` / `%12`).
+                        if i < bytes.len() && bytes[i] == b'%' {
+                            let z_start = i + 1;
+                            let mut z_end = z_start;
+                            while z_end < bytes.len()
+                                && (bytes[z_end].is_ascii_alphanumeric()
+                                    || bytes[z_end] == b'_'
+                                    || bytes[z_end] == b'-')
+                            {
+                                z_end += 1;
+                            }
+                            if z_end > z_start {
+                                i = z_end;
+                            }
+                        }
+                        out.push_str("[REDACTED_IP6]");
+                        out.push_str(trail_colon);
+                        out.push_str(trail_dots);
+                        continue;
+                    }
+                }
+            }
+            out.push_str(&input[start..i]);
+        } else {
+            let ch = input[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
     }
     out
 }
@@ -451,15 +621,18 @@ fn redact_public_ipv4(input: &str) -> String {
             while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
                 i += 1;
             }
-            let token = &input[start..i];
+            let raw_token = &input[start..i];
+            let token = raw_token.trim_end_matches('.');
+            let suffix = &raw_token[token.len()..];
             if let Ok(ip) = token.parse::<std::net::Ipv4Addr>() {
                 if is_public_ipv4(ip) {
                     out.push_str("[REDACTED_IP]");
+                    out.push_str(suffix);
                 } else {
-                    out.push_str(token);
+                    out.push_str(raw_token);
                 }
             } else {
-                out.push_str(token);
+                out.push_str(raw_token);
             }
         } else {
             let ch = input[i..].chars().next().unwrap_or(' ');
@@ -507,6 +680,7 @@ mod tests {
             "pub=198.51.100.12 vs 198.18.0.42 vs 192.168.1.1 vs 1.1.1.1 vs v0.1.0"
         );
         let clean = sanitize_text(raw);
+        assert!(!clean.contains("Home"));
         assert!(!clean.contains("hunter2"));
         assert!(!clean.contains("my\\;secret"));
         assert!(!clean.contains("abcdef123456"));
@@ -523,6 +697,42 @@ mod tests {
         assert!(clean.contains("192.168.1.1"));
         assert!(clean.contains("1.1.1.1"));
         assert!(clean.contains("v0.1.0"));
+    }
+
+    #[test]
+    fn sanitize_redacts_wifi_xml_cisco_mac_ipv6_and_trailing_dot_ipv4() {
+        let raw = concat!(
+            "wifi:t:wpa;s:MyHomeNet;p:CasePass\\;1;h:false;;\n",
+            "p:LeadingPass;\n",
+            "<sharedKey><keyMaterial>SuperSecretXmlKey</keyMaterial></sharedKey>\n",
+            "ssid=CafeWifi, bssid=0011.2233.4455, psk=abc123, api_key=tok999\n",
+            "profile_name=Office, wpa=mywpa, pass=xyz, key=kval\n",
+            "v4=198.18.0.42. v6=2001:db8::abcd fe80::1234:5678%12 keep=::1"
+        );
+        let clean = sanitize_text(raw);
+        for leaked in [
+            "MyHomeNet",
+            "CasePass",
+            "LeadingPass",
+            "SuperSecretXmlKey",
+            "CafeWifi",
+            "0011.2233.4455",
+            "abc123",
+            "tok999",
+            "Office",
+            "mywpa",
+            "xyz",
+            "kval",
+            "198.18.0.42",
+            "2001:db8::abcd",
+            "fe80::1234:5678",
+        ] {
+            assert!(!clean.contains(leaked), "leaked `{leaked}` in:\n{clean}");
+        }
+        assert!(clean.contains("[REDACTED_IP]."));
+        assert!(clean.contains("[REDACTED_MAC]"));
+        assert!(clean.contains("[REDACTED_IP6]"));
+        assert!(clean.contains("keep=::1"));
     }
 
     #[test]

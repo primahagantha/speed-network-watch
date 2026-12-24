@@ -8,6 +8,7 @@ use speed_network_watch_core::settings::{Language, ThemeMode};
 pub struct TrayMenuState {
     pub always_on_top: bool,
     pub lock_position: bool,
+    pub allow_taskbar_overlap: bool,
     pub paused: bool,
     pub refresh_ms: u32,
     pub auto_adapter: bool,
@@ -16,6 +17,7 @@ pub struct TrayMenuState {
     pub widget_scale_pct: u8,
     pub widget_preset_idx: u8,
     pub app_theme: ThemeMode,
+    pub app_skin_idx: u8,
     pub language: Language,
 }
 
@@ -24,6 +26,7 @@ impl Default for TrayMenuState {
         Self {
             always_on_top: true,
             lock_position: false,
+            allow_taskbar_overlap: false,
             paused: false,
             refresh_ms: 1_000,
             auto_adapter: true,
@@ -32,6 +35,7 @@ impl Default for TrayMenuState {
             widget_scale_pct: 90,
             widget_preset_idx: 0,
             app_theme: ThemeMode::Dark,
+            app_skin_idx: 0,
             language: Language::Id,
         }
     }
@@ -48,7 +52,7 @@ mod imp {
     use parking_lot::Mutex;
     use speed_network_watch_core::selection::AdapterMode;
     use speed_network_watch_core::settings::{
-        PositionPreset, ThemeMode, WidgetLayout, WIDGET_COLOR_PRESETS,
+        AppSkin, PositionPreset, ThemeMode, WidgetLayout, WIDGET_COLOR_PRESETS,
     };
     use speed_network_watch_ui::events::{NavTarget, UiCommand};
     use windows::core::w;
@@ -91,6 +95,11 @@ mod imp {
     const CMD_STOPWATCH: usize = 1014;
     const CMD_ABOUT: usize = 1015;
     const CMD_QUIT: usize = 1016;
+    const CMD_QUICK_SPEEDTEST: usize = 1017;
+    const CMD_COPY_LOCAL_IP: usize = 1018;
+    const CMD_SNAP_TASKBAR: usize = 1019;
+    const CMD_ALLOW_OVERLAP: usize = 1020;
+    const CMD_COMMUNITY_DOCS: usize = 1021;
 
     const CMD_REF_500: usize = 2001;
     const CMD_REF_1000: usize = 2002;
@@ -102,12 +111,7 @@ mod imp {
     const CMD_MODE_ALL: usize = 2102;
     const CMD_ADAPTERS_PAGE: usize = 2103;
 
-    const CMD_LAY_TWOROW: usize = 2201;
-    const CMD_LAY_ONEROW: usize = 2202;
-    const CMD_LAY_MINI: usize = 2203;
-    const CMD_LAY_SPLIT: usize = 2204;
-    const CMD_LAY_TASKBAR: usize = 2205;
-    const CMD_LAY_GRAPH: usize = 2206;
+    const CMD_LAY_BASE: usize = 2200;
 
     const CMD_POS_TL: usize = 2301;
     const CMD_POS_TR: usize = 2302;
@@ -126,6 +130,9 @@ mod imp {
     const CMD_THEME_DARK: usize = 2601;
     const CMD_THEME_LIGHT: usize = 2602;
     const CMD_THEME_SYS: usize = 2603;
+    const CMD_SKIN_BASE: usize = 2700;
+
+    const COMMUNITY_DOCS_URL: &str = "https://primahagantha.github.io/speed-network-watch/";
 
     static TRAY_TX: OnceLock<Sender<UiCommand>> = OnceLock::new();
     static TRAY_HWND: AtomicUsize = AtomicUsize::new(0);
@@ -325,45 +332,72 @@ mod imp {
                 CMD_LOCK_POS,
                 p(&tr("Kunci Posisi Widget", "Lock Widget Position")),
             );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_SNAP_TASKBAR,
+                p(&tr("Tempel ke Taskbar", "Snap to Taskbar")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                checked_flag(st.allow_taskbar_overlap),
+                CMD_ALLOW_OVERLAP,
+                p(&tr("Izinkan di Atas Taskbar", "Allow Taskbar Overlap")),
+            );
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_QUICK_SPEEDTEST,
+                p(&tr("Tes Kecepatan Cepat", "Quick Speed Test")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_COPY_LOCAL_IP,
+                p(&tr("Salin IP Lokal", "Copy Local IP")),
+            );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
 
             if let Ok(sub_lay) = CreatePopupMenu() {
-                let _ = AppendMenuW(
-                    sub_lay,
-                    checked_flag(st.widget_layout_idx == 0),
-                    CMD_LAY_TWOROW,
-                    p(&tr("Dua Baris", "Two Row")),
-                );
-                let _ = AppendMenuW(
-                    sub_lay,
-                    checked_flag(st.widget_layout_idx == 1),
-                    CMD_LAY_ONEROW,
-                    p(&tr("Satu Baris", "One Row Strip")),
-                );
-                let _ = AppendMenuW(
-                    sub_lay,
-                    checked_flag(st.widget_layout_idx == 2),
-                    CMD_LAY_MINI,
-                    p(&tr("Kapsul Mini", "Mini Pill")),
-                );
-                let _ = AppendMenuW(
-                    sub_lay,
-                    checked_flag(st.widget_layout_idx == 3),
-                    CMD_LAY_SPLIT,
-                    p(&tr("Kartu Terpisah", "Split Meter")),
-                );
-                let _ = AppendMenuW(
-                    sub_lay,
-                    checked_flag(st.widget_layout_idx == 4),
-                    CMD_LAY_TASKBAR,
-                    p(&tr("Pita Taskbar", "Taskbar Strip")),
-                );
-                let _ = AppendMenuW(
-                    sub_lay,
-                    checked_flag(st.widget_layout_idx == 5),
-                    CMD_LAY_GRAPH,
-                    p(&tr("Kartu Grafik", "Graph Card")),
-                );
+                let groups: [&[WidgetLayout]; 3] = [
+                    &[
+                        WidgetLayout::TwoRow,
+                        WidgetLayout::OneRow,
+                        WidgetLayout::Mini,
+                        WidgetLayout::TaskbarStrip,
+                        WidgetLayout::Ticker,
+                        WidgetLayout::BadgeIcon,
+                    ],
+                    &[
+                        WidgetLayout::SplitCard,
+                        WidgetLayout::GraphCard,
+                        WidgetLayout::RingGauge,
+                        WidgetLayout::BarMeter,
+                        WidgetLayout::DualSpark,
+                        WidgetLayout::CompactHud,
+                        WidgetLayout::VerticalStack,
+                    ],
+                    &[WidgetLayout::Custom],
+                ];
+                for (gi, group) in groups.iter().enumerate() {
+                    if gi > 0 {
+                        let _ = AppendMenuW(sub_lay, MF_SEPARATOR, 0, None);
+                    }
+                    for &lay in *group {
+                        let idx = WidgetLayout::ALL
+                            .iter()
+                            .position(|&l| l == lay)
+                            .unwrap_or(0);
+                        let (id_lbl, en_lbl) = layout_label(lay);
+                        let _ = AppendMenuW(
+                            sub_lay,
+                            checked_flag(st.widget_layout_idx as usize == idx),
+                            CMD_LAY_BASE + idx,
+                            p(&tr(id_lbl, en_lbl)),
+                        );
+                    }
+                }
                 let _ = AppendMenuW(
                     menu,
                     MF_POPUP,
@@ -436,6 +470,24 @@ mod imp {
                     MF_POPUP,
                     sub_atheme.0 as usize,
                     p(&tr("Tema Aplikasi", "App Theme")),
+                );
+            }
+
+            if let Ok(sub_skin) = CreatePopupMenu() {
+                for (idx, &skin) in AppSkin::ALL.iter().enumerate() {
+                    let (id_lbl, en_lbl) = skin_label(skin);
+                    let _ = AppendMenuW(
+                        sub_skin,
+                        checked_flag(st.app_skin_idx as usize == idx),
+                        CMD_SKIN_BASE + idx,
+                        p(&tr(id_lbl, en_lbl)),
+                    );
+                }
+                let _ = AppendMenuW(
+                    menu,
+                    MF_POPUP,
+                    sub_skin.0 as usize,
+                    p(&tr("Skin Aplikasi", "App Skin")),
                 );
             }
 
@@ -585,6 +637,12 @@ mod imp {
             );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
 
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_COMMUNITY_DOCS,
+                p(&tr("Komunitas & Panduan", "Community & Docs")),
+            );
             let _ = AppendMenuW(menu, MF_STRING, CMD_ABOUT, p(&tr("Tentang", "About")));
             let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, p(&tr("Keluar", "Exit")));
 
@@ -607,10 +665,50 @@ mod imp {
         }
     }
 
+    fn layout_label(layout: WidgetLayout) -> (&'static str, &'static str) {
+        match layout {
+            WidgetLayout::TwoRow => ("Dua Baris", "Two Row"),
+            WidgetLayout::OneRow => ("Satu Baris", "One Row Strip"),
+            WidgetLayout::Mini => ("Kapsul Mini", "Mini Pill"),
+            WidgetLayout::SplitCard => ("Kartu Terpisah", "Split Meter"),
+            WidgetLayout::TaskbarStrip => ("Pita Taskbar", "Taskbar Strip"),
+            WidgetLayout::GraphCard => ("Kartu Grafik", "Graph Card"),
+            WidgetLayout::RingGauge => ("Cincin Meter", "Ring Gauge"),
+            WidgetLayout::BarMeter => ("Meter Batang", "Bar Meter"),
+            WidgetLayout::Ticker => ("Pita Ticker", "Ticker Strip"),
+            WidgetLayout::VerticalStack => ("Tumpuk Vertikal", "Vertical Stack"),
+            WidgetLayout::BadgeIcon => ("Lencana Ringkas", "Badge Icon"),
+            WidgetLayout::DualSpark => ("Grafik Ganda", "Dual Spark"),
+            WidgetLayout::CompactHud => ("HUD Ringkas", "Compact HUD"),
+            WidgetLayout::Custom => ("Bentuk Kustom", "Custom Shape"),
+        }
+    }
+
+    fn skin_label(skin: AppSkin) -> (&'static str, &'static str) {
+        match skin {
+            AppSkin::Graphite => ("Graphite (Gelap)", "Graphite (Dark)"),
+            AppSkin::Paper => ("Paper (Terang)", "Paper (Light)"),
+            AppSkin::Nord => ("Nord", "Nord"),
+            AppSkin::Dracula => ("Dracula", "Dracula"),
+            AppSkin::TokyoNight => ("Tokyo Night", "Tokyo Night"),
+            AppSkin::Catppuccin => ("Catppuccin", "Catppuccin"),
+            AppSkin::SolarizedDark => ("Solarized Dark", "Solarized Dark"),
+            AppSkin::Forest => ("Forest", "Forest"),
+            AppSkin::Ocean => ("Ocean", "Ocean"),
+            AppSkin::Sunset => ("Sunset", "Sunset"),
+            AppSkin::RosePine => ("Rose Pine", "Rose Pine"),
+            AppSkin::Mono => ("Mono", "Mono"),
+            AppSkin::Custom => ("Tema Kustom", "Custom Theme"),
+        }
+    }
+
     fn dispatch_menu_cmd(id: usize) {
         let Some(tx) = TRAY_TX.get() else {
             return;
         };
+        let st = *MENU_STATE
+            .get_or_init(|| Mutex::new(TrayMenuState::default()))
+            .lock();
         let cmd = match id {
             CMD_TOGGLE_WIDGET => UiCommand::ToggleWidgetWindow,
             CMD_DASHBOARD => UiCommand::OpenMainPage(NavTarget::Dashboard),
@@ -620,6 +718,11 @@ mod imp {
             CMD_PAUSE => UiCommand::TogglePauseMonitoring,
             CMD_TOPMOST => UiCommand::ToggleAlwaysOnTop,
             CMD_LOCK_POS => UiCommand::ToggleLockPosition,
+            CMD_SNAP_TASKBAR => UiCommand::SnapWidgetToTaskbar,
+            CMD_ALLOW_OVERLAP => UiCommand::ToggleAllowTaskbarOverlap(!st.allow_taskbar_overlap),
+            CMD_QUICK_SPEEDTEST => UiCommand::StartSpeedTest,
+            CMD_COPY_LOCAL_IP => UiCommand::CopyLocalIp,
+            CMD_COMMUNITY_DOCS => UiCommand::OpenCommunityUrl(COMMUNITY_DOCS_URL.to_owned()),
             CMD_RESET_WIDGET => UiCommand::ResetWidgetDefaults,
             CMD_SPEEDTEST => UiCommand::OpenMainPage(NavTarget::SpeedTest),
             CMD_USAGE => UiCommand::OpenMainPage(NavTarget::UsageStats),
@@ -635,12 +738,9 @@ mod imp {
             CMD_MODE_AUTO => UiCommand::SetAdapterMode(AdapterMode::Auto),
             CMD_MODE_ALL => UiCommand::SetAdapterMode(AdapterMode::All),
             CMD_ADAPTERS_PAGE => UiCommand::OpenMainPage(NavTarget::AdapterConfig),
-            CMD_LAY_TWOROW => UiCommand::SetWidgetLayout(WidgetLayout::TwoRow),
-            CMD_LAY_ONEROW => UiCommand::SetWidgetLayout(WidgetLayout::OneRow),
-            CMD_LAY_MINI => UiCommand::SetWidgetLayout(WidgetLayout::Mini),
-            CMD_LAY_SPLIT => UiCommand::SetWidgetLayout(WidgetLayout::SplitCard),
-            CMD_LAY_TASKBAR => UiCommand::SetWidgetLayout(WidgetLayout::TaskbarStrip),
-            CMD_LAY_GRAPH => UiCommand::SetWidgetLayout(WidgetLayout::GraphCard),
+            id if (CMD_LAY_BASE..CMD_LAY_BASE + WidgetLayout::ALL.len()).contains(&id) => {
+                UiCommand::SetWidgetLayout(WidgetLayout::ALL[id - CMD_LAY_BASE])
+            }
             CMD_POS_TL => UiCommand::MoveWidgetTo(PositionPreset::TopLeft),
             CMD_POS_TR => UiCommand::MoveWidgetTo(PositionPreset::TopRight),
             CMD_POS_BL => UiCommand::MoveWidgetTo(PositionPreset::BottomLeft),
@@ -655,6 +755,9 @@ mod imp {
             CMD_THEME_DARK => UiCommand::SetAppTheme(ThemeMode::Dark),
             CMD_THEME_LIGHT => UiCommand::SetAppTheme(ThemeMode::Light),
             CMD_THEME_SYS => UiCommand::SetAppTheme(ThemeMode::System),
+            id if (CMD_SKIN_BASE..CMD_SKIN_BASE + AppSkin::ALL.len()).contains(&id) => {
+                UiCommand::SetAppSkin(AppSkin::ALL[id - CMD_SKIN_BASE])
+            }
             id if (CMD_PRESET_BASE..CMD_PRESET_BASE + WIDGET_COLOR_PRESETS.len()).contains(&id) => {
                 let idx = id - CMD_PRESET_BASE;
                 UiCommand::SetWidgetColorPreset(WIDGET_COLOR_PRESETS[idx].name.to_owned())
