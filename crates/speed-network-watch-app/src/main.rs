@@ -395,6 +395,10 @@ fn main() -> anyhow::Result<()> {
                         if desired_topmost != last_topmost {
                             win_ops.push(Win32Op::Topmost(desired_topmost));
                             last_topmost = desired_topmost;
+                        } else if desired_topmost && check_fullscreen && !hidden_for_fullscreen {
+                            // Re-assert topmost periodically so clicking the taskbar or Start menu
+                            // cannot permanently bury the floating speed meter.
+                            win_ops.push(Win32Op::EnsureTopmost);
                         }
                         if desired_click_through != last_click_through {
                             win_ops.push(Win32Op::ClickThrough(desired_click_through));
@@ -940,6 +944,7 @@ fn main() -> anyhow::Result<()> {
                         Win32Op::Hide(title) => win32::hide_window(title),
                         Win32Op::TrimWorkingSet => win32::trim_working_set(),
                         Win32Op::Topmost(on) => win32::set_topmost(WIDGET_TITLE, on),
+                        Win32Op::EnsureTopmost => win32::ensure_topmost(WIDGET_TITLE),
                         Win32Op::ClickThrough(on) => win32::set_click_through(WIDGET_TITLE, on),
                         Win32Op::ResizeAndRegion {
                             w,
@@ -995,6 +1000,7 @@ enum Win32Op {
     Hide(&'static str),
     TrimWorkingSet,
     Topmost(bool),
+    EnsureTopmost,
     ClickThrough(bool),
     ResizeAndRegion {
         w: f32,

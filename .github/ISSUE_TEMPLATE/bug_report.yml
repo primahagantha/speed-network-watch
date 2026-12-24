@@ -1,81 +1,95 @@
-name: "Bug Report"
-description: "Report a bug in Speed Network Watch"
+name: "Bug Report / Lapor Bug"
+description: "Report a bug or crash easily (options include Not sure / Tidak tahu)"
 title: "[Bug]: "
 labels: ["bug"]
 body:
-  - type: input
-    id: version
+  - type: markdown
     attributes:
-      label: App Version
-      description: Version shown on the About page (or commit hash).
-      placeholder: "e.g. 0.3.0"
-    validations:
-      required: true
+      value: |
+        **Tidak yakin harus mengisi apa?** Tidak masalah. Pilih saja **Tidak tahu / Not sure** di pilihan yang ada, lalu ceritakan singkat apa yang terlihat.
+        **Not sure what to fill in?** Pick **Tidak tahu / Not sure** in any dropdown and write a short note on what you saw.
 
   - type: dropdown
     id: os
     attributes:
-      label: Windows Version
+      label: Operating system / Sistem operasi
       options:
         - Windows 11
         - Windows 10 (1809+)
-        - Other
+        - Linux (Ubuntu / Debian)
+        - Linux (Arch / Fedora / Lainnya)
+        - Tidak tahu / Not sure
     validations:
       required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App version / Versi aplikasi (opsional)
+      description: "Terlihat di halaman About, atau tulis 'tidak tahu'."
+      placeholder: "e.g. 0.5.0 / tidak tahu"
+    validations:
+      required: false
 
   - type: dropdown
     id: component
     attributes:
-      label: Affected Area
+      label: Which part had trouble? / Bagian mana yang bermasalah?
       options:
-        - Floating Widget
+        - Tidak tahu / Not sure (umum atau crash)
+        - Floating Widget (tidak muncul, posisi, ukuran, layer)
         - Dashboard / Speed Graph
         - Adapter Config / VPN Filtering
         - Speed Test / History
         - Usage Stats / Data Plan
-        - WiFi / Channel Analyzer / Saved QR
+        - Wi-Fi / Channel Analyzer / QR
         - LAN Scanner / Active Connections
-        - Network Info / Interface
-        - Active Process
+        - Active Process (CPU / RAM / GPU)
         - Network Tools (Ping / DNS / Traceroute)
-        - Custom Theme / Widget Shape JSON
-        - Stop Watch / Export
+        - Custom Theme / Widget Shape / Custom Icon
+        - Community Market / Auto-Update
         - Settings / Tray / Autostart
-        - Build / Packaging
+        - Install / Build / Packaging
     validations:
       required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: How often does it happen? / Seberapa sering terjadi?
+      options:
+        - Tidak tahu / Not sure
+        - Every time / Selalu
+        - Sometimes / Kadang-kadang
+        - Only once / Baru sekali
+    validations:
+      required: false
 
   - type: textarea
     id: description
     attributes:
-      label: What happened?
-      placeholder: "Describe the bug clearly..."
+      label: What happened? / Apa yang terjadi?
+      placeholder: "Contoh: aplikasi menutup sendiri saat membuka Wi-Fi / widget tertimpa taskbar..."
     validations:
       required: true
 
   - type: textarea
     id: steps
     attributes:
-      label: Steps to Reproduce
+      label: Steps to repeat (optional) / Langkah kejadian (opsional)
+      description: "Tulis 'tidak tahu' jika tiba-tiba terjadi."
       placeholder: |
-        1. Open Speed Network Watch
-        2. Go to ...
-        3. Click ...
+        1. Buka Speed Network Watch
+        2. Klik ...
+        (atau tulis: tidak tahu)
     validations:
-      required: true
-
-  - type: textarea
-    id: expected
-    attributes:
-      label: Expected Behavior
-    validations:
-      required: true
+      required: false
 
   - type: textarea
     id: logs
     attributes:
-      label: Relevant Log Lines (Redacted)
-      description: "Remove Wi-Fi passwords, public IPs, MACs, and local usernames before pasting."
+      label: Log or crash snippet (optional, redacted) / Potongan log atau crash (opsional)
+      description: "Hapus password Wi-Fi, IP publik, MAC, dan nama folder pribadi jika menempelkan manual."
       render: shell
     validations:
       required: false
@@ -83,9 +97,7 @@ body:
   - type: checkboxes
     id: checks
     attributes:
-      label: Checklist
+      label: Quick privacy check / Cek privasi singkat
       options:
-        - label: I searched existing issues to avoid duplicates.
-          required: true
-        - label: I redacted sensitive network info (passwords, BSSID/MAC, public IP).
+        - label: No Wi-Fi passwords, public IPs, or personal folder names included. (Tidak ada password Wi-Fi / data pribadi.)
           required: true

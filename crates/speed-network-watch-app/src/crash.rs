@@ -180,7 +180,7 @@ pub fn build_github_crash_issue_url(info: &CrashReportInfo) -> String {
     let version = env!("CARGO_PKG_VERSION");
     let title = format!("[Crash]: v{version} {}", info.file_name);
     let description =
-        "Speed Network Watch recorded a local crash report. Please verify the redacted snippet below before submitting.";
+        "Speed Network Watch mencatat kendala otomatis. Jika tidak yakin penyebabnya, biarkan teks ini atau tulis 'Tidak tahu / Not sure'.";
     let prefix = format!(
         "{GITHUB_ISSUE_NEW_URL}?template=bug_report.yml&title={}&version={}&description={}&logs=",
         encode_query_component(&title),

@@ -127,6 +127,15 @@ pub mod imp {
         }
     }
 
+    /// Keeps the widget strictly on the topmost layer (even above the Windows taskbar)
+    /// without stealing focus. Skipped while the user is actively dragging or resizing.
+    pub fn ensure_topmost(title: &str) {
+        if DRAG_ACTIVE.load(Ordering::Acquire) || RESIZE_ACTIVE.load(Ordering::Acquire) {
+            return;
+        }
+        set_topmost(title, true);
+    }
+
     pub fn set_topmost(title: &str, topmost: bool) {
         if let Some(hwnd) = find_window_by_title(title) {
             let z = if topmost {
@@ -737,6 +746,7 @@ pub mod imp {
         true
     }
     pub fn trim_working_set() {}
+    pub fn ensure_topmost(_title: &str) {}
     pub fn set_topmost(_title: &str, _topmost: bool) {}
     pub fn begin_drag(_title: &str, _allow_taskbar_overlap: bool) {}
     pub fn begin_resize_scale(

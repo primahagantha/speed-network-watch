@@ -1,46 +1,51 @@
-name: "Feature Request"
-description: "Propose a feature or enhancement for Speed Network Watch"
+name: "Feature Request / Usul Fitur"
+description: "Suggest a feature, shape, icon option, or improvement"
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Target area / Area terkait
+      options:
+        - Tidak tahu / Not sure
+        - Floating Widget & Shapes
+        - Custom Themes / Icons / Studio
+        - Community Market
+        - Speed Test & Latency
+        - Wi-Fi & LAN Scanner
+        - Alerts, Webhooks & Automation
+        - Usage Stats, Quotas & Exports
+        - Active Connections & Process View
+        - Settings, Tray & Shortcuts
+        - Linux Support / Packaging / Website
+    validations:
+      required: true
+
   - type: textarea
     id: problem
     attributes:
-      label: Problem Statement
-      placeholder: "What problem or workflow gap does this solve?"
+      label: What do you want to achieve? / Masalah atau kebutuhan apa?
+      placeholder: "Ceritakan singkat apa yang ingin dibantu oleh fitur ini..."
     validations:
       required: true
 
   - type: textarea
     id: solution
     attributes:
-      label: Proposed Solution
-      placeholder: "Describe the desired behavior..."
+      label: Idea (optional) / Usulan solusi (opsional)
+      description: "Biarkan kosong atau tulis 'tidak tahu' jika baru berupa ide masalah."
+      placeholder: "Deskripsikan perilaku yang diinginkan..."
     validations:
-      required: true
+      required: false
 
   - type: dropdown
-    id: component
+    id: admin_ok
     attributes:
-      label: Target Component
+      label: Should it work without Administrator rights? / Harus jalan tanpa Admin?
       options:
-        - Floating Widget
-        - Dashboard & Charts
-        - Speed Test & Quality
-        - Adapters & Interfaces
-        - Data Plan & Usage Stats
-        - WiFi & Network Info
-        - Network Tools & Diagnostics
-        - Settings, Themes & i18n
-        - Tray, Hotkeys & Shell
-        - Docs / Packaging / CI
-    validations:
-      required: true
-
-  - type: textarea
-    id: privacy_impact
-    attributes:
-      label: Privacy & Permission Impact
-      description: "Does this require new outbound endpoints, Administrator privileges, or OS permissions?"
+        - Yes, prefer no Admin (default)
+        - Optional helper is fine
+        - Tidak tahu / Not sure
     validations:
       required: false

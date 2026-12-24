@@ -1,3 +1,11 @@
+@layer base, layout, components, utilities;
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
 :root {
   color-scheme: dark;
   --bg: #0f1216;
@@ -6,8 +14,8 @@
   --card-alt: #20262e;
   --active-bg: #122b2a;
   --active-fg: #5eead4;
-  --border: #28303a;
-  --border-soft: #222831;
+  --border: #3a4554;
+  --border-soft: #28313e;
   --text: #eef2f6;
   --text-muted: #9ca7b5;
   --accent: #2dd4bf;
@@ -23,6 +31,8 @@
   --tag-warn-fg: #fcd34d;
   --tag-err-bg: #36171a;
   --tag-err-fg: #fca5a5;
+  --scrollbar-thumb: #4b5563;
+  --scrollbar-track: #14181d;
   --font-ui: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Consolas", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
   --radius: 12px;
@@ -39,8 +49,8 @@
   --card-alt: #e8edf2;
   --active-bg: #e0f4f1;
   --active-fg: #0f766e;
-  --border: #cbd3dc;
-  --border-soft: #dce3ea;
+  --border: #8b9bb0;
+  --border-soft: #cbd5e1;
   --text: #14191f;
   --text-muted: #4b5563;
   --accent: #0f766e;
@@ -56,6 +66,8 @@
   --tag-warn-fg: #78350f;
   --tag-err-bg: #fee2e2;
   --tag-err-fg: #991b1b;
+  --scrollbar-thumb: #64748b;
+  --scrollbar-track: #e8edf2;
   --shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
 }
 
@@ -67,27 +79,104 @@
 
 html {
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: var(--accent);
   overflow-x: clip;
+}
+
+@supports not (scrollbar-color: auto) {
+  html {
+    scrollbar-width: auto;
+  }
+  html::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  html::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+  }
+  html::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+::selection {
+  background: var(--active-bg);
+  color: var(--active-fg);
 }
 
 body {
   margin: 0;
   font-family: var(--font-ui);
   font-size: 15.5px;
-  line-height: 1.6;
+  line-height: 1.62;
   color: var(--text);
   background: var(--bg);
+  caret-color: var(--accent);
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+p, li {
+  text-wrap: pretty;
 }
 
 a {
   color: var(--accent);
   text-decoration: none;
+  text-decoration-skip-ink: auto;
+  text-underline-offset: 0.18em;
 }
 
 a:hover {
   text-decoration: underline;
+}
+
+a[href],
+button,
+summary,
+select,
+label[for],
+input[type="checkbox"],
+input[type="radio"],
+input[type="file"],
+[role="button"],
+[role="tab"] {
+  cursor: pointer;
+}
+
+:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 200;
+  padding: 0.65rem 1rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  border-radius: 0 0 8px 0;
+}
+
+.skip-link:focus-visible {
+  left: 0;
+  outline-color: var(--text);
 }
 
 img {
@@ -1082,7 +1171,59 @@ tbody tr:last-child td {
   }
 
   .nav-links {
-    display: none;
+    display: flex;
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    gap: 0.35rem;
+    padding: 0.35rem 0 0.5rem;
+    scrollbar-width: none;
+  }
+
+  .nav-bar {
+    flex-wrap: wrap;
+    padding-top: 0.55rem;
+    padding-bottom: 0.2rem;
+  }
+
+  .nav-links a {
+    white-space: nowrap;
+    min-height: 44px;
+    padding: 0.45rem 0.65rem;
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.84rem;
+  }
+
+  .btn,
+  .btn-sm,
+  .btn-icon,
+  .chip,
+  .fav-btn,
+  .market-select,
+  .market-card-btn,
+  .docs-search {
+    min-height: 44px;
+  }
+
+  .btn-icon {
+    min-width: 44px;
+  }
+
+  #market-search {
+    max-width: 100% !important;
+    width: 100%;
+  }
+
+  table {
+    min-width: 0;
+    font-size: 0.82rem;
+  }
+
+  th,
+  td {
+    padding: 0.55rem 0.5rem;
+    overflow-wrap: anywhere;
   }
 
   .hero {
@@ -1157,17 +1298,25 @@ tbody tr:last-child td {
 }
 
 .doc-block {
-  padding: 1.35rem 1.5rem;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--card);
-  scroll-margin-top: 5rem;
+  padding: 1.25rem 0 1.5rem;
+  border-bottom: 1px solid var(--border-soft);
+  scroll-margin-top: 5.5rem;
+}
+
+.doc-block:last-child {
+  border-bottom: 0;
+}
+
+.doc-block h2 {
+  margin-top: 0;
+  font-size: 1.18rem;
+  letter-spacing: -0.01em;
 }
 
 .doc-block h3 {
-  margin-top: 0;
-  font-size: 1.12rem;
-  letter-spacing: -0.01em;
+  margin: 1.1rem 0 0.45rem;
+  font-size: 0.96rem;
+  color: var(--text);
 }
 
 .doc-block p,
@@ -1698,7 +1847,7 @@ tbody tr:last-child td {
 }
 
 .market-swatch {
-  border: 1px solid var(--border);
+  border: 0;
   padding: 0.65rem;
   min-height: 92px;
   display: flex;
@@ -1708,7 +1857,7 @@ tbody tr:last-child td {
 
 .market-swatch-card {
   width: 100%;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 8px;
   padding: 0.55rem 0.65rem;
 }
@@ -1735,9 +1884,22 @@ tbody tr:last-child td {
   gap: 0.5rem;
 }
 
+.market-card-head h2,
 .market-card-head h3 {
   margin: 0;
   font-size: 1rem;
+}
+
+.market-card-btn {
+  min-height: 32px;
+  padding: 0 0.6rem;
+  font-size: 0.76rem;
+}
+
+.market-status-line {
+  margin: 0.65rem 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
 }
 
 .market-card-desc {
@@ -1775,4 +1937,230 @@ tbody tr:last-child td {
   .gateway-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Modern Web Guidance & HCI upgrades: dialogs, accordions, container queries, CWV */
+.heavy-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 420px;
+}
+
+.market-card-container {
+  container-type: inline-size;
+}
+
+.market-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.fav-btn {
+  min-width: 34px;
+  min-height: 32px;
+  padding: 0 0.5rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.fav-btn[aria-pressed="true"] {
+  background: var(--active-bg);
+  color: var(--active-fg);
+  border-color: var(--accent);
+}
+
+.market-select {
+  min-height: 36px;
+  padding: 0.35rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+/* Native <dialog> with ::backdrop + @starting-style animation */
+dialog.snw-dialog {
+  width: min(700px, calc(100% - 2rem));
+  max-height: 90vh;
+  margin: auto;
+  padding: 1.25rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+dialog.snw-dialog::backdrop {
+  background: rgba(5, 8, 12, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+dialog.snw-dialog textarea {
+  width: 100%;
+  min-height: 180px;
+  field-sizing: content;
+  max-height: 55vh;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  resize: vertical;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.snw-dialog[open] {
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 0.18s ease-out, transform 0.18s ease-out, display 0.18s allow-discrete, overlay 0.18s allow-discrete;
+  }
+  @starting-style {
+    dialog.snw-dialog[open] {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.dialog-head h2,
+.dialog-head h3 {
+  margin: 0;
+}
+
+.docs-toc a[aria-current="location"] {
+  background: var(--active-bg);
+  color: var(--active-fg);
+  font-weight: 700;
+}
+
+/* Native mutually exclusive FAQ accordion */
+.faq-list {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 78ch;
+}
+
+.faq-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  padding: 0.1rem 1rem;
+}
+
+.faq-item summary {
+  padding: 0.85rem 0;
+  font-weight: 600;
+  list-style-position: outside;
+}
+
+.faq-item p {
+  margin: 0 0 0.9rem;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+/* Form validation & file input styling */
+input:user-invalid {
+  border-color: var(--danger);
+}
+
+input[type="file"]::file-selector-button {
+  margin-right: 0.5rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card-alt);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+}
+
+/* Popover quick-install guide */
+[popover].snw-popover {
+  max-width: 340px;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 0.84rem;
+}
+
+[popover].snw-popover::backdrop {
+  background: rgba(5, 8, 12, 0.28);
+}
+
+/* Reduced motion & high contrast support */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  :root[data-theme="light"] {
+    --border: var(--text-muted);
+    --border-soft: var(--border);
+  }
+  :focus-visible {
+    outline-width: 3px;
+  }
+}
+
+@media (forced-colors: active) {
+  .btn,
+  .chip,
+  .market-card,
+  dialog.snw-dialog {
+    border: 1px solid CanvasText;
+  }
+}
+
+.market-el-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  margin-top: 0.5rem;
+}
+
+.market-el-table th,
+.market-el-table td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.hero-subline {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  margin: 0 0 0.75rem;
 }

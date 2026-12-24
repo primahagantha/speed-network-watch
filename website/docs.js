@@ -17,11 +17,9 @@
       toggleBtn.setAttribute("aria-label", label);
       toggleBtn.setAttribute("title", label);
     }
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", isLight ? "#F1F4F7" : "#0F1216");
   }
 
-  let initial = "dark";
+  let initial = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === "light" || saved === "dark") initial = saved;
@@ -59,7 +57,25 @@
     });
   }
 
-  // Add copy buttons to every code block
+  // Scrollspy active TOC marker using IntersectionObserver
+  if ("IntersectionObserver" in window && blocks.length && tocLinks.length) {
+    const byId = new Map();
+    tocLinks.forEach(function (a) {
+      const href = a.getAttribute("href") || "";
+      if (href.startsWith("#")) byId.set(href.slice(1), a);
+    });
+    const observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        tocLinks.forEach(function (a) { a.removeAttribute("aria-current"); });
+        const link = byId.get(entry.target.id);
+        if (link) link.setAttribute("aria-current", "location");
+      });
+    }, { rootMargin: "-15% 0px -70% 0px", threshold: 0 });
+    blocks.forEach(function (b) { observer.observe(b); });
+  }
+
+  // Add accessible copy buttons to every code block
   document.querySelectorAll(".doc-code").forEach(function (pre) {
     const parent = pre.parentNode;
     if (!parent || parent.classList.contains("doc-code-wrap")) return;
@@ -70,6 +86,7 @@
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "doc-copy-btn";
+    btn.setAttribute("aria-label", "Copy code snippet");
     btn.textContent = "Copy";
     btn.addEventListener("click", function () {
       const txt = pre.textContent || "";

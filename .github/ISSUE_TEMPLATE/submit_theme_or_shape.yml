@@ -1,21 +1,22 @@
-name: "Submit Theme or Shape"
-description: "Share a custom JSON app theme or floating widget shape with the community"
+name: "Submit Theme or Shape / Kirim Tema atau Bentuk"
+description: "Share a Schema v2 custom app theme or widget shape (with optional PNG/WebP/SVG icons)"
 title: "[Theme/Shape]: "
 labels: ["enhancement", "community"]
 body:
   - type: markdown
     attributes:
       value: |
-        Use the interactive builder at `https://primahagantha.github.io/speed-network-watch/#builder` to generate and check your JSON file.
-        For direct repo inclusion, you can also open a PR adding the file under `examples/themes/` or `examples/shapes/`.
+        Build and preview your JSON at `https://primahagantha.github.io/speed-network-watch/#builder`, or browse existing designs at `https://primahagantha.github.io/speed-network-watch/marketplace.html`.
+        Maintainer `@primahagantha` reviews contrast, icon safety, and bounds before adding accepted items to `community/catalog.json`.
 
   - type: dropdown
     id: kind
     attributes:
-      label: Submission Type
+      label: Submission type / Jenis kiriman
       options:
         - Custom App Theme (themes/*.json)
         - Custom Widget Shape (shapes/*.json)
+        - Tidak tahu / Not sure
     validations:
       required: true
 
@@ -23,24 +24,24 @@ body:
     id: slug
     attributes:
       label: ID / Slug
-      description: "Lowercase letters, digits, dashes, or underscores (1-48 chars, matching filename)."
-      placeholder: "e.g. nordic-mist or ultra-bar"
+      description: "Lowercase letters, digits, dashes, or underscores (1-64 chars)."
+      placeholder: "e.g. nordic-mist or gpu-compact-bar"
     validations:
       required: true
 
   - type: textarea
     id: summary
     attributes:
-      label: Short Description & Target Setup
-      placeholder: "Explain the mood, readability, or monitor layout this works best on..."
+      label: Short description / Deskripsi singkat
+      placeholder: "Explain the style, target monitor setup, or layout..."
     validations:
       required: true
 
   - type: textarea
     id: json_payload
     attributes:
-      label: JSON Definition
-      description: "Paste the full UTF-8 JSON (schema_version: 1). Must be <= 64 KB with zero external URLs or personal paths."
+      label: JSON definition (Schema v1 or v2)
+      description: "UTF-8 JSON <= 256 KB. Optional PNG/WebP icons must be <= 64 KB decoded (16-512 px); inline SVG <= 16 KB. Zero external URLs or personal paths."
       render: json
     validations:
       required: true
@@ -48,11 +49,11 @@ body:
   - type: checkboxes
     id: checks
     attributes:
-      label: Submission Checks
+      label: Checks / Verifikasi
       options:
-        - label: Validated with `python -m json.tool` (no syntax errors).
+        - label: Valid JSON exported from Studio Builder (or checked with `python -m json.tool`).
           required: true
-        - label: Theme pairs checked for readable contrast (>= 4.5:1 WCAG AA recommended) or shape tested at 100% scale.
+        - label: Readable contrast (>= 4.5:1 WCAG AA recommended) or widget tested cleanly.
           required: true
-        - label: Contains no personal paths, external image URLs, or telemetry links.
+        - label: No personal paths, external image URLs, scripts, or telemetry links.
           required: true

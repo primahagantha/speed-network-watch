@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://primahagantha.github.io/speed-network-watch/sitemap.xml

@@ -690,7 +690,7 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", isLight ? "#F1F4F7" : "#0F1216");
   }
-  let initialTheme = "dark";
+  let initialTheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === "light" || saved === "dark") initialTheme = saved;
@@ -775,16 +775,27 @@
     if (importTitle) importTitle.textContent = mode === "theme" ? "Import Theme JSON (v1 / v2)" : "Import Shape JSON (v1 / v2)";
     if (importErr) importErr.textContent = "";
     if (importTextarea) importTextarea.value = "";
-    if (importModal) importModal.hidden = false;
+    if (importModal) {
+      if (typeof importModal.showModal === "function") importModal.showModal();
+      else importModal.setAttribute("open", "");
+    }
   }
   function closeImportModal() {
-    if (importModal) importModal.hidden = true;
+    if (!importModal) return;
+    if (typeof importModal.close === "function" && importModal.open) importModal.close();
+    else importModal.removeAttribute("open");
   }
   const importCloseBtn = document.getElementById("json-import-cancel");
   if (importCloseBtn) importCloseBtn.addEventListener("click", closeImportModal);
-  if (importModal) {
+  const importCloseX = document.getElementById("json-import-close-x");
+  if (importCloseX) importCloseX.addEventListener("click", closeImportModal);
+  // Light-dismiss fallback for browsers without <dialog closedby="any">
+  if (importModal && !("closedBy" in HTMLDialogElement.prototype)) {
     importModal.addEventListener("click", function (e) {
-      if (e.target === importModal) closeImportModal();
+      if (e.target !== importModal) return;
+      const rect = importModal.getBoundingClientRect();
+      const inside = rect.top <= e.clientY && e.clientY <= rect.top + rect.height && rect.left <= e.clientX && e.clientX <= rect.left + rect.width;
+      if (!inside) closeImportModal();
     });
   }
 
@@ -1960,4 +1971,43 @@
   syncThemeInputs();
   syncShapeInputs();
   updateUndoBtns();
+
+  // Support remixing directly from Community Market: index.html?load=<id>&kind=<theme|shape>#builder
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const loadId = params.get("load");
+    const loadKind = params.get("kind");
+    if (loadId) {
+      const sig = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined;
+      fetch("catalog.json", { cache: "no-store", signal: sig })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.entries)) return;
+          const entry = data.entries.find(function (e) {
+            return e.id === loadId && (!loadKind || e.kind === loadKind);
+          });
+          if (!entry) return;
+          if (entry.kind === "theme" && entry.theme) {
+            Object.assign(themeState, THEME_PRESETS["cyber-slate"], entry.theme);
+            syncThemeInputs();
+            setStatus(themeStatus, "Loaded from Market: " + entry.name);
+          } else if (entry.kind === "shape" && entry.shape) {
+            const tabBtn = document.querySelector('[data-builder-tab="shape"]');
+            if (tabBtn) tabBtn.click();
+            pushUndo();
+            const base = cloneShape(SHAPE_PRESETS["gpu-ram-deck"]);
+            shapeState = Object.assign(base, entry.shape, {
+              slots: Array.isArray(entry.shape.slots) ? entry.shape.slots.slice() : base.slots,
+              elements: Array.isArray(entry.shape.elements) ? entry.shape.elements.map(function (el, i) {
+                return makeEl(el.id || ("el-" + (i + 1)), el.kind || "label", el.x || 8, el.y || 8, el.width || 80, el.height || 20, el);
+              }) : base.elements
+            });
+            selectedIdx = shapeState.elements.length ? 0 : -1;
+            syncShapeInputs();
+            setStatus(shapeStatus, "Loaded from Market: " + entry.name);
+          }
+        })
+        .catch(function () {});
+    }
+  } catch (_) {}
 })();

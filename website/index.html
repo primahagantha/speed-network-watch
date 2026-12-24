@@ -3,23 +3,63 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'self'; form-action 'none';" />
+  <meta name="color-scheme" content="light dark" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none';" />
   <title>Speed Network Watch v0.5.0: Native Rust + GPUI Network Speed Meter for Windows &amp; Linux</title>
-  <meta name="description" content="Free, open-source Windows &amp; Linux network speed monitor, fully customizable floating widget, community theme market, and diagnostics toolkit in Rust + GPUI. Zero telemetry, zero paywalls, zero WebView2." />
-  <meta name="theme-color" content="#0F1216" />
+  <meta name="description" content="Free, open-source Windows &amp; Linux network speed monitor, customizable topmost floating widget, 32-item Community Market, and diagnostics toolkit in Rust + GPUI. Zero telemetry, zero paywalls, zero WebView2." />
+  <meta name="theme-color" content="#0F1216" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#F1F4F7" media="(prefers-color-scheme: light)" />
   <link rel="canonical" href="https://primahagantha.github.io/speed-network-watch/" />
+  <link rel="alternate" type="text/plain" href="llms.txt" title="LLM Summary" />
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta property="og:site_name" content="Speed Network Watch" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Speed Network Watch: Native Rust Network Speed Meter for Windows" />
+  <meta property="og:title" content="Speed Network Watch: Native Rust Network Speed Meter" />
   <meta property="og:description" content="v0.5.0 native Rust + GPUI network speed meter for Windows &amp; Linux. 34 widget shapes, 33 skins, Shape &amp; Theme Studio, 20 built-in speedtest entries, community market, auto-update, and full technical docs." />
   <meta property="og:url" content="https://primahagantha.github.io/speed-network-watch/" />
   <meta property="og:image" content="https://primahagantha.github.io/speed-network-watch/assets/dashboard-dark.png" />
+  <meta property="og:image:width" content="1142" />
+  <meta property="og:image:height" content="792" />
+  <meta property="og:image:alt" content="Speed Network Watch dark dashboard displaying live download and upload throughput" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Speed Network Watch" />
-  <meta name="twitter:description" content="Free, open-source native Rust + GPUI Windows network speed meter and diagnostics toolkit. Zero telemetry, zero ads, no mandatory Admin." />
+  <meta name="twitter:description" content="Free, open-source native Rust + GPUI network speed meter and diagnostics toolkit for Windows and Linux. Zero telemetry, zero ads, no mandatory Admin." />
+  <meta name="twitter:image" content="https://primahagantha.github.io/speed-network-watch/assets/dashboard-dark.png" />
   <link rel="stylesheet" href="styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Speed Network Watch",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Windows 10, Windows 11, Linux",
+        "softwareVersion": "0.5.0",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "https://primahagantha.github.io/speed-network-watch/",
+        "downloadUrl": "https://github.com/primahagantha/speed-network-watch/releases/tag/v0.5.0",
+        "author": { "@type": "Person", "name": "primahagantha", "url": "https://github.com/primahagantha" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "description": "Free, open-source native Rust and GPUI network speed monitor, customizable floating widget, and diagnostics toolkit with zero telemetry."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          { "@type": "Question", "name": "Does Speed Network Watch require Administrator privileges?", "acceptedAnswer": { "@type": "Answer", "text": "No. NIC speed counters, Active TCP/UDP Connections, Wi-Fi status, LAN neighbor lookup, ICMP ping, per-user setup, and startup all run under a standard user account." } },
+          { "@type": "Question", "name": "How do custom widget icons work?", "acceptedAnswer": { "@type": "Answer", "text": "Upload transparent PNG or WebP images up to 64 KB decoded (16x16 to 512x512 px) or sanitized inline SVG up to 16 KB inside Studio." } },
+          { "@type": "Question", "name": "Why does Windows show SmartScreen warnings?", "acceptedAnswer": { "@type": "Answer", "text": "Pre-1.0 builds ship unsigned until SignPath Foundation approval. Verify downloads against SHA256SUMS.txt on GitHub Releases." } }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
+  <a class="skip-link" href="#top">Skip to main content</a>
   <header class="site-header">
     <div class="container nav-bar">
       <a class="brand" href="#top">
@@ -54,8 +94,8 @@
       <div class="container">
         <div class="hero-grid">
           <div>
-            <span class="eyebrow">v0.5.0 &middot; Rust + GPUI &middot; Windows 10/11 x64 &amp; Linux (X11 / Wayland)</span>
             <h1>See real network speed without ads, bloat, or paywalls.</h1>
+            <p class="hero-subline">v0.5.0 &middot; Rust + GPUI &middot; Windows 10/11 x64 &amp; Linux (X11 / Wayland)</p>
             <p class="hero-copy">
               Speed Network Watch is a native Windows &amp; Linux bandwidth meter, fully customizable floating widget, and diagnostics toolkit in a single Rust + GPUI binary. No browser engine, no telemetry, no paywalls, no mandatory Administrator prompt.
             </p>
@@ -91,7 +131,7 @@
           <aside class="hero-panel" aria-label="Sample live readout mockup">
             <div class="panel-head">
               <span class="mono">Ethernet &middot; Auto (VPN excluded)</span>
-              <span class="status-pill"><span class="status-dot"></span>Sample View</span>
+              <span class="status-pill">Sample View</span>
             </div>
             <div class="metric-pair">
               <div class="metric-box">
@@ -160,7 +200,7 @@
         </div>
 
         <figure class="preview-panel is-active" data-preview-panel="dark">
-          <img class="preview-img" src="assets/dashboard-dark.png" alt="Speed Network Watch dashboard in Graphite Carbon dark theme" loading="lazy" />
+          <img class="preview-img" src="assets/dashboard-dark.png" width="1142" height="792" fetchpriority="high" alt="Speed Network Watch dashboard in Graphite Carbon dark theme" />
           <div class="preview-fallback">
             <div class="mock-window">
               <div class="mock-titlebar"><span>Speed Network Watch &middot; Graphite Carbon</span><span class="mono">v0.5.0 &middot; No Admin</span></div>
@@ -186,7 +226,7 @@
         </figure>
 
         <figure class="preview-panel" data-preview-panel="light">
-          <img class="preview-img" src="assets/dashboard-light.png" alt="Speed Network Watch dashboard in Calibrated Paper light theme" loading="lazy" />
+          <img class="preview-img" src="assets/dashboard-light.png" width="1142" height="792" alt="Speed Network Watch dashboard in Calibrated Paper light theme" loading="lazy" />
           <div class="preview-fallback">
             <div class="mock-window light">
               <div class="mock-titlebar"><span>Speed Network Watch &middot; Calibrated Paper</span><span class="mono">v0.5.0 &middot; WCAG AA</span></div>
@@ -212,7 +252,7 @@
         </figure>
 
         <figure class="preview-panel" data-preview-panel="widget">
-          <img class="preview-img" src="assets/widget-demo.gif" alt="Floating widget resizing, dragging, and switching layouts on Windows" loading="lazy" />
+          <img class="preview-img" src="assets/widget-demo.gif" width="520" height="220" alt="Floating widget resizing, dragging, and switching layouts on Windows" loading="lazy" />
           <div class="preview-fallback">
             <div class="widget-demo-stage" style="min-height:190px;flex-wrap:wrap;gap:1rem">
               <div class="hero-widget shape-twoRow">
@@ -239,7 +279,7 @@
       </div>
     </section>
 
-    <section id="features" class="section">
+    <section id="features" class="section heavy-deferred">
       <div class="container">
         <div class="section-head">
           <h2>Every monitoring tool unlocked in one binary</h2>
@@ -561,7 +601,7 @@
       </div>
     </section>
 
-    <section id="compare" class="section">
+    <section id="compare" class="section heavy-deferred">
       <div class="container">
         <div class="section-head">
           <h2>How it compares to typical paid meters</h2>
@@ -624,23 +664,21 @@
       </div>
     </section>
 
-    <section id="docs" class="section">
+    <section id="docs" class="section heavy-deferred">
       <div class="container">
         <div class="gateway-grid">
           <article class="gateway-card">
-            <span class="eyebrow">Engineering Handbook</span>
             <h2>Technical documentation</h2>
             <p>Full documentation lives on its own searchable page: 5-crate Rust DAG architecture, Windows and Linux backends, bug postmortem from v0.1.0 to v0.5.0, file-by-file code index, complete JSON schemas, custom PNG/WebP/SVG icon rules, contributor Git workflows, and CI/CD hardening.</p>
             <div class="hero-cta" style="margin:0">
               <a class="btn btn-primary btn-sm" href="docs.html">Open Technical Docs</a>
-              <a class="btn btn-sm" href="docs.html#doc-postmortem">v0.1.0 to v0.5.0 Postmortem</a>
+              <a class="btn btn-sm" href="docs.html#doc-postmortem">Bug Postmortem</a>
               <a class="btn btn-sm" href="docs.html#doc-index">File Index</a>
             </div>
           </article>
           <article class="gateway-card">
-            <span class="eyebrow">Curated Catalog &middot; 16 Themes + 16 Shapes</span>
             <h2>Community Market</h2>
-            <p>Browse and download themes and freeform widget shapes directly from <code>community/catalog.json</code>. Filter by kind or dark/light tone, inspect WCAG AA contrast scores, copy Windows or Linux install paths, and drop files straight into Speed Network Watch.</p>
+            <p>Browse 32 curated entries (16 themes and 16 widget shapes) from <code>community/catalog.json</code>. Preview live, save favorites, open any design inside Studio to remix it, or download the JSON straight into Speed Network Watch.</p>
             <div class="hero-cta" style="margin:0">
               <a class="btn btn-primary btn-sm" href="marketplace.html">Browse Community Market</a>
               <a class="btn btn-sm" href="https://github.com/primahagantha/speed-network-watch/issues/new?template=submit_theme_or_shape.yml">Submit Theme / Shape</a>
@@ -650,7 +688,38 @@
       </div>
     </section>
 
-    <section id="community" class="section" style="border-bottom:0">
+    <section id="faq" class="section heavy-deferred">
+      <div class="container">
+        <div class="section-head">
+          <h2>Common questions</h2>
+          <p>Direct answers on permissions, floating layer behavior, custom icons, and reporting issues.</p>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" name="snw-faq">
+            <summary>Does Speed Network Watch require Administrator privileges?</summary>
+            <p>No. NIC counters, Active TCP/UDP Connections, Wi-Fi status, LAN neighbor lookup, ICMP ping, per-user setup, and startup all run under a standard user account. Windows locks live per-process bytes/sec to kernel ETW with Admin rights, which the app discloses instead of guessing.</p>
+          </details>
+          <details class="faq-item" name="snw-faq">
+            <summary>How do I keep the floating widget on top of the Windows taskbar?</summary>
+            <p>Enable <em>Always on top</em> and <em>Allow widget to overlap the Windows Taskbar</em> (both on by default). The runtime periodically re-asserts <code>HWND_TOPMOST</code> without stealing focus so clicking the taskbar does not bury the widget.</p>
+          </details>
+          <details class="faq-item" name="snw-faq">
+            <summary>What if I encounter a crash or error and do not know what caused it?</summary>
+            <p>Open <strong>About</strong> inside the app and click <strong>Report on GitHub</strong>. The simplified bilingual bug template includes a <em>Tidak tahu / Not sure</em> option in every dropdown and automatically redacts personal paths, MACs, and Wi-Fi passwords.</p>
+          </details>
+          <details class="faq-item" name="snw-faq">
+            <summary>What custom icon formats are accepted?</summary>
+            <p>Transparent PNG or WebP up to 64 KB decoded (16x16 to 512x512 px, max 4:1 aspect ratio) embedded via Studio, or sanitized inline SVG up to 16 KB. External URLs and scripts are blocked.</p>
+          </details>
+          <details class="faq-item" name="snw-faq">
+            <summary>Why does Windows SmartScreen warn on unsigned builds?</summary>
+            <p>Pre-1.0 releases ship unsigned until SignPath Foundation approval. Verify files with <code>SHA256SUMS.txt</code> from GitHub Releases or build from source.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="community" class="section heavy-deferred" style="border-bottom:0">
       <div class="container">
         <div class="section-head">
           <h2>Community &amp; contribute</h2>
@@ -697,18 +766,20 @@
     </div>
   </footer>
 
-  <div id="json-import-modal" class="snw-modal" hidden role="dialog" aria-modal="true" aria-labelledby="json-import-title">
-    <div class="snw-modal-card">
-      <h3 id="json-import-title" style="margin:0">Import JSON</h3>
-      <p style="margin:0;font-size:.86rem;color:var(--text-muted)">Paste a Schema v1 or v2 JSON file below to load it into the Studio editor.</p>
-      <textarea id="json-import-text" placeholder="{ &quot;schema_version&quot;: 2, ... }"></textarea>
-      <span id="json-import-error" class="field-error"></span>
-      <div class="builder-actions">
-        <button id="json-import-apply" class="btn btn-primary btn-sm" type="button">Apply to Editor</button>
-        <button id="json-import-cancel" class="btn btn-sm" type="button">Cancel</button>
-      </div>
+  <dialog id="json-import-modal" class="snw-dialog" closedby="any" aria-labelledby="json-import-title">
+    <div class="dialog-head">
+      <h3 id="json-import-title">Import JSON</h3>
+      <button id="json-import-close-x" class="btn btn-sm" type="button" aria-label="Close dialog">Close</button>
     </div>
-  </div>
+    <p style="margin:0 0 .65rem;font-size:.86rem;color:var(--text-muted)">Paste a Schema v1 or v2 JSON file below to load it into the Studio editor.</p>
+    <label class="sr-only" for="json-import-text">JSON content</label>
+    <textarea id="json-import-text" placeholder='{ "schema_version": 2, ... }'></textarea>
+    <span id="json-import-error" class="field-error" role="alert"></span>
+    <div class="builder-actions" style="margin-top:.75rem">
+      <button id="json-import-apply" class="btn btn-primary btn-sm" type="button">Apply to Editor</button>
+      <button id="json-import-cancel" class="btn btn-sm" type="button">Cancel</button>
+    </div>
+  </dialog>
 
   <script src="app.js" defer></script>
 </body>

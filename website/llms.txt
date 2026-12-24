@@ -1,0 +1,21 @@
+# Speed Network Watch
+
+> Free, open-source native Rust + GPUI network speed meter, customizable floating widget, and diagnostics toolkit for Windows x64 and Linux x64. Zero telemetry, zero ads, zero paywalls, zero WebView2.
+
+## Key facts (v0.5.0)
+- Repository: https://github.com/primahagantha/speed-network-watch
+- License: MIT OR Apache-2.0
+- Author & maintainer: @primahagantha (https://github.com/primahagantha)
+- Tech stack: Rust 1.85+, GPUI Kit 1.1 (Direct3D 11 on Windows, X11/Wayland on Linux), Tokio, reqwest (Schannel on Windows, rustls on Linux), sysinfo
+- Architecture: strict 5-crate DAG (`core` <- `{platform, services, ui}` <- `app`); `core`, `services`, and `ui` forbid `unsafe` code
+- Built-in presets: 34 widget layouts, 33 WCAG AA app skins, 54 element kinds, 20 speedtest entries (auto, 2 Cloudflare, 17 mirror endpoints + custom URL)
+- Community Market: 32 curated entries (16 themes + 16 widget shapes) in `community/catalog.json`
+- Custom icons: transparent PNG or WebP (<= 64 KB decoded, 16x16 to 512x512 px, aspect <= 4:1) and sanitized inline SVG (<= 16 KB); JSON files capped at 256 KB
+- Privileges: runs without Administrator rights on Windows; discloses Windows ETW/SRUDB.dat restrictions honestly instead of fabricating per-app bytes/sec
+- Downloads: https://github.com/primahagantha/speed-network-watch/releases/tag/v0.5.0 (Windows NSIS Setup EXE, portable ZIP, standalone EXE; Linux AppImage, .deb, .tar.gz, standalone binary; SHA256SUMS.txt)
+
+## Key pages
+- [Home & Studio Builder](https://primahagantha.github.io/speed-network-watch/): product overview, live screenshots, comparison, and drag-and-drop Shape & Theme Studio v2
+- [Community Market](https://primahagantha.github.io/speed-network-watch/marketplace.html): searchable, filterable catalog of 32 curated themes and widget shapes with interactive previews
+- [Technical Documentation](https://primahagantha.github.io/speed-network-watch/docs.html): architecture DAG, v0.1.0-v0.5.0 bug postmortem, file-by-file code index, JSON schemas, custom icon rules, Git/PR handbook, CI/CD
+- [Roadmap v0.6.0-v1.0.0](https://github.com/primahagantha/speed-network-watch/blob/master/docs/roadmap.md): competitive landscape, SEO/GEO plan, and upcoming releases

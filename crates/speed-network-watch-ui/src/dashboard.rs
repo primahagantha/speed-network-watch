@@ -7691,6 +7691,16 @@ impl DashboardView {
                 )
                 .child(
                     div()
+                        .text_xs()
+                        .text_color(rgb(p.text_muted))
+                        .child(t(
+                            lang,
+                            "Tidak paham isi error di bawah? Tidak masalah. Klik Kirim Laporan ke GitHub lalu pilih opsi 'Tidak tahu' pada formulir yang terbuka. Data pribadi sudah disamarkan.",
+                            "Not sure what the error below means? That is fine. Click Report on GitHub and pick 'Not sure' on the form. Personal details are already redacted.",
+                        )),
+                )
+                .child(
+                    div()
                         .p_3()
                         .rounded_sm()
                         .bg(rgb(p.card_alt))
