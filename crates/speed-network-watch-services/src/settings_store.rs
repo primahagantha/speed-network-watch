@@ -57,8 +57,10 @@ pub fn load_from_dir(dir: &Path) -> LoadOutcome {
 }
 
 fn read_valid(path: &Path) -> Option<AppSettings> {
-    let bytes = fs::read(path).ok()?;
-    let mut parsed: AppSettings = serde_json::from_slice(&bytes).ok()?;
+    let raw = fs::read(path).ok()?;
+    // Strip optional UTF-8 BOM written by Windows Notepad or PowerShell 5.1.
+    let bytes = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&raw);
+    let mut parsed: AppSettings = serde_json::from_slice(bytes).ok()?;
     parsed.validate();
     Some(parsed)
 }
@@ -128,5 +130,23 @@ mod tests {
         let outcome = load_from_dir(tmp.path());
         assert!(outcome.used_default);
         assert!(!tmp.path().join(FILE_NAME).exists());
+    }
+
+    #[test]
+    fn loads_json_with_utf8_bom() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut content = vec![0xEF, 0xBB, 0xBF];
+        content.extend_from_slice(br#"{"schema_version":1,"app_theme":"light","language":"en"}"#);
+        fs::write(tmp.path().join(FILE_NAME), content).expect("write bom json");
+        let outcome = load_from_dir(tmp.path());
+        assert!(!outcome.used_default && !outcome.recovered_from_backup);
+        assert_eq!(
+            outcome.settings.app_theme,
+            speed_network_watch_core::settings::ThemeMode::Light
+        );
+        assert_eq!(
+            outcome.settings.language,
+            speed_network_watch_core::settings::Language::En
+        );
     }
 }

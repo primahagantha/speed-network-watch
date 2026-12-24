@@ -78,7 +78,7 @@ Section "Install" SecMain
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
-  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" 20815
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" 20709
 SectionEnd
 
 Section "Uninstall"

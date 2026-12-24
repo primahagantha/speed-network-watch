@@ -1,5 +1,6 @@
 //! Reusable pure-GPUI building blocks following the calm hardware-instrument design system.
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{div, px, rgb, AnyElement, Div, FontWeight, IntoElement, ParentElement, Styled};
 
 use crate::theme::{Palette, TagColors, NUMERIC_FONT};
@@ -8,8 +9,8 @@ pub fn card_shell(p: &Palette) -> Div {
     div()
         .bg(rgb(p.card_bg))
         .border_1()
-        .border_color(rgb(p.border))
-        .rounded_md()
+        .border_color(rgb(p.border_soft))
+        .rounded_lg()
         .p_4()
 }
 
@@ -89,26 +90,41 @@ pub fn compact_metric_cell(
         )
 }
 
-/// Normalized bar trace for live throughput samples (crisp rectangular instrument bars).
+/// Fixed-slot right-aligned bar trace so early samples never stretch into giant slabs.
 pub fn sparkline(p: &Palette, values: &[u64], color_hex: u32, height_px: f32) -> Div {
-    let max_v = values.iter().copied().max().unwrap_or(1).max(1);
-    let mut row = div()
+    const SLOTS: usize = 48;
+    let slice = if values.len() > SLOTS {
+        &values[values.len() - SLOTS..]
+    } else {
+        values
+    };
+    let max_v = slice.iter().copied().max().unwrap_or(1).max(1);
+    let empty_slots = SLOTS.saturating_sub(slice.len());
+    let usable_h = (height_px - 14.0).max(10.0);
+
+    let mut bars = div()
+        .relative()
         .flex()
         .flex_row()
         .items_end()
         .w_full()
         .h(px(height_px))
-        .gap(px(1.))
+        .gap(px(2.))
+        .pt(px(8.))
+        .pb(px(4.))
+        .px(px(6.))
         .bg(rgb(p.card_alt))
-        .p(px(4.))
-        .rounded_sm();
-    if values.is_empty() {
-        return row;
+        .border_1()
+        .border_color(rgb(p.border_soft))
+        .rounded_md();
+
+    for _ in 0..empty_slots {
+        bars = bars.child(div().flex_1().h(px(2.)).bg(rgb(p.border_soft)).rounded_sm());
     }
-    for &v in values {
+    for &v in slice {
         let ratio = (v as f64 / max_v as f64).clamp(0.0, 1.0);
-        let h = (2.0 + ratio * (f64::from(height_px) - 10.0)).max(2.0);
-        row = row.child(
+        let h = (2.0 + ratio * f64::from(usable_h)).max(2.0);
+        bars = bars.child(
             div()
                 .flex_1()
                 .h(px(h as f32))
@@ -116,25 +132,35 @@ pub fn sparkline(p: &Palette, values: &[u64], color_hex: u32, height_px: f32) ->
                 .rounded_sm(),
         );
     }
-    row
+    bars
 }
 
 pub fn progress_bar(track_hex: u32, fill_hex: u32, pct: f64) -> Div {
     let pct = pct.clamp(0.0, 100.0) as f32;
+    let border_hex = if track_hex > 0x808080 {
+        0xCBD3DC
+    } else {
+        0x343E4B
+    };
     div()
         .w_full()
-        .h(px(6.))
-        .rounded_sm()
+        .h(px(8.))
+        .rounded(px(4.))
         .bg(rgb(track_hex))
+        .border_1()
+        .border_color(rgb(border_hex))
         .flex()
         .flex_row()
         .overflow_hidden()
-        .child(
-            div()
-                .w(gpui_kit::relative(pct / 100.0))
-                .h_full()
-                .bg(rgb(fill_hex)),
-        )
+        .when(pct > 0.0, |d| {
+            d.child(
+                div()
+                    .w(gpui_kit::relative((pct / 100.0).max(0.015)))
+                    .h_full()
+                    .rounded(px(4.))
+                    .bg(rgb(fill_hex)),
+            )
+        })
 }
 
 pub fn kv_row(
@@ -164,6 +190,14 @@ pub fn kv_row(
                 .text_color(rgb(p.text))
                 .child(value.into()),
         )
+}
+
+/// Compact subtitle strip for pages whose title is already visible in the sticky header.
+pub fn page_intro(p: &Palette, subtitle: impl Into<gpui_kit::SharedString>) -> Div {
+    div()
+        .text_sm()
+        .text_color(rgb(p.text_muted))
+        .child(subtitle.into())
 }
 
 pub fn section_header(

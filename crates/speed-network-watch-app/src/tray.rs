@@ -1,7 +1,35 @@
-//! Minimal Win32 system tray icon (`Shell_NotifyIconW`) running on its own message-loop thread.
+//! Rich Win32 system tray icon and shared context menu for both tray and floating widget.
 //!
-//! Designated Win32 shell file (`unsafe` permitted with `// SAFETY:` comments).
-//! Cleans up the tray icon deterministically on `Drop` so no ghost icon lingers in the notification area.
+//! Zero promotional links, zero ads: includes only real Speed Network Watch actions and submenus.
+
+use speed_network_watch_core::settings::Language;
+
+#[derive(Debug, Clone, Copy)]
+pub struct TrayMenuState {
+    pub always_on_top: bool,
+    pub lock_position: bool,
+    pub paused: bool,
+    pub refresh_ms: u32,
+    pub auto_adapter: bool,
+    pub all_adapters: bool,
+    pub widget_layout_idx: u8,
+    pub language: Language,
+}
+
+impl Default for TrayMenuState {
+    fn default() -> Self {
+        Self {
+            always_on_top: true,
+            lock_position: false,
+            paused: false,
+            refresh_ms: 1_000,
+            auto_adapter: true,
+            all_adapters: false,
+            widget_layout_idx: 0,
+            language: Language::Id,
+        }
+    }
+}
 
 #[cfg(windows)]
 mod imp {
@@ -11,7 +39,10 @@ mod imp {
     use std::thread::{self, JoinHandle};
 
     use crossbeam_channel::Sender;
-    use speed_network_watch_ui::events::UiCommand;
+    use parking_lot::Mutex;
+    use speed_network_watch_core::selection::AdapterMode;
+    use speed_network_watch_core::settings::{PositionPreset, WidgetLayout};
+    use speed_network_watch_ui::events::{NavTarget, UiCommand};
     use windows::core::w;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -21,19 +52,80 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
         DispatchMessageW, GetCursorPos, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW,
-        SetForegroundWindow, TrackPopupMenu, TranslateMessage, CW_USEDEFAULT, HICON, HWND_MESSAGE,
-        IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-        TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+        SetForegroundWindow, TrackPopupMenu, TranslateMessage, CW_USEDEFAULT, HICON, HMENU,
+        HWND_MESSAGE, IDI_APPLICATION, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
+        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_LBUTTONDBLCLK,
+        WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
     };
 
+    use super::TrayMenuState;
+
     const WM_TRAY_ICON: u32 = WM_APP + 42;
-    const CMD_SHOW: usize = 1001;
-    const CMD_WIDGET: usize = 1002;
-    const CMD_QUIT: usize = 1003;
+    const WM_OPEN_MENU: u32 = WM_APP + 43;
     const TRAY_UID: u32 = 1;
+
+    const CMD_TOGGLE_WIDGET: usize = 1001;
+    const CMD_DASHBOARD: usize = 1002;
+    const CMD_SETTINGS: usize = 1003;
+    const CMD_LOGS: usize = 1004;
+    const CMD_REFRESH: usize = 1005;
+    const CMD_PAUSE: usize = 1006;
+    const CMD_TOPMOST: usize = 1007;
+    const CMD_LOCK_POS: usize = 1008;
+    const CMD_RESET_WIDGET: usize = 1009;
+    const CMD_SPEEDTEST: usize = 1010;
+    const CMD_USAGE: usize = 1011;
+    const CMD_WIFI: usize = 1012;
+    const CMD_PROCESSES: usize = 1013;
+    const CMD_STOPWATCH: usize = 1014;
+    const CMD_ABOUT: usize = 1015;
+    const CMD_QUIT: usize = 1016;
+
+    const CMD_REF_500: usize = 2001;
+    const CMD_REF_1000: usize = 2002;
+    const CMD_REF_2000: usize = 2003;
+
+    const CMD_MODE_AUTO: usize = 2101;
+    const CMD_MODE_ALL: usize = 2102;
+    const CMD_ADAPTERS_PAGE: usize = 2103;
+
+    const CMD_LAY_TWOROW: usize = 2201;
+    const CMD_LAY_ONEROW: usize = 2202;
+    const CMD_LAY_MINI: usize = 2203;
+    const CMD_LAY_SPLIT: usize = 2204;
+    const CMD_LAY_TASKBAR: usize = 2205;
+    const CMD_LAY_GRAPH: usize = 2206;
+
+    const CMD_POS_TL: usize = 2301;
+    const CMD_POS_TR: usize = 2302;
+    const CMD_POS_BL: usize = 2303;
+    const CMD_POS_BR: usize = 2304;
+    const CMD_POS_TASKBAR: usize = 2305;
+    const CMD_POS_CENTER: usize = 2306;
 
     static TRAY_TX: OnceLock<Sender<UiCommand>> = OnceLock::new();
     static TRAY_HWND: AtomicUsize = AtomicUsize::new(0);
+    static MENU_STATE: OnceLock<Mutex<TrayMenuState>> = OnceLock::new();
+
+    pub fn update_menu_state(state: TrayMenuState) {
+        let cell = MENU_STATE.get_or_init(|| Mutex::new(TrayMenuState::default()));
+        *cell.lock() = state;
+    }
+
+    pub fn open_context_menu_at_cursor() {
+        let raw = TRAY_HWND.load(Ordering::Acquire);
+        if raw != 0 {
+            // SAFETY: `raw` is the live tray message-only HWND; posting `WM_OPEN_MENU` shows the menu on its thread.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(raw as *mut c_void)),
+                    WM_OPEN_MENU,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
 
     pub struct TrayIcon {
         thread: Option<JoinHandle<()>>,
@@ -42,6 +134,7 @@ mod imp {
     impl TrayIcon {
         pub fn start(tx: Sender<UiCommand>) -> Self {
             let _ = TRAY_TX.set(tx);
+            let _ = MENU_STATE.get_or_init(|| Mutex::new(TrayMenuState::default()));
             let handle = thread::Builder::new()
                 .name("snw-tray".to_owned())
                 .spawn(run_tray_loop)
@@ -54,8 +147,7 @@ mod imp {
         fn drop(&mut self) {
             let raw = TRAY_HWND.swap(0, Ordering::AcqRel);
             if raw != 0 {
-                // SAFETY: `raw` was produced by `CreateWindowExW` and stays valid until `DestroyWindow`
-                // executes on the tray thread after receiving `WM_DESTROY`/quit request.
+                // SAFETY: `raw` was created by `CreateWindowExW` and stays valid until `DestroyWindow` runs on the tray thread.
                 unsafe {
                     let _ = PostMessageW(
                         Some(HWND(raw as *mut c_void)),
@@ -78,8 +170,15 @@ mod imp {
         buf[buf.len() - 1] = 0;
     }
 
-    // SAFETY: Win32 window procedure registered via `WNDCLASSW`; Windows guarantees valid `hwnd`
-    // and message-specific `wparam`/`lparam` on the tray thread owning this window.
+    fn checked_flag(on: bool) -> windows::Win32::UI::WindowsAndMessaging::MENU_ITEM_FLAGS {
+        if on {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING
+        }
+    }
+
+    // SAFETY: Win32 window procedure registered via `WNDCLASSW`; Windows guarantees valid `hwnd` and message params.
     unsafe extern "system" fn tray_wnd_proc(
         hwnd: HWND,
         msg: u32,
@@ -101,6 +200,10 @@ mod imp {
                 }
                 LRESULT(0)
             }
+            WM_OPEN_MENU => {
+                show_context_menu(hwnd);
+                LRESULT(0)
+            }
             WM_DESTROY => {
                 let nid = NOTIFYICONDATAW {
                     cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -115,21 +218,269 @@ mod imp {
                 }
                 LRESULT(0)
             }
-            // SAFETY: delegates unhandled window messages to Windows default procedure.
+            // SAFETY: delegates unhandled messages to Windows default procedure.
             _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
         }
     }
 
     fn show_context_menu(hwnd: HWND) {
-        // SAFETY: Win32 popup menu creation, population, modal tracking, and destruction on tray thread.
+        let st = *MENU_STATE
+            .get_or_init(|| Mutex::new(TrayMenuState::default()))
+            .lock();
+        let is_id = matches!(
+            st.language,
+            speed_network_watch_core::settings::Language::Id
+        );
+        let tr = |id: &str, en: &str| -> Vec<u16> {
+            let s = if is_id { id } else { en };
+            s.encode_utf16().chain(std::iter::once(0)).collect()
+        };
+        let p = |buf: &[u16]| windows::core::PCWSTR(buf.as_ptr());
+        // SAFETY: popup menus and submenus are created, tracked modally, and destroyed on the tray thread;
+        // every `Vec<u16>` label is NUL-terminated and outlives the synchronous `AppendMenuW` call.
         unsafe {
             let Ok(menu) = CreatePopupMenu() else {
                 return;
             };
-            let _ = AppendMenuW(menu, MF_STRING, CMD_SHOW, w!("Show Speed Network Watch"));
-            let _ = AppendMenuW(menu, MF_STRING, CMD_WIDGET, w!("Toggle Floating Widget"));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_TOGGLE_WIDGET,
+                p(&tr("Tampilkan / Sembunyikan Widget", "Show / Hide Widget")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_DASHBOARD,
+                p(&tr("Buka Beranda", "Open Home")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_SETTINGS,
+                p(&tr("Pengaturan", "Settings")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_LOGS,
+                p(&tr("Catatan Aktivitas", "Activity Log")),
+            );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, w!("Exit"));
+
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_REFRESH,
+                p(&tr("Segarkan Koneksi", "Refresh Connection")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                checked_flag(st.paused),
+                CMD_PAUSE,
+                p(&tr("Jeda Pantauan", "Pause Monitoring")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                checked_flag(st.always_on_top),
+                CMD_TOPMOST,
+                p(&tr("Selalu di Atas", "Always On Top")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                checked_flag(st.lock_position),
+                CMD_LOCK_POS,
+                p(&tr("Kunci Posisi Widget", "Lock Widget Position")),
+            );
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+
+            if let Ok(sub_lay) = CreatePopupMenu() {
+                let _ = AppendMenuW(
+                    sub_lay,
+                    checked_flag(st.widget_layout_idx == 0),
+                    CMD_LAY_TWOROW,
+                    p(&tr("Dua Baris", "Two Row")),
+                );
+                let _ = AppendMenuW(
+                    sub_lay,
+                    checked_flag(st.widget_layout_idx == 1),
+                    CMD_LAY_ONEROW,
+                    p(&tr("Satu Baris", "One Row Strip")),
+                );
+                let _ = AppendMenuW(
+                    sub_lay,
+                    checked_flag(st.widget_layout_idx == 2),
+                    CMD_LAY_MINI,
+                    p(&tr("Kapsul Mini", "Mini Pill")),
+                );
+                let _ = AppendMenuW(
+                    sub_lay,
+                    checked_flag(st.widget_layout_idx == 3),
+                    CMD_LAY_SPLIT,
+                    p(&tr("Kartu Terpisah", "Split Meter")),
+                );
+                let _ = AppendMenuW(
+                    sub_lay,
+                    checked_flag(st.widget_layout_idx == 4),
+                    CMD_LAY_TASKBAR,
+                    p(&tr("Pita Taskbar", "Taskbar Strip")),
+                );
+                let _ = AppendMenuW(
+                    sub_lay,
+                    checked_flag(st.widget_layout_idx == 5),
+                    CMD_LAY_GRAPH,
+                    p(&tr("Kartu Grafik", "Graph Card")),
+                );
+                let _ = AppendMenuW(
+                    menu,
+                    MF_POPUP,
+                    sub_lay.0 as usize,
+                    p(&tr("Bentuk Widget", "Widget Shape")),
+                );
+            }
+
+            if let Ok(sub_pos) = CreatePopupMenu() {
+                let _ = AppendMenuW(
+                    sub_pos,
+                    MF_STRING,
+                    CMD_POS_TASKBAR,
+                    p(&tr("Dekat Taskbar", "Near Taskbar")),
+                );
+                let _ = AppendMenuW(
+                    sub_pos,
+                    MF_STRING,
+                    CMD_POS_TR,
+                    p(&tr("Kanan Atas", "Top Right")),
+                );
+                let _ = AppendMenuW(
+                    sub_pos,
+                    MF_STRING,
+                    CMD_POS_TL,
+                    p(&tr("Kiri Atas", "Top Left")),
+                );
+                let _ = AppendMenuW(
+                    sub_pos,
+                    MF_STRING,
+                    CMD_POS_BR,
+                    p(&tr("Kanan Bawah", "Bottom Right")),
+                );
+                let _ = AppendMenuW(
+                    sub_pos,
+                    MF_STRING,
+                    CMD_POS_BL,
+                    p(&tr("Kiri Bawah", "Bottom Left")),
+                );
+                let _ = AppendMenuW(
+                    sub_pos,
+                    MF_STRING,
+                    CMD_POS_CENTER,
+                    p(&tr("Tengah", "Center")),
+                );
+                let _ = AppendMenuW(
+                    menu,
+                    MF_POPUP,
+                    sub_pos.0 as usize,
+                    p(&tr("Pindahkan Widget ke", "Move Widget To")),
+                );
+            }
+
+            if let Ok(sub_ref) = CreatePopupMenu() {
+                let _ = AppendMenuW(
+                    sub_ref,
+                    checked_flag(st.refresh_ms == 500),
+                    CMD_REF_500,
+                    p(&tr("Cepat (0,5 dtk)", "Fast (0.5 s)")),
+                );
+                let _ = AppendMenuW(
+                    sub_ref,
+                    checked_flag(st.refresh_ms == 1_000),
+                    CMD_REF_1000,
+                    p(&tr("Normal (1 dtk)", "Normal (1 s)")),
+                );
+                let _ = AppendMenuW(
+                    sub_ref,
+                    checked_flag(st.refresh_ms == 2_000),
+                    CMD_REF_2000,
+                    p(&tr("Hemat (2 dtk)", "Slow (2 s)")),
+                );
+                let _ = AppendMenuW(
+                    menu,
+                    MF_POPUP,
+                    sub_ref.0 as usize,
+                    p(&tr("Kecepatan Perbarui", "Update Speed")),
+                );
+            }
+
+            if let Ok(sub_mode) = CreatePopupMenu() {
+                let _ = AppendMenuW(
+                    sub_mode,
+                    checked_flag(st.auto_adapter),
+                    CMD_MODE_AUTO,
+                    p(&tr("Otomatis Pilih yang Aktif", "Auto Select Active")),
+                );
+                let _ = AppendMenuW(
+                    sub_mode,
+                    checked_flag(st.all_adapters),
+                    CMD_MODE_ALL,
+                    p(&tr("Pantau Semua Koneksi", "Monitor All Connections")),
+                );
+                let _ = AppendMenuW(sub_mode, MF_SEPARATOR, 0, None);
+                let _ = AppendMenuW(
+                    sub_mode,
+                    MF_STRING,
+                    CMD_ADAPTERS_PAGE,
+                    p(&tr("Pilih Koneksi...", "Choose Connection...")),
+                );
+                let _ = AppendMenuW(
+                    menu,
+                    MF_POPUP,
+                    sub_mode.0 as usize,
+                    p(&tr("Mode Koneksi", "Connection Mode")),
+                );
+            }
+
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_RESET_WIDGET,
+                p(&tr("Kembalikan Widget Default", "Reset Widget Layout")),
+            );
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_SPEEDTEST,
+                p(&tr("Tes Kecepatan", "Speed Test")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_USAGE,
+                p(&tr("Pemakaian Data", "Data Usage")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_WIFI,
+                p(&tr("Detail Wi-Fi", "Wi-Fi Details")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_PROCESSES,
+                p(&tr("Aplikasi Aktif", "Running Apps")),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_STOPWATCH,
+                p(&tr("Penghitung Waktu", "Stopwatch")),
+            );
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+
+            let _ = AppendMenuW(menu, MF_STRING, CMD_ABOUT, p(&tr("Tentang", "About")));
+            let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, p(&tr("Keluar", "Exit")));
 
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
@@ -143,27 +494,59 @@ mod imp {
                 hwnd,
                 None,
             );
-            let _ = DestroyMenu(menu);
+            // `DestroyMenu` recursively destroys attached child submenus.
+            let _ = DestroyMenu(HMENU(menu.0));
 
-            if let Some(tx) = TRAY_TX.get() {
-                match picked.0 as usize {
-                    CMD_SHOW => {
-                        let _ = tx.try_send(UiCommand::ShowMainWindow);
-                    }
-                    CMD_WIDGET => {
-                        let _ = tx.try_send(UiCommand::ToggleWidgetWindow);
-                    }
-                    CMD_QUIT => {
-                        let _ = tx.try_send(UiCommand::QuitApplication);
-                    }
-                    _ => {}
-                }
-            }
+            dispatch_menu_cmd(picked.0 as usize);
         }
     }
 
+    fn dispatch_menu_cmd(id: usize) {
+        let Some(tx) = TRAY_TX.get() else {
+            return;
+        };
+        let cmd = match id {
+            CMD_TOGGLE_WIDGET => UiCommand::ToggleWidgetWindow,
+            CMD_DASHBOARD => UiCommand::OpenMainPage(NavTarget::Dashboard),
+            CMD_SETTINGS => UiCommand::OpenMainPage(NavTarget::Settings),
+            CMD_LOGS => UiCommand::OpenMainPage(NavTarget::Logs),
+            CMD_REFRESH => UiCommand::RefreshNetworkInfo,
+            CMD_PAUSE => UiCommand::TogglePauseMonitoring,
+            CMD_TOPMOST => UiCommand::ToggleAlwaysOnTop,
+            CMD_LOCK_POS => UiCommand::ToggleLockPosition,
+            CMD_RESET_WIDGET => UiCommand::ResetWidgetDefaults,
+            CMD_SPEEDTEST => UiCommand::OpenMainPage(NavTarget::SpeedTest),
+            CMD_USAGE => UiCommand::OpenMainPage(NavTarget::UsageStats),
+            CMD_WIFI => UiCommand::OpenMainPage(NavTarget::WiFi),
+            CMD_PROCESSES => UiCommand::OpenMainPage(NavTarget::ActiveProcess),
+            CMD_STOPWATCH => UiCommand::OpenMainPage(NavTarget::StopWatch),
+            CMD_ABOUT => UiCommand::OpenMainPage(NavTarget::About),
+            CMD_QUIT => UiCommand::QuitApplication,
+            CMD_REF_500 => UiCommand::SetRefreshIntervalMs(500),
+            CMD_REF_1000 => UiCommand::SetRefreshIntervalMs(1_000),
+            CMD_REF_2000 => UiCommand::SetRefreshIntervalMs(2_000),
+            CMD_MODE_AUTO => UiCommand::SetAdapterMode(AdapterMode::Auto),
+            CMD_MODE_ALL => UiCommand::SetAdapterMode(AdapterMode::All),
+            CMD_ADAPTERS_PAGE => UiCommand::OpenMainPage(NavTarget::AdapterConfig),
+            CMD_LAY_TWOROW => UiCommand::SetWidgetLayout(WidgetLayout::TwoRow),
+            CMD_LAY_ONEROW => UiCommand::SetWidgetLayout(WidgetLayout::OneRow),
+            CMD_LAY_MINI => UiCommand::SetWidgetLayout(WidgetLayout::Mini),
+            CMD_LAY_SPLIT => UiCommand::SetWidgetLayout(WidgetLayout::SplitCard),
+            CMD_LAY_TASKBAR => UiCommand::SetWidgetLayout(WidgetLayout::TaskbarStrip),
+            CMD_LAY_GRAPH => UiCommand::SetWidgetLayout(WidgetLayout::GraphCard),
+            CMD_POS_TL => UiCommand::MoveWidgetTo(PositionPreset::TopLeft),
+            CMD_POS_TR => UiCommand::MoveWidgetTo(PositionPreset::TopRight),
+            CMD_POS_BL => UiCommand::MoveWidgetTo(PositionPreset::BottomLeft),
+            CMD_POS_BR => UiCommand::MoveWidgetTo(PositionPreset::BottomRight),
+            CMD_POS_TASKBAR => UiCommand::MoveWidgetTo(PositionPreset::NearTaskbar),
+            CMD_POS_CENTER => UiCommand::MoveWidgetTo(PositionPreset::Center),
+            _ => return,
+        };
+        let _ = tx.try_send(cmd);
+    }
+
     fn run_tray_loop() {
-        // SAFETY: registers a message-only window class owned by this module and runs its GetMessage loop.
+        // SAFETY: registers a message-only window class owned by this module and runs its message pump.
         unsafe {
             let Ok(hinstance) = GetModuleHandleW(None) else {
                 return;
@@ -225,8 +608,12 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    use super::TrayMenuState;
     use crossbeam_channel::Sender;
     use speed_network_watch_ui::events::UiCommand;
+
+    pub fn update_menu_state(_state: TrayMenuState) {}
+    pub fn open_context_menu_at_cursor() {}
 
     pub struct TrayIcon;
 
@@ -237,4 +624,4 @@ mod imp {
     }
 }
 
-pub use imp::TrayIcon;
+pub use imp::{open_context_menu_at_cursor, update_menu_state, TrayIcon};

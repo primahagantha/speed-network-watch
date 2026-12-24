@@ -69,6 +69,32 @@ pub fn format_bytes_iec(bytes: u64) -> String {
     }
 }
 
+/// Formats byte totals with decimal SI prefixes (1000-based) matching ISP data plan labels (`500 GB`, `1 TB`).
+pub fn format_bytes_decimal(bytes: u64) -> String {
+    let b = bytes as f64;
+    if bytes < 1_000 {
+        format!("{bytes} B")
+    } else if b < 1e6 {
+        format!("{:.1} KB", b / 1e3)
+    } else if b < 1e9 {
+        format!("{:.1} MB", b / 1e6)
+    } else if b < 1e12 {
+        let gb = b / 1e9;
+        if (gb - gb.round()).abs() < 0.005 {
+            format!("{:.0} GB", gb.round())
+        } else {
+            format!("{gb:.1} GB")
+        }
+    } else {
+        let tb = b / 1e12;
+        if (tb - tb.round()).abs() < 0.005 {
+            format!("{:.0} TB", tb.round())
+        } else {
+            format!("{tb:.2} TB")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,5 +129,13 @@ mod tests {
         assert_eq!(format_bytes_iec(512), "512 B");
         assert_eq!(format_bytes_iec(2048), "2.0 KiB");
         assert_eq!(format_bytes_iec(5 * 1024 * 1024), "5.00 MiB");
+    }
+
+    #[test]
+    fn byte_volume_decimal_matches_quota_labels() {
+        assert_eq!(format_bytes_decimal(500), "500 B");
+        assert_eq!(format_bytes_decimal(54_190_000), "54.2 MB");
+        assert_eq!(format_bytes_decimal(500_000_000_000), "500 GB");
+        assert_eq!(format_bytes_decimal(1_000_000_000_000), "1 TB");
     }
 }

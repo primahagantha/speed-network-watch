@@ -1,27 +1,30 @@
-//! Designated Win32 shell integration module (the only file in `app` allowed to use `unsafe`).
-//!
-//! Covers:
-//! - Single-instance named mutex (`Local\SpeedNetworkWatch.SingleInstance`)
-//! - Borderless widget drag (`ReleaseCapture` + `WM_NCLBUTTONDOWN/HTCAPTION`)
-//! - Show/hide & topmost toggling by window handle
-//! - Safe folder opening via `ShellExecuteW` (zero `cmd.exe` popups)
+//! Designated Win32 shell integration module (`unsafe` permitted with `// SAFETY:` comments).
 
 #[cfg(windows)]
 pub mod imp {
     use std::path::Path;
 
+    use speed_network_watch_core::settings::{PositionPreset, WidgetCorner};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND,
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, RECT,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn,
+        HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
     };
     use windows::Win32::System::Console::{AllocConsole, AttachConsole, ATTACH_PARENT_PROCESS};
     use windows::Win32::System::Threading::CreateMutexW;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, HTCAPTION,
-        HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW,
-        SW_SHOWNORMAL, WM_NCLBUTTONDOWN,
+        FindWindowW, GetForegroundWindow, GetWindowLongW, GetWindowRect, SendMessageW,
+        SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, SystemParametersInfoW,
+        GWL_STYLE, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, SPI_GETWORKAREA, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW,
+        SW_SHOWNORMAL, WM_NCLBUTTONDOWN, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_POPUP,
+        WS_THICKFRAME,
     };
 
     fn wide_nul(s: &str) -> Vec<u16> {
@@ -31,8 +34,6 @@ pub mod imp {
     pub struct SingleInstanceGuard(HANDLE);
 
     impl SingleInstanceGuard {
-        /// Returns `Ok(Some(guard))` for the primary instance, `Ok(None)` if another instance owns
-        /// the mutex, or `Err` on unexpected OS error.
         pub fn acquire(name: &str) -> Result<Option<Self>, String> {
             let wide = wide_nul(name);
             // SAFETY: `wide` is NUL-terminated UTF-16 valid for the duration of the synchronous call.
@@ -84,7 +85,7 @@ pub mod imp {
 
     pub fn show_window(title: &str) {
         if let Some(hwnd) = find_window_by_title(title) {
-            // SAFETY: `hwnd` was returned by `FindWindowW`; `ShowWindow` and `SetForegroundWindow` tolerate stale HWNDs safely.
+            // SAFETY: `hwnd` was returned by `FindWindowW`; `ShowWindow` and `SetForegroundWindow` tolerate stale HWNDs.
             unsafe {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
                 let _ = ShowWindow(hwnd, SW_SHOW);
@@ -111,14 +112,22 @@ pub mod imp {
             };
             // SAFETY: `hwnd` came from `FindWindowW`; SWP_NOMOVE | SWP_NOSIZE updates only z-order.
             unsafe {
-                let _ = SetWindowPos(hwnd, Some(z), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(z),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
         }
     }
 
     pub fn begin_drag(title: &str) {
         if let Some(hwnd) = find_window_by_title(title) {
-            // SAFETY: `ReleaseCapture` + `WM_NCLBUTTONDOWN/HTCAPTION` hands window dragging directly to DWM.
+            // SAFETY: `ReleaseCapture` + `WM_NCLBUTTONDOWN/HTCAPTION` hands window dragging directly to Windows DWM.
             unsafe {
                 let _ = ReleaseCapture();
                 let _ = SendMessageW(
@@ -129,6 +138,195 @@ pub mod imp {
                 );
             }
         }
+    }
+
+    pub fn get_window_rect(title: &str) -> Option<(i32, i32, i32, i32)> {
+        let hwnd = find_window_by_title(title)?;
+        let mut rect = RECT::default();
+        // SAFETY: `rect` is valid writable storage for `GetWindowRect`.
+        unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
+        Some((
+            rect.left,
+            rect.top,
+            (rect.right - rect.left).max(1),
+            (rect.bottom - rect.top).max(1),
+        ))
+    }
+
+    pub fn resize_window(title: &str, logical_w: f32, logical_h: f32) {
+        let Some(hwnd) = find_window_by_title(title) else {
+            return;
+        };
+        // SAFETY: `GetDpiForWindow` safely returns DPI (defaults to 96 on error/zero).
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
+        let w = (logical_w * scale).round() as i32;
+        let h = (logical_h * scale).round() as i32;
+        // SAFETY: updates only width/height while keeping position and z-order unchanged.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                w,
+                h,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    /// Strips Windows caption/thickframe/border styles so the widget HWND has zero hidden frame inset
+    /// (`client_rect == window_rect`), preventing GPUI right/bottom clipping at all sizes and DPIs.
+    pub fn apply_widget_region(title: &str, logical_w: f32, logical_h: f32, corner: WidgetCorner) {
+        let Some(hwnd) = find_window_by_title(title) else {
+            return;
+        };
+        // SAFETY: `GetWindowLongW`/`SetWindowLongW` strip non-client frame bits on our owned popup HWND.
+        unsafe {
+            let cur = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+            let strip = WS_CAPTION.0 | WS_THICKFRAME.0 | WS_BORDER.0 | WS_DLGFRAME.0;
+            let desired = (cur & !strip) | WS_POPUP.0;
+            if desired != cur {
+                SetWindowLongW(hwnd, GWL_STYLE, desired as i32);
+            }
+        }
+        // SAFETY: `GetDpiForWindow` returns current DPI (or 0 on failure).
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
+        let w = (logical_w * scale).round().max(1.0) as i32;
+        let h = (logical_h * scale).round().max(1.0) as i32;
+        // SAFETY: re-applies exact frameless bounds with `SWP_FRAMECHANGED` so client area matches `(w, h)`.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                w,
+                h,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+        let diam = match corner {
+            WidgetCorner::Sharp => (4.0 * scale).round() as i32,
+            WidgetCorner::Rounded => (20.0 * scale).round() as i32,
+            WidgetCorner::Pill => h,
+        };
+        // SAFETY: `CreateRoundRectRgn` allocates a valid GDI region; on nonzero `SetWindowRgn` Windows takes ownership
+        // (we only delete the region if `SetWindowRgn` returns 0).
+        unsafe {
+            let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, diam, diam);
+            if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
+                let _ = DeleteObject(HGDIOBJ(rgn.0));
+            }
+        }
+    }
+
+    pub fn work_area() -> Option<RECT> {
+        let mut rc = RECT::default();
+        // SAFETY: `SPI_GETWORKAREA` fills a valid `RECT` pointer excluding the taskbar.
+        unsafe {
+            SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                Some((&mut rc as *mut RECT).cast()),
+                Default::default(),
+            )
+        }
+        .ok()?;
+        Some(rc)
+    }
+
+    pub fn move_window_to(title: &str, x: i32, y: i32) {
+        let Some(hwnd) = find_window_by_title(title) else {
+            return;
+        };
+        let (mut nx, mut ny) = (x, y);
+        if let (Some(wa), Some((_, _, w, h))) = (work_area(), get_window_rect(title)) {
+            nx = nx.clamp(wa.left, (wa.right - w).max(wa.left));
+            ny = ny.clamp(wa.top, (wa.bottom - h).max(wa.top));
+        }
+        // SAFETY: moves window within valid work-area coordinates without changing size or focus.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                nx,
+                ny,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    pub fn move_window_preset(title: &str, preset: PositionPreset) {
+        let (Some(wa), Some((_, _, w, h))) = (work_area(), get_window_rect(title)) else {
+            return;
+        };
+        let pad = 12;
+        let (x, y) = match preset {
+            PositionPreset::TopLeft => (wa.left + pad, wa.top + pad),
+            PositionPreset::TopRight => (wa.right - w - pad, wa.top + pad),
+            PositionPreset::BottomLeft => (wa.left + pad, wa.bottom - h - pad),
+            PositionPreset::BottomRight => (wa.right - w - pad, wa.bottom - h - pad),
+            PositionPreset::NearTaskbar => (wa.right - w - 16, wa.bottom - h - 4),
+            PositionPreset::Center => (
+                wa.left + (wa.right - wa.left - w) / 2,
+                wa.top + (wa.bottom - wa.top - h) / 2,
+            ),
+        };
+        move_window_to(title, x, y);
+    }
+
+    /// Returns true if another app occupies the full bounds of its monitor (games, video players).
+    pub fn is_fullscreen_other_app(main_title: &str, widget_title: &str) -> bool {
+        // SAFETY: `GetForegroundWindow` returns the current foreground HWND or null.
+        let fg = unsafe { GetForegroundWindow() };
+        if fg.0.is_null() {
+            return false;
+        }
+        if find_window_by_title(main_title) == Some(fg)
+            || find_window_by_title(widget_title) == Some(fg)
+        {
+            return false;
+        }
+        let mut wr = RECT::default();
+        // SAFETY: `wr` is writable stack storage for `GetWindowRect`.
+        if unsafe { GetWindowRect(fg, &mut wr) }.is_err() {
+            return false;
+        }
+        // SAFETY: `MonitorFromWindow` accepts any HWND and returns a valid monitor handle with default fallback.
+        let mon = unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY) };
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `mi.cbSize` is initialized and `mi` is writable stack storage.
+        if !unsafe { GetMonitorInfoW(mon, &mut mi) }.as_bool() {
+            return false;
+        }
+        let mr = mi.rcMonitor;
+        // Ignore the Windows desktop shell covering the screen by checking classic class equality isn't needed
+        // if we simply avoid matching tiny/off-screen windows and require exact full monitor coverage.
+        let covers = wr.left <= mr.left
+            && wr.top <= mr.top
+            && wr.right >= mr.right
+            && wr.bottom >= mr.bottom;
+        let is_shell = {
+            let mut buf = [0u16; 64];
+            // SAFETY: `buf` holds 64 UTF-16 code units; `GetClassNameW` writes NUL-terminated text.
+            let len =
+                unsafe { windows::Win32::UI::WindowsAndMessaging::GetClassNameW(fg, &mut buf) };
+            if len > 0 {
+                let cls = String::from_utf16_lossy(&buf[..len as usize]);
+                matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd")
+            } else {
+                false
+            }
+        };
+        covers && !is_shell
     }
 
     pub fn open_folder(path: &Path) -> Result<(), String> {
@@ -179,6 +377,7 @@ pub mod imp {
 
 #[cfg(not(windows))]
 pub mod imp {
+    use speed_network_watch_core::settings::{PositionPreset, WidgetCorner};
     use std::path::Path;
 
     pub struct SingleInstanceGuard;
@@ -194,6 +393,22 @@ pub mod imp {
     pub fn hide_window(_title: &str) {}
     pub fn set_topmost(_title: &str, _topmost: bool) {}
     pub fn begin_drag(_title: &str) {}
+    pub fn get_window_rect(_title: &str) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+    pub fn resize_window(_title: &str, _logical_w: f32, _logical_h: f32) {}
+    pub fn apply_widget_region(
+        _title: &str,
+        _logical_w: f32,
+        _logical_h: f32,
+        _corner: WidgetCorner,
+    ) {
+    }
+    pub fn move_window_to(_title: &str, _x: i32, _y: i32) {}
+    pub fn move_window_preset(_title: &str, _preset: PositionPreset) {}
+    pub fn is_fullscreen_other_app(_main_title: &str, _widget_title: &str) -> bool {
+        false
+    }
     pub fn open_folder(_path: &Path) -> Result<(), String> {
         Err("open_folder is only implemented on Windows".to_owned())
     }

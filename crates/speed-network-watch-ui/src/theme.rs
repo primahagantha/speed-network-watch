@@ -7,6 +7,7 @@ use gpui_kit::component::Theme;
 use gpui_kit::{App, FontWeight};
 
 pub const NUMERIC_FONT: &str = "Consolas";
+pub const UI_FONT: &str = "Segoe UI";
 
 #[derive(Debug, Clone, Copy)]
 pub struct TagColors {
@@ -21,7 +22,10 @@ pub struct Palette {
     pub sidebar_bg: u32,
     pub card_bg: u32,
     pub card_alt: u32,
+    pub active_bg: u32,
+    pub active_fg: u32,
     pub border: u32,
+    pub border_soft: u32,
     pub text: u32,
     pub text_muted: u32,
     pub accent: u32,
@@ -49,13 +53,16 @@ impl Palette {
     pub fn dark() -> Self {
         Self {
             is_dark: true,
-            background: 0x111316,
-            sidebar_bg: 0x16191D,
-            card_bg: 0x1B1F24,
-            card_alt: 0x232930,
-            border: 0x303842,
-            text: 0xEEF1F4,
-            text_muted: 0xA1ABB8,
+            background: 0x0F1216,
+            sidebar_bg: 0x14181D,
+            card_bg: 0x181D23,
+            card_alt: 0x20262E,
+            active_bg: 0x122B2A,
+            active_fg: 0x5EEAD4,
+            border: 0x28303A,
+            border_soft: 0x222831,
+            text: 0xEEF2F6,
+            text_muted: 0x9CA7B5,
             accent: 0x2DD4BF,
             download: 0x2DD4BF,
             upload: 0xF59E0B,
@@ -88,11 +95,14 @@ impl Palette {
     pub fn light() -> Self {
         Self {
             is_dark: false,
-            background: 0xF3F4F6,
+            background: 0xF1F4F7,
             sidebar_bg: 0xFAFBFC,
             card_bg: 0xFFFFFF,
-            card_alt: 0xE9EDF1,
-            border: 0xCBD2DA,
+            card_alt: 0xE8EDF2,
+            active_bg: 0xE0F4F1,
+            active_fg: 0x0F766E,
+            border: 0xCBD3DC,
+            border_soft: 0xDCE3EA,
             text: 0x14191F,
             text_muted: 0x4B5563,
             accent: 0x0F766E,
@@ -187,6 +197,7 @@ mod tests {
             ("text_muted/card_alt", p.text_muted, p.card_alt),
             ("accent/card_bg", p.accent, p.card_bg),
             ("accent/card_alt", p.accent, p.card_alt),
+            ("active_fg/active_bg", p.active_fg, p.active_bg),
             ("download/card_bg", p.download, p.card_bg),
             ("upload/card_bg", p.upload, p.card_bg),
             ("success/card_bg", p.success, p.card_bg),

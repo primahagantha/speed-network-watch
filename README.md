@@ -6,7 +6,7 @@
 
 <p align="center">
   Real-time Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit written in Rust and GPUI.<br />
-  One 19.85 MB executable. Free, open source, zero telemetry, zero paywalls, zero WebView2.
+  One 20.18 MB executable. Free, open source, zero telemetry, zero paywalls, zero WebView2.
 </p>
 
 <p align="center">
@@ -77,7 +77,7 @@ cargo build --release -p speed-network-watch-app
 
 ## What Is Inside
 
-All 14 sections ship unlocked in both **Indonesian (`id`)** and **English (`en`)**, with **Dark (Graphite Carbon)**, **Light (Calibrated Paper)**, and **System** themes verified to WCAG AA contrast (33/33 pairings ≥ 4.5:1 by unit test).
+All 15 sections ship unlocked in both **Indonesian (`id`)** and **English (`en`)** using plain everyday language, with **Dark (Graphite Carbon)**, **Light (Calibrated Paper)**, and **System** themes verified to WCAG AA contrast (unit-tested in `theme.rs`).
 
 | Group | Tool | What It Actually Does |
 | :--- | :--- | :--- |
@@ -93,16 +93,16 @@ All 14 sections ship unlocked in both **Indonesian (`id`)** and **English (`en`)
 | **Usage** | **Usage Stats** | Session totals and 14-day bar chart built from local NIC counter deltas, with safe baseline resets when switching adapters. |
 | **Usage** | **Data Plan** | Monthly cap presets (`Unlimited`, `100 GB`, `250 GB`, `500 GB`, `1 TB`), billing cycle start day, and fire-once alerts (`50%`, `75%`, `90%`, `100%`, editable in `settings.json`). |
 | **Usage** | **Stop Watch** | Elapsed timer (`HH:MM:SS.cs`) capturing real session download and upload bytes plus per-lap splits. |
-| **System** | **Settings** | Floating widget layouts (`Two Row`, `One Row`, `Mini`), speed units (`Auto`, `Kbps`, `Mbps`, `Gbps`, `KB/s`, `MB/s`, `GB/s`), decimals (`0..3`), font size, bold, indicators, sparkline, lock position, always on top, `500/1000/2000 ms` refresh, HKCU Run autostart, and folder shortcuts. |
+| **System** | **Activity Log** | Built-in viewer for redacted local runtime logs with `All` / `Info` / `Warning` / `Error` filters, Copy confirmation, and folder shortcuts to logs and crash reports. |
+| **System** | **Settings** | Live floating-widget preview, **6 shapes**, **6 color themes**, **3 corner styles**, opacity (`60–100%`), **6 position presets**, fullscreen auto-hide, units, decimals, font size, arrows, `500/1000/2000 ms` refresh, theme, language, and Windows startup toggle. |
 | **System** | **About** | Version info, architecture notes, and **opt-in** redacted crash report review with a pre-filled GitHub Bug Report button. |
 
 ### Floating Always-On-Top Widget
 
-A compact borderless speed meter that stays above other windows without blocking work:
-- Supports `Two Row`, `One Row`, and `Mini` (combined `↓+↑`, download, or upload).
-- Drag anywhere on the header when unlocked, or lock position from Settings.
-- Dynamic `always_on_top` sync, optional mini sparkline, unit label toggle, semi-transparent mode, and customizable colors.
-- System tray icon (`Shell_NotifyIconW`) with double-click restore, toggle widget, and clean `NIM_DELETE` exit.
+A compact frameless (`WS_POPUP`) speed meter that stays above other windows without blocking work:
+- **6 shapes**: `Two Row`, `One Row`, `Mini` (combined, download, or upload), `Split Card`, `Taskbar Strip` (`240×34`), and `Graph Card`.
+- **6 color themes** (`Graphite`, `Paper`, `Ocean`, `Amber`, `Emerald`, `Mono`), **3 corner styles** (`Sharp`, `Rounded`, `Pill`), opacity (`60–100%`), optional top header bar, and see-through mode.
+- **Drag anywhere** when unlocked (coordinates saved automatically), **double-click** to open Home, **right-click** for the full bilingual quick menu (shared with the system tray), lock position, and auto-hide during fullscreen games/videos.
 
 ---
 
@@ -112,10 +112,10 @@ Measured on Windows x64 (`rustc 1.99.0`, release build with thin LTO and `codege
 
 | Metric | Measured Value |
 | :--- | :--- |
-| Release executable | **19.85 MB** (`20,815,360` bytes) |
+| Release executable | **20.18 MB** (`21,160,960` bytes) |
 | Third-party runtime DLLs | **0** (Windows OS DLLs only; `dumpbin /dependents` verified) |
-| Live WorkingSet RAM (3 s post-launch, `--no-widget`) | **68.39 MB** |
-| Startup CPU (first 3 s) | **0.39 s** |
+| Live WorkingSet RAM (3 s post-launch, `--no-widget`) | **69.79 MB** |
+| Startup CPU (first 3 s) | **0.33 s** |
 | Headless `--self-test` wall time | **872 ms** (69 NICs, 32 Up, Wi-Fi + `sysinfo` checked) |
 | Live `GetIfTable2` snapshot | **1.42 ms** (0.14% of a 1 s polling cycle) |
 | Steady-state `RateTracker::update` (69 NICs) | **10.26 us** |

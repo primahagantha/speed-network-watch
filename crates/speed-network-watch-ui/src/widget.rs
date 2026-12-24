@@ -1,16 +1,19 @@
-//! Floating always-on-top compact speed meter (`FloatingWidgetView`).
+//! Flexible, customizable always-on-top floating speed widget (`FloatingWidgetView`).
+//!
+//! Drag from anywhere (unless locked), right-click for the full quick menu, double-click to open Home.
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, rgb, Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Render, Styled, Subscription, Window,
+    div, px, rgb, Context, Div, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Render, Styled, Subscription, Window,
 };
 
-use speed_network_watch_core::settings::{IndicatorStyle, MiniValue, WidgetLayout};
+use speed_network_watch_core::settings::{IndicatorStyle, MiniValue, WidgetCorner, WidgetLayout};
 use speed_network_watch_core::units::format_speed;
 
 use crate::events::UiCommand;
 use crate::state::AppState;
-use crate::theme::{bold_weight, hex_u32, readable_muted_for_bg, Palette, NUMERIC_FONT};
+use crate::theme::{bold_weight, hex_u32, readable_muted_for_bg, Palette, UI_FONT};
 
 pub struct FloatingWidgetView {
     pub state: Entity<AppState>,
@@ -40,230 +43,486 @@ impl FloatingWidgetView {
     }
 }
 
-fn format_widget_speed(
+fn split_speed_parts(
     bps: u64,
     unit: speed_network_watch_core::units::SpeedUnit,
     decimals: u8,
     show_units: bool,
-) -> String {
+) -> (String, String) {
     let full = format_speed(bps, unit, decimals);
-    if show_units {
-        full
-    } else {
-        full.split_whitespace().next().unwrap_or(&full).to_owned()
+    if !show_units {
+        let num = full.split_whitespace().next().unwrap_or(&full).to_owned();
+        return (num, String::new());
     }
+    let mut parts = full.split_whitespace();
+    let num = parts.next().unwrap_or(&full).to_owned();
+    let u = parts.next().unwrap_or("").to_owned();
+    (num, u)
+}
+
+fn apply_corner(d: Div, corner: WidgetCorner) -> Div {
+    match corner {
+        WidgetCorner::Sharp => d.rounded(px(2.)),
+        WidgetCorner::Rounded => d.rounded(px(10.)),
+        WidgetCorner::Pill => d.rounded(px(22.)),
+    }
+}
+
+/// Shared pure renderer so Settings displays an exact live preview of the real desktop widget.
+pub fn render_widget_surface(s: &AppState, p: &Palette, preview: bool) -> Div {
+    let w = &s.settings.widget;
+    let static_header =
+        if preview && w.show_header && !matches!(w.layout, WidgetLayout::TaskbarStrip) {
+            let bg_hex = hex_u32(&w.colors.background, p.card_bg);
+            let muted_hex = readable_muted_for_bg(bg_hex);
+            Some(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .justify_between()
+                    .items_center()
+                    .px_2()
+                    .pt(px(3.))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(muted_hex))
+                            .child(if w.lock_position {
+                                "Terkunci"
+                            } else {
+                                "Speed Watch"
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(rgb(muted_hex))
+                            .child("□ ×"),
+                    ),
+            )
+        } else {
+            None
+        };
+    render_widget_surface_with_header(s, p, preview, static_header)
+}
+
+fn render_widget_surface_with_header(
+    s: &AppState,
+    p: &Palette,
+    preview: bool,
+    top_header: Option<Div>,
+) -> Div {
+    let w = &s.settings.widget;
+    let (down_sym, up_sym) = FloatingWidgetView::indicator_pair(w.indicator);
+
+    let (dl_num, dl_unit) =
+        split_speed_parts(s.tick.download_bps, w.speed_unit, w.decimals, w.show_units);
+    let (ul_num, ul_unit) =
+        split_speed_parts(s.tick.upload_bps, w.speed_unit, w.decimals, w.show_units);
+
+    let bg_hex = hex_u32(&w.colors.background, p.card_bg);
+    let muted_hex = readable_muted_for_bg(bg_hex);
+    let down_hex = hex_u32(&w.colors.download_text, p.download);
+    let up_hex = hex_u32(&w.colors.upload_text, p.upload);
+    let border_hex = if w.colors.transparent_background {
+        bg_hex
+    } else if bg_hex == 0xFFFFFF {
+        0xCBD3DC
+    } else {
+        0x2D3748
+    };
+
+    let font_size = (w.font_size_pt as f32 * 1.18).max(11.0);
+    let unit_size = (font_size * 0.76).max(9.5);
+    let weight = bold_weight(w.font_bold);
+    let effective_opacity = if w.colors.transparent_background {
+        (f32::from(w.opacity_percent) / 100.0).min(0.84)
+    } else {
+        f32::from(w.opacity_percent) / 100.0
+    };
+
+    let make_speed_pair =
+        |sym: &'static str, num: String, unit: String, color: u32, size_px: f32| {
+            let u_sz = (size_px * 0.74).max(9.5);
+            div()
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .gap(px(4.))
+                .font_family(UI_FONT)
+                .when(!sym.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .w(px(12.))
+                            .text_size(px(size_px))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(color))
+                            .child(sym),
+                    )
+                })
+                .child(
+                    div()
+                        .font_weight(weight)
+                        .text_size(px(size_px))
+                        .text_color(rgb(color))
+                        .child(num),
+                )
+                .when(!unit.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(u_sz))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(muted_hex))
+                            .child(unit),
+                    )
+                })
+        };
+
+    let make_speed_row =
+        |sym: &'static str, num: String, unit: String, color: u32, size_px: f32| {
+            let u_sz = (size_px * 0.74).max(9.5);
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .gap(px(5.))
+                .font_family(UI_FONT)
+                .when(!sym.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .w(px(12.))
+                            .text_size(px(size_px))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(color))
+                            .child(sym),
+                    )
+                })
+                .child(
+                    div()
+                        .font_weight(weight)
+                        .text_size(px(size_px))
+                        .text_color(rgb(color))
+                        .child(num),
+                )
+                .when(!unit.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(u_sz))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(muted_hex))
+                            .child(unit),
+                    )
+                })
+        };
+
+    let spark_row = |height_px: f32| {
+        let take_n = (w.sparkline_points as usize).clamp(16, 36);
+        let pts: Vec<u64> = s
+            .download_history
+            .iter()
+            .rev()
+            .take(take_n)
+            .copied()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let max_v = pts.iter().copied().max().unwrap_or(1).max(1);
+        let empty = take_n.saturating_sub(pts.len());
+        let mut bars = div()
+            .flex()
+            .flex_row()
+            .items_end()
+            .w_full()
+            .h(px(height_px))
+            .gap(px(1.5));
+        for _ in 0..empty {
+            bars = bars.child(div().flex_1().h(px(1.5)).bg(rgb(border_hex)));
+        }
+        for v in pts {
+            let h = ((v as f64 / max_v as f64) * (f64::from(height_px) - 2.0) + 2.0) as f32;
+            bars = bars.child(div().flex_1().h(px(h)).bg(rgb(down_hex)).rounded_sm());
+        }
+        bars
+    };
+
+    let (pw, ph) = w.layout.window_size_with_header(w.show_header);
+    let mut root = div().flex().flex_col().overflow_hidden();
+    root = if preview {
+        root.w(px(pw)).h(px(ph))
+    } else {
+        root.size_full()
+    };
+
+    if !w.colors.transparent_background {
+        root = root
+            .bg(rgb(bg_hex))
+            .border_1()
+            .border_color(rgb(border_hex));
+    } else {
+        root = root.bg(rgb(bg_hex));
+    }
+    root = apply_corner(root, w.corner).opacity(effective_opacity);
+
+    if let Some(header) = top_header {
+        root = root.child(header);
+    }
+
+    let mut body = div().flex_1().flex().flex_col().justify_center();
+
+    if s.monitoring_paused {
+        return root.child(
+            body.items_center().px_3().child(
+                div()
+                    .font_family(UI_FONT)
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(muted_hex))
+                    .child("Dijeda"),
+            ),
+        );
+    }
+
+    match w.layout {
+        WidgetLayout::TwoRow => {
+            let first = if w.download_first {
+                make_speed_row(
+                    down_sym,
+                    dl_num.clone(),
+                    dl_unit.clone(),
+                    down_hex,
+                    font_size,
+                )
+            } else {
+                make_speed_row(up_sym, ul_num.clone(), ul_unit.clone(), up_hex, font_size)
+            };
+            let second = if w.download_first {
+                make_speed_row(up_sym, ul_num, ul_unit, up_hex, font_size)
+            } else {
+                make_speed_row(down_sym, dl_num, dl_unit, down_hex, font_size)
+            };
+            body = body.px_3().py_1().gap(px(2.)).child(first).child(second);
+            if w.sparkline {
+                body = body.child(div().pt(px(2.)).child(spark_row(12.0)));
+            }
+        }
+        WidgetLayout::OneRow => {
+            let dl = make_speed_pair(down_sym, dl_num, dl_unit, down_hex, font_size);
+            let ul = make_speed_pair(up_sym, ul_num, ul_unit, up_hex, font_size);
+            let sep = div().w(px(1.)).h(px(16.)).bg(rgb(border_hex));
+            let row = div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_3();
+            body = body.child(if w.download_first {
+                row.child(dl).child(sep).child(ul)
+            } else {
+                row.child(ul).child(sep).child(dl)
+            });
+        }
+        WidgetLayout::Mini => {
+            let (val, color, sym) = match w.mini_value {
+                MiniValue::Combined => (
+                    s.tick.download_bps.saturating_add(s.tick.upload_bps),
+                    down_hex,
+                    "",
+                ),
+                MiniValue::Download => (s.tick.download_bps, down_hex, down_sym),
+                MiniValue::Upload => (s.tick.upload_bps, up_hex, up_sym),
+            };
+            let (num, u) = split_speed_parts(val, w.speed_unit, w.decimals, w.show_units);
+            body = body.items_center().px_3().child(make_speed_pair(
+                sym,
+                num,
+                u,
+                color,
+                font_size + 1.0,
+            ));
+        }
+        WidgetLayout::SplitCard => {
+            let dl_cell = div()
+                .flex_1()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .font_family(UI_FONT)
+                        .text_size(px(unit_size))
+                        .text_color(rgb(muted_hex))
+                        .child("Unduh"),
+                )
+                .child(make_speed_pair(
+                    down_sym, dl_num, dl_unit, down_hex, font_size,
+                ));
+            let ul_cell = div()
+                .flex_1()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .font_family(UI_FONT)
+                        .text_size(px(unit_size))
+                        .text_color(rgb(muted_hex))
+                        .child("Unggah"),
+                )
+                .child(make_speed_pair(up_sym, ul_num, ul_unit, up_hex, font_size));
+            let divider = div().w(px(1.)).h(px(36.)).bg(rgb(border_hex));
+            let row = div().w_full().flex().flex_row().items_center().px_2();
+            body = body.child(if w.download_first {
+                row.child(dl_cell).child(divider).child(ul_cell)
+            } else {
+                row.child(ul_cell).child(divider).child(dl_cell)
+            });
+        }
+        WidgetLayout::TaskbarStrip => {
+            let sz = (font_size - 1.0).max(10.5);
+            let dl = make_speed_pair(down_sym, dl_num, dl_unit, down_hex, sz);
+            let ul = make_speed_pair(up_sym, ul_num, ul_unit, up_hex, sz);
+            let sep = div().w(px(1.)).h(px(14.)).bg(rgb(border_hex));
+            let row = div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_3();
+            body = body.child(if w.download_first {
+                row.child(dl).child(sep).child(ul)
+            } else {
+                row.child(ul).child(sep).child(dl)
+            });
+        }
+        WidgetLayout::GraphCard => {
+            let top = div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .justify_between()
+                .gap_2()
+                .child(make_speed_pair(
+                    down_sym, dl_num, dl_unit, down_hex, font_size,
+                ))
+                .child(make_speed_pair(
+                    up_sym,
+                    ul_num,
+                    ul_unit,
+                    up_hex,
+                    (font_size - 1.0).max(10.5),
+                ));
+            body = body.px_3().py_2().gap_2().child(top).child(spark_row(40.0));
+        }
+    }
+
+    root.child(body)
 }
 
 impl Render for FloatingWidgetView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.state.read(cx).clone();
-        let w = &s.settings.widget;
         let p = Palette::current(cx);
-        let (down_sym, up_sym) = Self::indicator_pair(w.indicator);
-
-        let dl_val =
-            format_widget_speed(s.tick.download_bps, w.speed_unit, w.decimals, w.show_units);
-        let ul_val = format_widget_speed(s.tick.upload_bps, w.speed_unit, w.decimals, w.show_units);
-        let down_text = if down_sym.is_empty() {
-            dl_val
-        } else {
-            format!("{down_sym} {dl_val}")
-        };
-        let up_text = if up_sym.is_empty() {
-            ul_val
-        } else {
-            format!("{up_sym} {ul_val}")
-        };
-
-        let bg_hex = hex_u32(&w.colors.background, p.card_bg);
+        let locked = s.settings.widget.lock_position;
+        let show_header = s.settings.widget.show_header;
+        let bg_hex = hex_u32(&s.settings.widget.colors.background, p.card_bg);
         let muted_hex = readable_muted_for_bg(bg_hex);
-        let border_hex = p.border;
-        let down_hex = if w.colors.preset == "Custom" && w.colors.download_text == "#E5E7EB" {
-            p.download
-        } else {
-            hex_u32(&w.colors.download_text, p.download)
-        };
-        let up_hex = if w.colors.preset == "Custom" && w.colors.upload_text == "#E5E7EB" {
-            p.upload
-        } else {
-            hex_u32(&w.colors.upload_text, p.upload)
-        };
 
-        let font_size = (w.font_size_pt as f32 * 1.2).max(11.0);
-        let weight = bold_weight(w.font_bold);
-        let locked = w.lock_position;
-
-        let header = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_2()
-            .py(px(2.))
-            .child(
+        let top_header = if show_header
+            && !matches!(s.settings.widget.layout, WidgetLayout::TaskbarStrip)
+        {
+            Some(
                 div()
-                    .flex_1()
-                    .text_xs()
-                    .text_color(rgb(muted_hex))
-                    .when_else_cursor(locked)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _ev, _window, cx| {
-                            if !locked {
-                                let st = this.state.clone();
-                                st.update(cx, |s, _| s.send(UiCommand::BeginWidgetDrag));
-                            }
-                        }),
-                    )
-                    .child(if locked { "SNW (locked)" } else { "SNW" }),
-            )
-            .child(
-                div()
+                    .w_full()
                     .flex()
                     .flex_row()
-                    .gap_1()
-                    .child(
-                        div()
-                            .px_1()
-                            .text_xs()
-                            .text_color(rgb(muted_hex))
-                            .cursor_pointer()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _ev, _window, cx| {
-                                    let st = this.state.clone();
-                                    st.update(cx, |s, _| s.send(UiCommand::ShowMainWindow));
-                                }),
-                            )
-                            .child("□"),
-                    )
-                    .child(
-                        div()
-                            .px_1()
-                            .text_xs()
-                            .text_color(rgb(p.danger))
-                            .cursor_pointer()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _ev, _window, cx| {
-                                    let st = this.state.clone();
-                                    st.update(cx, |s, _| s.send(UiCommand::CloseWidgetWindow));
-                                }),
-                            )
-                            .child("×"),
-                    ),
-            );
-
-        let build_row = |down_first: bool, single_row: bool| {
-            let dl = div()
-                .font_family(NUMERIC_FONT)
-                .text_color(rgb(down_hex))
-                .font_weight(weight)
-                .text_size(px(font_size))
-                .child(down_text.clone());
-            let ul = div()
-                .font_family(NUMERIC_FONT)
-                .text_color(rgb(up_hex))
-                .font_weight(weight)
-                .text_size(px(font_size))
-                .child(up_text.clone());
-            let mut row = div().px_2().flex().justify_between();
-            if single_row {
-                row = row.flex_row().items_center().gap_2();
-            } else {
-                row = row.flex_col().items_start().gap_0();
-            }
-            if down_first {
-                row.child(dl).child(ul)
-            } else {
-                row.child(ul).child(dl)
-            }
-        };
-
-        let content = match w.layout {
-            WidgetLayout::TwoRow => build_row(w.download_first, false),
-            WidgetLayout::OneRow => build_row(w.download_first, true),
-            WidgetLayout::Mini => {
-                let (val, color) = match w.mini_value {
-                    MiniValue::Combined => (
-                        s.tick.download_bps.saturating_add(s.tick.upload_bps),
-                        down_hex,
-                    ),
-                    MiniValue::Download => (s.tick.download_bps, down_hex),
-                    MiniValue::Upload => (s.tick.upload_bps, up_hex),
-                };
-                div().px_2().child(
-                    div()
-                        .font_family(NUMERIC_FONT)
-                        .font_weight(weight)
-                        .text_size(px(font_size + 2.0))
-                        .text_color(rgb(color))
-                        .child(format_widget_speed(
-                            val,
-                            w.speed_unit,
-                            w.decimals,
-                            w.show_units,
-                        )),
-                )
-            }
-        };
-
-        let mut root = div()
-            .size_full()
-            .flex_col()
-            .justify_between()
-            .bg(rgb(bg_hex))
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(border_hex))
-            .overflow_hidden()
-            .child(header)
-            .child(content);
-
-        if w.sparkline && !matches!(w.layout, WidgetLayout::Mini) {
-            let take_n = (w.sparkline_points as usize).min(24);
-            let pts: Vec<u64> = s
-                .download_history
-                .iter()
-                .rev()
-                .take(take_n)
-                .copied()
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            let max_v = pts.iter().copied().max().unwrap_or(1).max(1);
-            let mut bars = div()
-                .flex()
-                .flex_row()
-                .items_end()
-                .h(px(12.))
-                .gap(px(1.))
-                .px_2();
-            for v in pts {
-                let h = ((v as f64 / max_v as f64) * 10.0 + 2.0) as f32;
-                bars = bars.child(div().flex_1().h(px(h)).bg(rgb(down_hex)));
-            }
-            root = root.child(bars);
-        }
-
-        if !matches!(w.layout, WidgetLayout::Mini) {
-            root = root.child(
-                div()
+                    .justify_between()
+                    .items_center()
                     .px_2()
-                    .pb_1()
-                    .text_xs()
-                    .text_color(rgb(muted_hex))
-                    .child(s.tick.mode_label.clone()),
-            );
-        }
-
-        root.opacity(if w.colors.transparent_background {
-            0.9
+                    .pt(px(3.))
+                    .child(div().text_xs().text_color(rgb(muted_hex)).child(if locked {
+                        "Terkunci"
+                    } else {
+                        "Speed Watch"
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .px_1()
+                                    .text_xs()
+                                    .text_color(rgb(muted_hex))
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _ev, _w, cx| {
+                                            let st = this.state.clone();
+                                            st.update(cx, |s, _| s.send(UiCommand::ShowMainWindow));
+                                        }),
+                                    )
+                                    .child("□"),
+                            )
+                            .child(
+                                div()
+                                    .px_1()
+                                    .text_xs()
+                                    .text_color(rgb(p.danger))
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _ev, _w, cx| {
+                                            let st = this.state.clone();
+                                            st.update(cx, |s, _| {
+                                                s.send(UiCommand::CloseWidgetWindow)
+                                            });
+                                        }),
+                                    )
+                                    .child("×"),
+                            ),
+                    ),
+            )
         } else {
-            1.0
-        })
+            None
+        };
+
+        let surface = render_widget_surface_with_header(&s, &p, false, top_header);
+
+        // Drag anywhere on the widget surface, double-click opens Home, right-click opens full menu.
+        surface
+            .when_else_cursor(locked)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _w, cx| {
+                    let st = this.state.clone();
+                    if ev.click_count >= 2 {
+                        st.update(cx, |s, _| s.send(UiCommand::ShowMainWindow));
+                    } else if !locked {
+                        st.update(cx, |s, _| s.send(UiCommand::BeginWidgetDrag));
+                    }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _ev, _w, cx| {
+                    let st = this.state.clone();
+                    st.update(cx, |s, _| s.send(UiCommand::OpenWidgetContextMenu));
+                }),
+            )
     }
 }
 

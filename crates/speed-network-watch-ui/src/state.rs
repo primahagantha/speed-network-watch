@@ -104,10 +104,25 @@ pub struct PingView {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogFilter {
+    All,
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub struct LogEntryView {
+    pub level: LogFilter,
+    pub line: String,
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub settings: AppSettings,
     pub tick: TickView,
+    pub monitoring_paused: bool,
     pub download_history: VecDeque<u64>,
     pub upload_history: VecDeque<u64>,
     pub session_down_bytes: u64,
@@ -131,6 +146,8 @@ pub struct AppState {
     pub ping_target: String,
     pub banner: Option<BannerMessage>,
     pub last_crash: Option<CrashReportView>,
+    pub log_entries: Vec<LogEntryView>,
+    pub pending_nav: Option<crate::events::NavTarget>,
     command_sink: CommandSink,
 }
 
@@ -142,6 +159,7 @@ impl AppState {
                 mode_label: "Auto".to_owned(),
                 ..TickView::default()
             },
+            monitoring_paused: false,
             download_history: VecDeque::with_capacity(SPARKLINE_LEN),
             upload_history: VecDeque::with_capacity(SPARKLINE_LEN),
             session_down_bytes: 0,
@@ -165,6 +183,8 @@ impl AppState {
             ping_target: "1.1.1.1".to_owned(),
             banner: None,
             last_crash: None,
+            log_entries: Vec::new(),
+            pending_nav: None,
             command_sink,
         }
     }

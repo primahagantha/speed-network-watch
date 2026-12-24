@@ -25,7 +25,9 @@ use speed_network_watch_services::sampler::{SamplerService, SystemClock, TickOut
 use speed_network_watch_services::settings_store;
 use speed_network_watch_services::speedtest::{run_speed_test, CancellationToken};
 use speed_network_watch_ui::events::UiCommand;
-use speed_network_watch_ui::state::{AdapterRow, NetworkInfoView, PingView, ProcessRow, WifiRow};
+use speed_network_watch_ui::state::{
+    AdapterRow, LogEntryView, LogFilter, NetworkInfoView, PingView, ProcessRow, WifiRow,
+};
 
 const USAGE_FILE: &str = "usage.json";
 const TEST_HISTORY_FILE: &str = "test-history.json";
@@ -60,6 +62,7 @@ pub enum RuntimeEvent {
     },
     SpeedTestProgress(SpeedTestProgress),
     SpeedTestFinished(Result<SpeedTestResult, String>),
+    LogsUpdated(Vec<LogEntryView>),
     UsageCleared,
     TestHistoryCleared,
     CrashReportsCleared,
@@ -78,6 +81,7 @@ pub struct AppRuntime {
     test_history: Arc<Mutex<TestHistory>>,
     active_cancel: Arc<Mutex<Option<CancellationToken>>>,
     watching_processes: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
     clear_usage_seq: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     workers: Vec<JoinHandle<()>>,
@@ -94,6 +98,7 @@ impl AppRuntime {
         let test_history = Arc::new(Mutex::new(TestHistory::load_from_file(&history_path)));
         let active_cancel = Arc::new(Mutex::new(None));
         let watching_processes = Arc::new(AtomicBool::new(false));
+        let paused = Arc::new(AtomicBool::new(false));
         let clear_usage_seq = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let last_autostart = Arc::new(Mutex::new(initial_settings.launch_on_startup));
@@ -102,6 +107,7 @@ impl AppRuntime {
             spawn_sampler(
                 config_dir.clone(),
                 Arc::clone(&settings),
+                Arc::clone(&paused),
                 Arc::clone(&clear_usage_seq),
                 events_tx.clone(),
                 Arc::clone(&stop),
@@ -121,12 +127,18 @@ impl AppRuntime {
             test_history,
             active_cancel,
             watching_processes,
+            paused,
             clear_usage_seq,
             stop,
             workers,
             speedtest_base_url: overrides.speedtest_base_url,
             last_autostart,
         }
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Release);
+        tracing::info!(paused, "monitoring state changed");
     }
 
     pub fn initial_test_history(&self) -> Vec<SpeedTestResult> {
@@ -166,15 +178,22 @@ impl AppRuntime {
                     if let Err(err) = settings_store::save_to_dir(&dir, &clean) {
                         tracing::error!(error = %err, "failed to save settings");
                         let _ = tx.try_send(RuntimeEvent::Banner {
-                            text: format!("Settings save failed: {err}"),
+                            text: format!("Pengaturan gagal disimpan: {err}"),
                             is_error: true,
                         });
+                    } else {
+                        tracing::info!(
+                            layout = ?clean.widget.layout,
+                            refresh_ms = clean.widget.refresh_interval_ms,
+                            mode = ?clean.monitoring.mode,
+                            "settings saved"
+                        );
                     }
                     if autostart_changed {
                         if let Err(err) = apply_autostart(clean.launch_on_startup) {
                             tracing::warn!(error = %err, "failed to update autostart registry key");
                             let _ = tx.try_send(RuntimeEvent::Banner {
-                                text: format!("Autostart update failed: {err}"),
+                                text: format!("Gagal memperbarui mulai otomatis: {err}"),
                                 is_error: true,
                             });
                         }
@@ -183,9 +202,36 @@ impl AppRuntime {
             }
             UiCommand::RefreshNetworkInfo => {
                 let tx = self.events_tx.clone();
+                tracing::info!("refreshing connection info and Wi-Fi status");
                 thread::spawn(move || {
                     let evt = collect_network_and_wifi();
                     let _ = tx.try_send(evt);
+                });
+            }
+            UiCommand::RefreshLogs => {
+                let logs_dir =
+                    speed_network_watch_services::config::resolve_logs_dir(&self.config_dir);
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let tail = crate::logging::latest_log_tail(&logs_dir, 150, 24_576);
+                    let entries: Vec<LogEntryView> = tail
+                        .lines()
+                        .rev()
+                        .map(|line| {
+                            let level = if line.contains(" ERROR ") || line.contains("ERROR ") {
+                                LogFilter::Error
+                            } else if line.contains(" WARN ") || line.contains("WARN ") {
+                                LogFilter::Warn
+                            } else {
+                                LogFilter::Info
+                            };
+                            LogEntryView {
+                                level,
+                                line: line.to_owned(),
+                            }
+                        })
+                        .collect();
+                    let _ = tx.try_send(RuntimeEvent::LogsUpdated(entries));
                 });
             }
             UiCommand::SetWatchingProcesses(watching) => {
@@ -193,8 +239,16 @@ impl AppRuntime {
             }
             UiCommand::RunPing(target) => {
                 let tx = self.events_tx.clone();
+                tracing::info!(target = %target, "running connection check");
                 thread::spawn(move || {
                     let ping = execute_ping(&target);
+                    tracing::info!(
+                        target = %ping.target,
+                        received = ping.received,
+                        sent = ping.sent,
+                        avg_ms = ?ping.avg_ms,
+                        "connection check finished"
+                    );
                     let _ = tx.try_send(RuntimeEvent::PingFinished(ping));
                 });
             }
@@ -310,12 +364,24 @@ impl AppRuntime {
                     });
                 }
             }
-            // Window lifecycle commands are handled directly by the GPUI shell in `main.rs`.
+            // Window lifecycle and tray-menu commands are handled directly by the GPUI shell in `main.rs`.
             UiCommand::ShowMainWindow
+            | UiCommand::OpenMainPage(_)
             | UiCommand::CloseMainWindowToTray
             | UiCommand::ToggleWidgetWindow
             | UiCommand::CloseWidgetWindow
             | UiCommand::BeginWidgetDrag
+            | UiCommand::OpenWidgetContextMenu
+            | UiCommand::ResizeWidgetForLayout(_)
+            | UiCommand::MoveWidgetTo(_)
+            | UiCommand::ApplyAlwaysOnTop(_)
+            | UiCommand::TogglePauseMonitoring
+            | UiCommand::SetRefreshIntervalMs(_)
+            | UiCommand::SetAdapterMode(_)
+            | UiCommand::SetWidgetLayout(_)
+            | UiCommand::ToggleAlwaysOnTop
+            | UiCommand::ToggleLockPosition
+            | UiCommand::ResetWidgetDefaults
             | UiCommand::QuitApplication => {}
         }
     }
@@ -335,6 +401,7 @@ impl AppRuntime {
         let history = Arc::clone(&self.test_history);
         let history_path = self.config_dir.join(TEST_HISTORY_FILE);
 
+        tracing::info!("speed test started");
         thread::spawn(move || {
             let tx_prog = tx.clone();
             let result = run_speed_test(SpeedTestConfig::default(), base_url, token, &move |p| {
@@ -346,13 +413,22 @@ impl AppRuntime {
             match result {
                 Ok(r) => {
                     if !r.cancelled {
+                        tracing::info!(
+                            dl_mbps = format!("{:.2}", r.download_mbps()),
+                            ul_mbps = format!("{:.2}", r.upload_mbps()),
+                            ping_ms = ?r.ping_ms,
+                            "speed test finished"
+                        );
                         let mut h = history.lock();
                         h.push(r.clone());
                         let _ = h.save_to_file(&history_path);
+                    } else {
+                        tracing::info!("speed test cancelled by user");
                     }
                     let _ = tx.try_send(RuntimeEvent::SpeedTestFinished(Ok(r)));
                 }
                 Err(err) => {
+                    tracing::error!(error = %err, "speed test failed");
                     let _ = tx.try_send(RuntimeEvent::SpeedTestFinished(Err(err.to_string())));
                 }
             }
@@ -384,6 +460,7 @@ fn today_civil() -> CivilDate {
 fn spawn_sampler(
     config_dir: PathBuf,
     settings: Arc<Mutex<AppSettings>>,
+    paused: Arc<AtomicBool>,
     clear_usage_seq: Arc<AtomicU64>,
     tx: Sender<RuntimeEvent>,
     stop: Arc<AtomicBool>,
@@ -432,6 +509,11 @@ fn spawn_sampler(
                     .widget
                     .refresh_interval_ms
                     .clamp(500, 2_000);
+
+                if paused.load(Ordering::Acquire) {
+                    thread::sleep(Duration::from_millis(120));
+                    continue;
+                }
 
                 if let Ok(outcome) = sampler.tick(&current_settings) {
                     let today = today_civil();

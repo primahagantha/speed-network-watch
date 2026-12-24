@@ -9,6 +9,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **6 customizable floating widget shapes** (`Two Row`, `One Row`, `Mini`, `Split Card`, `Taskbar Strip`, `Graph Card`), **6 color themes** (`Graphite`, `Paper`, `Ocean`, `Amber`, `Emerald`, `Mono`), **3 corner styles** (`Sharp`, `Rounded`, `Pill`), opacity slider presets (`60–100%`), **6 position presets** (including `Near Taskbar`), optional top header bar, live preview inside **Settings**, fullscreen auto-hide, and drag-from-anywhere persistence.
+- **Shared bilingual (`id`/`en`) Win32 right-click context menu** for both the system tray icon and the floating widget (`tray.rs`): Show/Hide, Home, Settings, Activity Log, Refresh, Pause/Resume monitoring, Always On Top, Lock Position, Widget Shape / Move To / Update Speed / Connection Mode submenus, Reset Widget, Speed Test, Data Usage, Wi-Fi Details, Running Apps, Stopwatch, About, and Exit. Zero promotional links.
+- **Activity Log page** (`Page::Logs`) surfacing redacted local runtime logs with `All` / `Info` / `Warning` / `Error` filters, Refresh, Copy (with confirmation banner), Open Folder, and Crash Reports shortcuts.
+- Scoped `SingleInstanceGuard` mutex per explicit `--config-dir` so isolated QA/portable profiles do not collide with a running desktop instance.
+- Decimal SI volume formatter (`core::units::format_bytes_decimal`) matching ISP quota labels (`500 GB`, `1 TB`) and UTF-8 BOM stripping in `settings_store.rs` (both unit-tested).
+
+### Changed
+- Rewrote all visible UI strings across 15 pages into plain everyday Indonesian/English with zero developer jargon (no env var names, Win32 API names, or internal module labels in user-facing copy).
+- Redesigned dashboard shell and visuals (Impeccable Round 1–3 audit: `5.2` → `7.5` → `9.0/10`): synced `gpui-component 1.1` `theme.tokens` so primary CTAs and checked `Switch` tracks use teal accents instead of glaring white/black; added sidebar icons, brand mark badge, left-edge active indicator, and unclipped `v0.1.0` footer (`min_h_0()` + `flex_shrink_0()`); upgraded throughput charts to 48 right-aligned slots; softened card borders; unified decimal `KB`/`MB`/`GB` usage readouts; enlarged Stopwatch clock with empty lap state; removed redundant duplicate H2 headings.
+
+### Fixed
+- Stripped hidden `WS_CAPTION`/`WS_THICKFRAME`/`WS_BORDER` frame bits on the floating widget HWND (`win32::apply_widget_region`) so `client_rect == window_rect` (`182x74`, `TaskbarStrip` `240x34`) and applied `SetWindowRgn`/`CreateRoundRectRgn` to eliminate square corner bleed and right/bottom text clipping across all 7 widget shapes/themes.
+- Moved optional widget `show_header` bar to the top edge with extra height reservation (`WidgetLayout::window_size_with_header`).
+- Tightened `TwoRow` widget value-to-unit spacing and switched widget readouts to crisp `Segoe UI` with bold numeric values and muted units.
 - Redacted daily logging (`max_log_files = 14`), local panic crash capture (`<config_dir>/crashes/`, capped at 20 reports), and strictly repo-scoped opt-in GitHub issue URL builder (`crates/speed-network-watch-app/src/crash.rs`, `logging.rs`, `win32.rs::open_github_url`). Zero silent telemetry.
 - Local IPv6 and primary adapter detection via `GetAdaptersAddresses(AF_UNSPEC)` in `speed-network-watch-platform/src/network_info.rs` (zero outbound packets).
 - Redesigned GPUI interface using Graphite Carbon (dark) and Calibrated Paper (light) palettes with 33/33 WCAG AA verified pairings (unit-tested in `speed-network-watch-ui/src/theme.rs`), grouped scrollable sidebar, focal live-throughput instrument panel, distinct tabular Network Interface view, UP-only adapter filter, Copy/Copy All buttons, and full floating-widget settings controls.

@@ -44,7 +44,125 @@ pub enum WidgetLayout {
     TwoRow,
     OneRow,
     Mini,
+    SplitCard,
+    TaskbarStrip,
+    GraphCard,
 }
+
+impl WidgetLayout {
+    pub const ALL: [WidgetLayout; 6] = [
+        WidgetLayout::TwoRow,
+        WidgetLayout::OneRow,
+        WidgetLayout::Mini,
+        WidgetLayout::SplitCard,
+        WidgetLayout::TaskbarStrip,
+        WidgetLayout::GraphCard,
+    ];
+
+    /// Ideal window dimensions `(width, height)` in logical pixels for each widget shape.
+    pub fn window_size(self) -> (f32, f32) {
+        match self {
+            WidgetLayout::TwoRow => (182.0, 74.0),
+            WidgetLayout::OneRow => (258.0, 44.0),
+            WidgetLayout::Mini => (148.0, 44.0),
+            WidgetLayout::SplitCard => (248.0, 78.0),
+            WidgetLayout::TaskbarStrip => (240.0, 34.0),
+            WidgetLayout::GraphCard => (264.0, 108.0),
+        }
+    }
+
+    /// Window dimensions including space for the optional top header bar.
+    pub fn window_size_with_header(self, show_header: bool) -> (f32, f32) {
+        let (w, h) = self.window_size();
+        if show_header && !matches!(self, WidgetLayout::TaskbarStrip) {
+            (w.max(176.0), h + 22.0)
+        } else {
+            (w, h)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WidgetCorner {
+    Sharp,
+    #[default]
+    Rounded,
+    Pill,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PositionPreset {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    NearTaskbar,
+    Center,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WidgetColorTheme {
+    pub name: &'static str,
+    pub background: &'static str,
+    pub download_icon: &'static str,
+    pub download_text: &'static str,
+    pub upload_icon: &'static str,
+    pub upload_text: &'static str,
+}
+
+pub const WIDGET_COLOR_PRESETS: [WidgetColorTheme; 6] = [
+    WidgetColorTheme {
+        name: "Graphite",
+        background: "#15181C",
+        download_icon: "#2DD4BF",
+        download_text: "#2DD4BF",
+        upload_icon: "#F59E0B",
+        upload_text: "#F59E0B",
+    },
+    WidgetColorTheme {
+        name: "Paper",
+        background: "#FFFFFF",
+        download_icon: "#0F766E",
+        download_text: "#0F766E",
+        upload_icon: "#B45309",
+        upload_text: "#B45309",
+    },
+    WidgetColorTheme {
+        name: "Ocean",
+        background: "#0F172A",
+        download_icon: "#38BDF8",
+        download_text: "#7DD3FC",
+        upload_icon: "#34D399",
+        upload_text: "#6EE7B7",
+    },
+    WidgetColorTheme {
+        name: "Amber",
+        background: "#1C1917",
+        download_icon: "#FBBF24",
+        download_text: "#FCD34D",
+        upload_icon: "#FB7185",
+        upload_text: "#FDA4AF",
+    },
+    WidgetColorTheme {
+        name: "Emerald",
+        background: "#0D1B17",
+        download_icon: "#34D399",
+        download_text: "#6EE7B7",
+        upload_icon: "#22D3EE",
+        upload_text: "#67E8F9",
+    },
+    WidgetColorTheme {
+        name: "Mono",
+        background: "#141414",
+        download_icon: "#F4F4F5",
+        download_text: "#F4F4F5",
+        upload_icon: "#D4D4D8",
+        upload_text: "#D4D4D8",
+    },
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -114,14 +232,28 @@ pub struct WidgetColors {
 
 impl Default for WidgetColors {
     fn default() -> Self {
+        let p = WIDGET_COLOR_PRESETS[0];
         Self {
-            preset: "Custom".to_owned(),
-            background: "#1A1D29".to_owned(),
-            download_icon: "#3B82F6".to_owned(),
-            download_text: "#E5E7EB".to_owned(),
-            upload_icon: "#10B981".to_owned(),
-            upload_text: "#E5E7EB".to_owned(),
+            preset: p.name.to_owned(),
+            background: p.background.to_owned(),
+            download_icon: p.download_icon.to_owned(),
+            download_text: p.download_text.to_owned(),
+            upload_icon: p.upload_icon.to_owned(),
+            upload_text: p.upload_text.to_owned(),
             transparent_background: false,
+        }
+    }
+}
+
+impl WidgetColors {
+    pub fn apply_preset(&mut self, name: &str) {
+        if let Some(p) = WIDGET_COLOR_PRESETS.iter().find(|p| p.name == name) {
+            self.preset = p.name.to_owned();
+            self.background = p.background.to_owned();
+            self.download_icon = p.download_icon.to_owned();
+            self.download_text = p.download_text.to_owned();
+            self.upload_icon = p.upload_icon.to_owned();
+            self.upload_text = p.upload_text.to_owned();
         }
     }
 }
@@ -153,6 +285,9 @@ impl Default for WidgetPosition {
 pub struct WidgetSettings {
     pub show_on_launch: bool,
     pub layout: WidgetLayout,
+    pub corner: WidgetCorner,
+    pub show_header: bool,
+    pub opacity_percent: u8,
     pub download_first: bool,
     pub indicator: IndicatorStyle,
     pub show_units: bool,
@@ -179,17 +314,20 @@ impl Default for WidgetSettings {
         Self {
             show_on_launch: true,
             layout: WidgetLayout::TwoRow,
-            download_first: false,
+            corner: WidgetCorner::Rounded,
+            show_header: false,
+            opacity_percent: 96,
+            download_first: true,
             indicator: IndicatorStyle::Arrows,
             show_units: true,
             mini_value: MiniValue::Combined,
             sparkline: false,
-            sparkline_points: 60,
+            sparkline_points: 40,
             font_family: "Segoe UI".to_owned(),
             font_size_pt: 11,
-            font_bold: false,
+            font_bold: true,
             speed_unit: SpeedUnit::Auto,
-            decimals: 2,
+            decimals: 1,
             refresh_interval_ms: 1_000,
             always_on_top: true,
             lock_position: false,
@@ -322,6 +460,7 @@ impl AppSettings {
         let w = &mut self.widget;
         w.refresh_interval_ms = snap_refresh(w.refresh_interval_ms);
         w.font_size_pt = w.font_size_pt.clamp(7, 48);
+        w.opacity_percent = w.opacity_percent.clamp(45, 100);
         w.decimals = w.decimals.min(3);
         w.sparkline_points = w.sparkline_points.clamp(10, 300);
         w.fade.delay_seconds = w.fade.delay_seconds.clamp(5, 600);
@@ -453,7 +592,7 @@ mod tests {
         assert_eq!(s.widget.refresh_interval_ms, 1);
         s.validate();
         assert_eq!(s.widget.refresh_interval_ms, 500);
-        assert_eq!(s.widget.colors.background, "#1A1D29");
+        assert_eq!(s.widget.colors.background, "#15181C");
         assert_eq!(s.schema_version, SCHEMA_VERSION);
         // All data plan thresholds enabled by default (no paywall).
         assert_eq!(s.data_plan.thresholds_percent, vec![50, 75, 90, 100]);
