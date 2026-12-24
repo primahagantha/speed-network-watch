@@ -522,7 +522,7 @@ pub mod imp {
         };
         let tb_w = tb.right - tb.left;
         let tb_h = tb.bottom - tb.top;
-        let (nx, ny) = if tb_w >= tb_h {
+        let (mut nx, mut ny) = if tb_w >= tb_h {
             let mut target_x = tb.right - w - 180;
             // SAFETY: finds `Shell_TrayWnd` and its `TrayNotifyWnd` child to position cleanly beside the system tray.
             let tray_left = unsafe {
@@ -553,6 +553,10 @@ pub mod imp {
             let y = (tb.bottom - h - 140).clamp(tb.top, (tb.bottom - h).max(tb.top));
             (x, y)
         };
+        if let Some(mon) = monitor_bounds_for_point(nx, ny).or_else(virtual_screen_bounds) {
+            nx = nx.clamp(mon.left, (mon.right - w).max(mon.left));
+            ny = ny.clamp(mon.top, (mon.bottom - h).max(mon.top));
+        }
         // SAFETY: places our owned widget HWND inside the taskbar strip and re-asserts `HWND_TOPMOST`.
         unsafe {
             let _ = SetWindowPos(

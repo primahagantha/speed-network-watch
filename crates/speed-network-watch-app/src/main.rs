@@ -839,15 +839,7 @@ fn main() -> anyhow::Result<()> {
                                 state_pump.update(cx, |st, cx| {
                                     for p in &mut st.saved_wifi_profiles {
                                         if p.name == profile_name {
-                                            if let Some(mut pw) = p.revealed_password.take() {
-                                                pw.zeroize();
-                                            }
-                                            p.qr_payload = wifi_qr_payload(
-                                                &p.ssid,
-                                                None,
-                                                wifi_security_from_auth(&p.auth_algorithm),
-                                                false,
-                                            );
+                                            clear_profile_secrets(p, true);
                                         }
                                     }
                                     cx.notify();
@@ -912,9 +904,7 @@ fn main() -> anyhow::Result<()> {
                             UiCommand::QuitApplication => {
                                 state_pump.update(cx, |st, _| {
                                     for p in &mut st.saved_wifi_profiles {
-                                        if let Some(mut pw) = p.revealed_password.take() {
-                                            pw.zeroize();
-                                        }
+                                        clear_profile_secrets(p, false);
                                     }
                                 });
                                 win_ops.push(Win32Op::PersistPos);
@@ -1031,6 +1021,24 @@ fn apply_initial_appearance(
         apply_skin(settings.app_skin, None, None, cx);
     } else {
         apply_theme(settings.app_theme, None, cx);
+    }
+}
+
+fn clear_profile_secrets(
+    profile: &mut speed_network_watch_ui::state::SavedWifiProfileView,
+    reset_qr: bool,
+) {
+    if let Some(mut pw) = profile.revealed_password.take() {
+        pw.zeroize();
+    }
+    profile.qr_payload.zeroize();
+    if reset_qr {
+        profile.qr_payload = wifi_qr_payload(
+            &profile.ssid,
+            None,
+            wifi_security_from_auth(&profile.auth_algorithm),
+            false,
+        );
     }
 }
 
@@ -1221,9 +1229,7 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
         RuntimeEvent::SavedWifiProfilesUpdated { profiles, error } => {
             st.saved_wifi_loading = false;
             for old in &mut st.saved_wifi_profiles {
-                if let Some(mut pw) = old.revealed_password.take() {
-                    pw.zeroize();
-                }
+                clear_profile_secrets(old, false);
             }
             st.saved_wifi_profiles = profiles;
             if let Some(err) = error {
@@ -1248,9 +1254,7 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
                     .iter_mut()
                     .find(|p| p.interface_guid == interface_guid && p.name == profile_name)
                 {
-                    if let Some(mut old) = row.revealed_password.take() {
-                        old.zeroize();
-                    }
+                    clear_profile_secrets(row, false);
                     let sec_kind = wifi_security_from_auth(&row.auth_algorithm);
                     row.qr_payload = wifi_qr_payload(&row.ssid, Some(&sec), sec_kind, false);
                     row.revealed_password = Some(sec.expose().to_owned());

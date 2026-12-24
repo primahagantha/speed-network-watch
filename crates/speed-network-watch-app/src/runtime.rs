@@ -496,32 +496,41 @@ impl AppRuntime {
             UiCommand::OpenShapesFolder => {
                 let dir =
                     speed_network_watch_services::config::resolve_shapes_dir(&self.config_dir);
-                let _ = fs::create_dir_all(&dir);
-                if let Err(err) = crate::win32::open_folder(&dir) {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Cannot open shapes folder: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let _ = fs::create_dir_all(&dir);
+                    if let Err(err) = crate::win32::open_folder(&dir) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open shapes folder: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::OpenThemesFolder => {
                 let dir =
                     speed_network_watch_services::config::resolve_themes_dir(&self.config_dir);
-                let _ = fs::create_dir_all(&dir);
-                if let Err(err) = crate::win32::open_folder(&dir) {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Cannot open themes folder: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let _ = fs::create_dir_all(&dir);
+                    if let Err(err) = crate::win32::open_folder(&dir) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open themes folder: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::OpenCommunityUrl(url) => {
-                if let Err(err) = crate::win32::open_community_url(&url) {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Cannot open community link: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    if let Err(err) = crate::win32::open_community_url(&url) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open community link: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::CheckForUpdates => {
                 let tx = self.events_tx.clone();
@@ -626,7 +635,8 @@ impl AppRuntime {
             }
             UiCommand::RunMultiPing(targets) => {
                 let tx = self.events_tx.clone();
-                let clean = sanitize_ping_targets(&targets, MAX_CUSTOM_PING_TARGETS);
+                // Allow up to 4 built-in targets (1.1.1.1, 8.8.8.8, 9.9.9.9, gateway) plus all custom targets.
+                let clean = sanitize_ping_targets(&targets, MAX_CUSTOM_PING_TARGETS + 4);
                 tracing::info!(count = clean.len(), "running multi-target connection check");
                 thread::spawn(move || {
                     let results = execute_multi_ping(&clean);
@@ -1323,7 +1333,7 @@ async fn check_for_updates_async(current_version: &str) -> Result<UpdateInfo, St
         .user_agent(user_agent)
         .build()
         .map_err(|e| format!("HTTP client error: {e}"))?;
-    let resp = client
+    let mut resp = client
         .get(GITHUB_RELEASES_API_URL)
         .header("Accept", "application/vnd.github+json")
         .send()
@@ -1342,12 +1352,16 @@ async fn check_for_updates_async(current_version: &str) -> Result<UpdateInfo, St
     {
         return Err("release response exceeded size limit".to_owned());
     }
-    let body = resp
-        .bytes()
+    let mut body = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|e| format!("failed reading response: {e}"))?;
-    if body.len() > MAX_RELEASE_JSON_BYTES {
-        return Err("release response exceeded size limit".to_owned());
+        .map_err(|e| format!("failed reading response: {e}"))?
+    {
+        if body.len().saturating_add(chunk.len()) > MAX_RELEASE_JSON_BYTES {
+            return Err("release response exceeded size limit".to_owned());
+        }
+        body.extend_from_slice(&chunk);
     }
     let json: serde_json::Value =
         serde_json::from_slice(&body).map_err(|e| format!("invalid release JSON: {e}"))?;
