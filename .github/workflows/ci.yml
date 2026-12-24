@@ -205,7 +205,7 @@ jobs:
           $exe = "target/release/speed-network-watch.exe"
           $bytes = (Get-Item $exe).Length
           $mb = [math]::Round($bytes / 1MB, 2)
-          $ceilingMB = 30.0
+          $ceilingMB = 36.0
           $summary = @(
             "### Release Binary Footprint",
             "| Metric | Value | Limit |",

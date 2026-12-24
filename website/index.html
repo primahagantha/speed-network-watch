@@ -29,8 +29,8 @@
       <nav class="nav-links" aria-label="Primary">
         <a href="#preview">Preview</a>
         <a href="#features">Features</a>
-        <a href="#builder">JSON Builder</a>
-        <a href="#docs">Technical Docs</a>
+        <a href="#builder">Studio Builder</a>
+        <a href="docs.html">Technical Docs</a>
         <a href="#compare">Compare</a>
         <a href="#community">Community</a>
       </nav>
@@ -307,22 +307,25 @@
     <section id="builder" class="section">
       <div class="container">
         <div class="section-head">
-          <h2>Custom Theme &amp; Shape JSON Builder</h2>
-          <p>Design a starter theme or widget layout in your browser, check WCAG AA contrast live, and download a ready-to-drop <code>.json</code> file. Everything runs locally on this page. Schema v2 adds freeform element positions, body silhouettes, fonts, custom icons, GPU/VRAM &amp; byte-based memory readouts.</p>
+          <h2>Shape &amp; Theme Studio (Schema v2)</h2>
+          <p>Build custom v2 themes (16 WCAG-checked colors, fonts, icons, widget placement) or drag-and-drop freeform widget shapes with GPU, raw GB RAM, dual sparklines, 10 body silhouettes, snap-to-grid, undo/redo, JSON import, and one-click Community Market submission.</p>
         </div>
 
         <div class="builder-shell">
           <div class="tab-bar" role="tablist" aria-label="Builder mode">
-            <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-builder-tab="theme">Theme JSON Builder</button>
-            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-builder-tab="shape">Shape JSON Builder</button>
+            <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-builder-tab="theme">Theme Studio v2</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-builder-tab="shape">Shape Studio v2 (Drag &amp; Drop)</button>
           </div>
 
           <div class="builder-pane is-active" data-builder-pane="theme">
             <div>
               <div class="chip-row" style="margin:0 0 .9rem">
                 <button class="chip" type="button" data-theme-preset="cyber-slate">Cyber Slate</button>
+                <button class="chip" type="button" data-theme-preset="aurora-borealis">Aurora Borealis</button>
                 <button class="chip" type="button" data-theme-preset="matcha-light">Matcha Light</button>
                 <button class="chip" type="button" data-theme-preset="midnight-rose">Midnight Rose</button>
+                <button class="chip" type="button" data-theme-preset="solar-paper">Solar Paper</button>
+                <button class="chip" type="button" data-theme-preset="amber-crt">Amber CRT</button>
               </div>
               <div class="field-grid" style="margin-bottom:.85rem">
                 <div class="field">
@@ -337,6 +340,14 @@
                   <label for="theme-author">Author</label>
                   <input id="theme-author" type="text" value="primahagantha" />
                 </div>
+                <div class="field">
+                  <label for="theme-author-url">Author GitHub URL</label>
+                  <input id="theme-author-url" type="text" value="https://github.com/primahagantha" />
+                </div>
+                <div class="field">
+                  <label for="theme-min-ver">Min App Version</label>
+                  <input id="theme-min-ver" type="text" value="0.5.0" />
+                </div>
                 <div class="field" style="justify-content:end">
                   <label style="display:flex;align-items:center;gap:.45rem;min-height:36px;cursor:pointer">
                     <input id="theme-is-dark" type="checkbox" checked /> Dark theme (<code>is_dark</code>)
@@ -344,8 +355,8 @@
                 </div>
               </div>
               <div id="theme-color-fields" class="field-grid"></div>
-              <details class="v2-details">
-                <summary>Schema v2: Typography, Icons &amp; Widget Placement</summary>
+              <details class="v2-details" open>
+                <summary>Schema v2: Typography, Icons, Logo &amp; Widget Placement</summary>
                 <div class="field-grid">
                   <div class="field"><label for="theme-font">UI Font</label><input id="theme-font" type="text" value="Inter" /></div>
                   <div class="field"><label for="theme-numfont">Numeric Font</label><input id="theme-numfont" type="text" value="JetBrains Mono" /></div>
@@ -359,8 +370,9 @@
                   <div class="field"><label for="theme-wx">Widget X (0-1)</label><input id="theme-wx" type="number" min="0" max="1" step="0.02" value="0.94" /></div>
                   <div class="field"><label for="theme-wy">Widget Y (0-1)</label><input id="theme-wy" type="number" min="0" max="1" step="0.02" value="0.02" /></div>
                   <div class="field"><label for="theme-wscale">Widget Scale % (70-150)</label><input id="theme-wscale" type="number" min="70" max="150" value="100" /></div>
-                  <div class="field field-full"><label for="theme-logo-svg">Custom Logo SVG (optional, sanitized)</label><input id="theme-logo-svg" type="text" placeholder="&lt;svg ...&gt;" /></div>
+                  <div class="field field-full"><label for="theme-logo-svg">Custom Logo SVG (optional, sanitized, max 16 KB)</label><input id="theme-logo-svg" type="text" placeholder="&lt;svg ...&gt;" /></div>
                 </div>
+                <div id="theme-widget-color-fields" class="field-grid" style="margin-top:.75rem"></div>
               </details>
             </div>
 
@@ -371,135 +383,142 @@
               <div class="builder-actions">
                 <button id="download-theme-json" class="btn btn-primary btn-sm" type="button">Download .json</button>
                 <button id="copy-theme-json" class="btn btn-sm" type="button">Copy JSON</button>
-                <span id="theme-status" class="builder-status" role="status"></span>
+                <button id="import-theme-json" class="btn btn-sm" type="button">Import JSON</button>
+                <button id="submit-theme-json" class="btn btn-sm" type="button">Submit to Market</button>
+                <span id="theme-bytes" class="studio-bytes-badge"></span>
               </div>
-              <p class="hero-note">Drop into <code>%APPDATA%\SpeedNetworkWatch\themes\</code> or see <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/customization/custom-themes.md">custom-themes.md</a>.</p>
+              <span id="theme-status" class="builder-status" role="status"></span>
+              <p class="hero-note">Drop into <code>%APPDATA%\SpeedNetworkWatch\themes\</code> (Windows) or <code>~/.config/speed-network-watch/themes/</code> (Linux). See <a href="docs.html#doc-theme-v2">Theme v2 Docs</a>.</p>
             </div>
           </div>
 
           <div class="builder-pane" data-builder-pane="shape">
             <div>
               <div class="chip-row" style="margin:0 0 .9rem">
-                <button class="chip" type="button" data-shape-preset="compact-ribbon">Compact Ribbon</button>
+                <button class="chip" type="button" data-shape-preset="gpu-ram-deck">GPU &amp; RAM Deck (v2)</button>
+                <button class="chip" type="button" data-shape-preset="capsule-hud">Capsule HUD (v2)</button>
                 <button class="chip" type="button" data-shape-preset="streamer-bar">Streamer Bar</button>
+                <button class="chip" type="button" data-shape-preset="compact-ribbon">Compact Ribbon</button>
                 <button class="chip" type="button" data-shape-preset="mini-vertical">Mini Vertical</button>
               </div>
               <div class="field-grid">
                 <div class="field">
                   <label for="shape-id">Shape ID (slug)</label>
-                  <input id="shape-id" type="text" value="streamer-bar" />
+                  <input id="shape-id" type="text" value="gpu-ram-deck" />
                 </div>
                 <div class="field">
                   <label for="shape-name">Display Name</label>
-                  <input id="shape-name" type="text" value="Streamer Bar" />
+                  <input id="shape-name" type="text" value="GPU &amp; RAM Deck" />
                 </div>
                 <div class="field">
                   <label for="shape-author">Author</label>
                   <input id="shape-author" type="text" value="primahagantha" />
                 </div>
                 <div class="field">
-                  <label for="shape-orient">Orientation</label>
+                  <label for="shape-layout-mode">Layout Mode</label>
+                  <select id="shape-layout-mode">
+                    <option value="freeform">freeform (drag x, y)</option>
+                    <option value="flex">flex (auto flow)</option>
+                  </select>
+                </div>
+                <div class="field field-full">
+                  <label for="shape-desc">Description</label>
+                  <input id="shape-desc" type="text" value="Freeform v2 deck with live speed, dual sparkline, raw GB RAM usage, GPU %, and ping." />
+                </div>
+                <div class="field">
+                  <label for="shape-body-shape">Body Silhouette (10)</label>
+                  <select id="shape-body-shape">
+                    <option value="roundedRect">roundedRect</option><option value="capsule">capsule</option>
+                    <option value="circle">circle</option><option value="ellipse">ellipse</option>
+                    <option value="chamfer">chamfer</option><option value="hexagon">hexagon</option>
+                    <option value="octagon">octagon</option><option value="parallelogram">parallelogram</option>
+                    <option value="ticket">ticket</option><option value="arch">arch</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="shape-orient">Flex Orientation</label>
                   <select id="shape-orient">
                     <option value="horizontal">horizontal</option>
                     <option value="vertical">vertical</option>
                   </select>
                 </div>
-                <div class="field field-full">
-                  <label for="shape-desc">Description</label>
-                  <input id="shape-desc" type="text" value="Wide horizontal overlay with live throughput, inline sparkline, and compact CPU/RAM strip." />
+                <div class="field"><label for="shape-width">Width (60-900 px)</label><input id="shape-width" type="number" min="60" max="900" value="296" /></div>
+                <div class="field"><label for="shape-height">Height (20-520 px)</label><input id="shape-height" type="number" min="20" max="520" value="86" /></div>
+                <div class="field"><label for="shape-radius">Corner Radius (0-260)</label><input id="shape-radius" type="number" min="0" max="260" value="12" /></div>
+                <div class="field"><label for="shape-opacity">Opacity (20-100%)</label><input id="shape-opacity" type="number" min="20" max="100" value="94" /></div>
+                <div class="field"><label for="shape-padx">Padding X (0-60)</label><input id="shape-padx" type="number" min="0" max="60" value="10" /></div>
+                <div class="field"><label for="shape-pady">Padding Y (0-48)</label><input id="shape-pady" type="number" min="0" max="48" value="6" /></div>
+                <div class="field"><label for="shape-border">Border Width (0-8)</label><input id="shape-border" type="number" min="0" max="8" value="1" /></div>
+                <div class="field"><label for="shape-font">Font Family</label><input id="shape-font" type="text" value="Segoe UI" /></div>
+                <div class="field"><label for="shape-font-size">Base Font pt (0=auto)</label><input id="shape-font-size" type="number" min="0" max="64" step="0.5" value="11" /></div>
+                <div class="field"><label for="shape-icon-style">Icon Style</label>
+                  <select id="shape-icon-style">
+                    <option value="arrows">arrows</option><option value="chevrons">chevrons</option>
+                    <option value="triangles">triangles</option><option value="minimal">minimal</option>
+                    <option value="customGlyph">customGlyph</option><option value="none">none</option>
+                  </select>
                 </div>
-                <div class="field">
-                  <label for="shape-width">Width (90-600 px)</label>
-                  <input id="shape-width" type="number" min="90" max="600" value="310" />
-                </div>
-                <div class="field">
-                  <label for="shape-height">Height (24-320 px)</label>
-                  <input id="shape-height" type="number" min="24" max="320" value="42" />
-                </div>
-                <div class="field">
-                  <label for="shape-radius">Corner Radius (0-48)</label>
-                  <input id="shape-radius" type="number" min="0" max="48" value="8" />
-                </div>
-                <div class="field">
-                  <label for="shape-opacity">Opacity (40-100%)</label>
-                  <input id="shape-opacity" type="number" min="40" max="100" value="88" />
-                </div>
-                <div class="field">
-                  <label for="shape-padx">Padding X (0-32)</label>
-                  <input id="shape-padx" type="number" min="0" max="32" value="12" />
-                </div>
-                <div class="field">
-                  <label for="shape-pady">Padding Y (0-24)</label>
-                  <input id="shape-pady" type="number" min="0" max="24" value="6" />
-                </div>
-                <div class="field">
-                  <label for="shape-border">Border Width (0-4)</label>
-                  <input id="shape-border" type="number" min="0" max="4" value="1" />
-                </div>
+                <div class="field"><label for="shape-dl-icon">Download Glyph</label><input id="shape-dl-icon" type="text" value="▼" /></div>
+                <div class="field"><label for="shape-ul-icon">Upload Glyph</label><input id="shape-ul-icon" type="text" value="▲" /></div>
               </div>
+              <div id="shape-color-fields" class="field-grid" style="margin-top:.75rem"></div>
 
               <div class="toggle-grid">
                 <label><input id="shape-sparkline" type="checkbox" checked /> Show Sparkline</label>
                 <label><input id="shape-units" type="checkbox" checked /> Show Units</label>
                 <label><input id="shape-cpuram" type="checkbox" checked /> Show CPU/RAM</label>
               </div>
-              <div class="toggle-grid" aria-label="Visible slots">
-                <strong style="width:100%;font-size:.82rem;color:var(--text-muted)">Visible slots</strong>
+              <div class="toggle-grid" aria-label="Flex slots">
+                <strong style="width:100%;font-size:.82rem;color:var(--text-muted)">Flex mode slots</strong>
                 <label><input type="checkbox" data-shape-slot="download" checked /> download</label>
                 <label><input type="checkbox" data-shape-slot="upload" checked /> upload</label>
                 <label><input type="checkbox" data-shape-slot="combined" /> combined</label>
-                <label><input type="checkbox" data-shape-slot="sparkline" checked /> sparkline</label>
-                <label><input type="checkbox" data-shape-slot="cpu_ram" checked /> cpu_ram</label>
+                <label><input type="checkbox" data-shape-slot="sparkline" /> sparkline</label>
+                <label><input type="checkbox" data-shape-slot="dual_sparkline" checked /> dual_sparkline</label>
+                <label><input type="checkbox" data-shape-slot="cpu_ram" /> cpu_ram</label>
+                <label><input type="checkbox" data-shape-slot="ram_used_total" checked /> ram_used_total</label>
+                <label><input type="checkbox" data-shape-slot="gpu_percent" checked /> gpu_percent</label>
+                <label><input type="checkbox" data-shape-slot="ping" /> ping</label>
+                <label><input type="checkbox" data-shape-slot="brand_logo" /> brand_logo</label>
+                <label><input type="checkbox" data-shape-slot="status_dot" /> status_dot</label>
               </div>
-              <details class="v2-details">
-                <summary>Schema v2: Freeform Elements, Silhouette &amp; Icons</summary>
-                <div class="field-grid">
-                  <div class="field"><label for="shape-layout-mode">Layout Mode</label>
-                    <select id="shape-layout-mode"><option value="freeform">freeform (x, y)</option><option value="flex">flex</option></select>
-                  </div>
-                  <div class="field"><label for="shape-body-shape">Body Silhouette</label>
-                    <select id="shape-body-shape">
-                      <option value="roundedRect">roundedRect</option><option value="capsule">capsule</option>
-                      <option value="circle">circle</option><option value="ellipse">ellipse</option>
-                      <option value="chamfer">chamfer</option><option value="hexagon">hexagon</option>
-                      <option value="octagon">octagon</option><option value="parallelogram">parallelogram</option>
-                      <option value="ticket">ticket</option><option value="arch">arch</option>
-                    </select>
-                  </div>
-                  <div class="field"><label for="shape-accent">Accent Color</label><input id="shape-accent" type="text" value="#2DD4BF" /></div>
-                  <div class="field"><label for="shape-border-color">Border Color</label><input id="shape-border-color" type="text" placeholder="auto" /></div>
-                  <div class="field"><label for="shape-gradient">Gradient End</label><input id="shape-gradient" type="text" placeholder="optional #RRGGBB" /></div>
-                  <div class="field"><label for="shape-font">Font Family</label><input id="shape-font" type="text" value="Segoe UI" /></div>
-                  <div class="field"><label for="shape-font-size">Base Font Size (pt)</label><input id="shape-font-size" type="number" min="6" max="32" step="0.5" value="11" /></div>
-                  <div class="field"><label for="shape-icon-style">Icon Style</label>
-                    <select id="shape-icon-style">
-                      <option value="arrows">arrows</option><option value="chevrons">chevrons</option>
-                      <option value="triangles">triangles</option><option value="minimal">minimal</option>
-                      <option value="customGlyph">customGlyph</option><option value="none">none</option>
-                    </select>
-                  </div>
-                  <div class="field"><label for="shape-dl-icon">Download Glyph</label><input id="shape-dl-icon" type="text" value="▼" /></div>
-                  <div class="field"><label for="shape-ul-icon">Upload Glyph</label><input id="shape-ul-icon" type="text" value="▲" /></div>
-                </div>
-                <div class="v2-elements-head">
-                  <strong>Freeform Elements (x / y / w / h / format)</strong>
-                  <button id="v2-add-element" class="btn btn-sm" type="button">+ Add Element</button>
-                </div>
-                <div id="v2-elements" class="v2-elements"></div>
-              </details>
+              <div id="studio-inspector" class="studio-inspector"></div>
             </div>
 
             <div class="builder-preview-col">
-              <div class="shape-live-stage">
-                <div id="shape-live-box" class="shape-live-box"></div>
+              <div class="studio-toolbar">
+                <button id="v2-add-element" class="btn btn-primary btn-sm" type="button" style="min-height:30px;padding:0 .6rem;font-size:.78rem">+ Add Element</button>
+                <button id="studio-undo" class="btn btn-sm" type="button" style="min-height:30px;padding:0 .5rem;font-size:.76rem" title="Undo (Ctrl+Z)">Undo</button>
+                <button id="studio-redo" class="btn btn-sm" type="button" style="min-height:30px;padding:0 .5rem;font-size:.76rem" title="Redo (Ctrl+Y)">Redo</button>
+                <span class="studio-toolbar-spacer"></span>
+                <label><input id="studio-grid" type="checkbox" checked /> Grid</label>
+                <select id="studio-snap" aria-label="Snap step">
+                  <option value="0">Snap Off</option>
+                  <option value="2">2 px</option>
+                  <option value="4" selected>4 px</option>
+                  <option value="8">8 px</option>
+                </select>
+                <select id="studio-zoom" aria-label="Canvas zoom">
+                  <option value="1" selected>1x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2x</option>
+                </select>
               </div>
+              <div id="studio-canvas-wrap" class="studio-canvas-wrap show-grid">
+                <div id="shape-live-box" class="studio-freeform-canvas"></div>
+              </div>
+              <div id="studio-coords-bar" class="studio-coords-bar"></div>
+              <div id="studio-el-list" class="studio-el-list"></div>
               <pre id="shape-json-out" class="json-out"></pre>
               <div class="builder-actions">
                 <button id="download-shape-json" class="btn btn-primary btn-sm" type="button">Download .json</button>
                 <button id="copy-shape-json" class="btn btn-sm" type="button">Copy JSON</button>
-                <span id="shape-status" class="builder-status" role="status"></span>
+                <button id="import-shape-json" class="btn btn-sm" type="button">Import JSON</button>
+                <button id="submit-shape-json" class="btn btn-sm" type="button">Submit to Market</button>
+                <span id="shape-bytes" class="studio-bytes-badge"></span>
               </div>
-              <p class="hero-note">Drop into <code>%APPDATA%\SpeedNetworkWatch\shapes\</code> or see <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/customization/custom-shapes.md">custom-shapes.md</a>.</p>
+              <span id="shape-status" class="builder-status" role="status"></span>
+              <p class="hero-note">Drop into <code>%APPDATA%\SpeedNetworkWatch\shapes\</code> (Windows) or <code>~/.config/speed-network-watch/shapes/</code> (Linux). See <a href="docs.html#doc-shape-v2">Shape v2 Docs</a>.</p>
             </div>
           </div>
         </div>
@@ -649,26 +668,26 @@ GPUI click ──► UiCommand ──► app::runtime (workers) ──► Runtim
 
             <article id="doc-shape-v2" class="doc-block">
               <h3>4. Shape Schema v2 reference (<code>shapes/*.json</code>)</h3>
-              <p>Schema v2 unlocks literal freeform control: every element has its own coordinates, size, font, color, alignment, and metric format. Files are capped at 64 KB, 64 entries per directory, and strictly validated before loading.</p>
+              <p>Schema v2 unlocks literal freeform control: every element has its own coordinates, size, font, color, alignment, and metric format. Files are capped at <strong>128 KB</strong>, 64 entries per directory, up to 64 elements per shape, and strictly validated before loading. <a href="docs.html#doc-shape-v2">Open full searchable docs &rarr;</a></p>
               <div class="table-wrap"><table>
                 <thead><tr><th>Field</th><th>Type</th><th>Notes</th></tr></thead>
                 <tbody>
-                  <tr><td><code>schema_version</code></td><td>u32</td><td>Currently <code>2</code></td></tr>
-                  <tr><td><code>id</code>, <code>name</code>, <code>author</code></td><td>string</td><td><code>id</code> matches <code>[a-z0-9_-]</code>, 3–64 chars</td></tr>
-                  <tr><td><code>width</code>, <code>height</code></td><td>u32</td><td>Clamped to 80–600 × 22–320 px</td></tr>
+                  <tr><td><code>schema_version</code></td><td>u32</td><td><code>1</code> or <code>2</code> (normalized to <code>2</code>)</td></tr>
+                  <tr><td><code>id</code>, <code>name</code>, <code>author</code></td><td>string</td><td><code>id</code> matches <code>[a-z0-9_-]</code>, max 64 chars</td></tr>
+                  <tr><td><code>width</code>, <code>height</code></td><td>u32</td><td>Clamped to <code>60..=900</code> &times; <code>20..=520</code> px</td></tr>
                   <tr><td><code>layout_mode</code></td><td>enum</td><td><code>freeform</code> (absolute x/y) or <code>flex</code> (flow)</td></tr>
                   <tr><td><code>body_shape</code></td><td>enum</td><td><code>roundedRect, capsule, circle, ellipse, chamfer, hexagon, octagon, parallelogram, ticket, arch</code></td></tr>
-                  <tr><td><code>font_family</code>, <code>font_size_pt</code></td><td>string / f32</td><td>Base typography (6–32 pt)</td></tr>
+                  <tr><td><code>font_family</code>, <code>font_size_pt</code></td><td>string / f32</td><td>Base typography (<code>0</code> = auto, or <code>6..=64</code> pt)</td></tr>
                   <tr><td><code>icon_style</code></td><td>enum</td><td><code>arrows, chevrons, triangles, minimal, customGlyph, none</code></td></tr>
-                  <tr><td><code>download_icon</code>, <code>upload_icon</code></td><td>string</td><td>Custom Unicode glyphs (e.g. <code>▼</code>, <code>▲</code>)</td></tr>
-                  <tr><td><code>download_icon_svg</code>, <code>upload_icon_svg</code></td><td>string</td><td>Sanitized inline SVG (no scripts, foreignObject, or external refs)</td></tr>
+                  <tr><td><code>download_icon</code>, <code>upload_icon</code></td><td>string</td><td>Custom Unicode glyphs (max 8 chars)</td></tr>
+                  <tr><td><code>download_icon_svg</code>, <code>upload_icon_svg</code></td><td>string</td><td>Sanitized inline SVG (max 16 KB, zero scripts/external refs)</td></tr>
                   <tr><td><code>accent_color</code>, <code>border_color</code>, <code>gradient_end</code></td><td>hex</td><td><code>#RRGGBB</code> or <code>#RGB</code></td></tr>
-                  <tr><td><code>elements[]</code></td><td>array</td><td>Positioned widgets; see below</td></tr>
+                  <tr><td><code>elements[]</code></td><td>array</td><td>Up to 64 positioned widgets</td></tr>
                 </tbody>
               </table></div>
               <p><strong>Element fields:</strong> <code>id, kind, x, y, width, height, font_size, font_family, color, bg_color, align, format, prefix, suffix, text, icon_svg, corner_radius, opacity_percent</code>.</p>
-              <p><strong>Element kinds:</strong> <code>download, upload, combined, speed_peak, cpu_percent, ram_percent, ram_used, ram_total, ram_used_total, gpu_percent, gpu_name, gpu_vram, gpu_vram_used, gpu_vram_total, disk_used, disk_free, disk_percent, battery_percent, swap_used, uptime, ping, adapter, status_dot, icon_download, icon_upload, custom_icon, logo, label, separator, sparkline, meter_ram, meter_cpu, meter_gpu, meter_vram, disk_bar</code>.</p>
-              <p><strong>Metric formats:</strong> <code>auto, percent, bytesUsed, usedTotal, percentAndUsed, speed, raw</code> — so RAM and VRAM can show <code>9.2 GB</code> or <code>9.2 / 16 GB</code> instead of <code>58%</code>, and GPU utilization/VRAM can be placed anywhere on the canvas. Built-in layouts add 20 extra shapes (Capsule, Capsule Stack, Chamfer HUD, Hex Badge, Orbital Ring, Speedometer Arc, Dock Shelf, Telemetry Deck, Matrix Grid, Ledger List, Minimal Hairline, Retro Terminal, Neon Frame, Vertical Bars, Ping &amp; Speed Duo, GPU Monitor Bar, Memory Focus, Clock Speed Bar, Waveform Ribbon, Corner Ribbon) on top of the original 14 = <strong>34 built-in shapes</strong>.</p>
+              <p><strong>Element kinds (<code>KNOWN_ELEMENT_KINDS</code>):</strong> <code>download, upload, combined, download_value, upload_value, speed_peak, sparkline, sparkline_ul, dual_sparkline, meter_dl, meter_ul, meter_combined, cpu, cpu_percent, cpu_bar, meter_cpu, ram, ram_percent, ram_used, ram_total, ram_used_total, ram_bar, meter_ram, cpu_ram, gpu_percent, gpu_bar, meter_gpu, gpu_vram, gpu_vram_used, gpu_vram_total, meter_vram, gpu_name, disk_used, disk_free, disk_percent, disk_bar, swap_used, battery_percent, ping, jitter, ip_address, gateway, ssid, adapter, status_dot, clock, date, uptime, label, custom_icon, brand_logo, divider_h, divider_v, chip_bg</code>.</p>
+              <p><strong>Metric formats:</strong> <code>auto, percent, bytesUsed, usedTotal, percentAndUsed, speed, raw</code> &mdash; RAM and VRAM can render as <code>9.2 GB</code> or <code>9.2 / 16 GB</code> instead of <code>58%</code>.</p>
             </article>
 
             <article id="doc-theme-v2" class="doc-block">
@@ -794,7 +813,7 @@ cargo build --release -p speed-network-watch-app</pre>
       <span>Speed Network Watch &middot; MIT OR Apache-2.0 &middot; Built with Rust + GPUI</span>
       <div class="footer-links">
         <a href="https://github.com/primahagantha/speed-network-watch">GitHub</a>
-        <a href="#docs">Technical Docs</a>
+        <a href="docs.html">Technical Docs</a>
         <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/spec/features-matrix.md">Feature Matrix</a>
         <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/distribution.md">Distribution</a>
         <a href="https://github.com/primahagantha/speed-network-watch/blob/master/SECURITY.md">Security</a>
@@ -802,6 +821,19 @@ cargo build --release -p speed-network-watch-app</pre>
       </div>
     </div>
   </footer>
+
+  <div id="json-import-modal" class="snw-modal" hidden role="dialog" aria-modal="true" aria-labelledby="json-import-title">
+    <div class="snw-modal-card">
+      <h3 id="json-import-title" style="margin:0">Import JSON</h3>
+      <p style="margin:0;font-size:.86rem;color:var(--text-muted)">Paste a Schema v1 or v2 JSON file below to load it into the Studio editor.</p>
+      <textarea id="json-import-text" placeholder="{ &quot;schema_version&quot;: 2, ... }"></textarea>
+      <span id="json-import-error" class="field-error"></span>
+      <div class="builder-actions">
+        <button id="json-import-apply" class="btn btn-primary btn-sm" type="button">Apply to Editor</button>
+        <button id="json-import-cancel" class="btn btn-sm" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js" defer></script>
 </body>
