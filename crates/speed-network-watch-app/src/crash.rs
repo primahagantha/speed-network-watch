@@ -526,6 +526,10 @@ fn redact_ipv6_addresses(input: &str) -> String {
                 i += 1;
             }
             if has_colon {
+                let before_ok = start == 0
+                    || !(bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_');
+                let after_ok =
+                    i == bytes.len() || !(bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_');
                 let raw = &input[start..i];
                 let core = raw.trim_end_matches('.');
                 let trail_dots = &raw[core.len()..];
@@ -536,27 +540,29 @@ fn redact_ipv6_addresses(input: &str) -> String {
                 } else {
                     (core, "")
                 };
-                if let Ok(ip) = candidate.parse::<std::net::Ipv6Addr>() {
-                    if !ip.is_loopback() && !ip.is_unspecified() {
-                        // Also consume optional zone ID (`%eth0` / `%12`).
-                        if i < bytes.len() && bytes[i] == b'%' {
-                            let z_start = i + 1;
-                            let mut z_end = z_start;
-                            while z_end < bytes.len()
-                                && (bytes[z_end].is_ascii_alphanumeric()
-                                    || bytes[z_end] == b'_'
-                                    || bytes[z_end] == b'-')
-                            {
-                                z_end += 1;
+                if before_ok && after_ok {
+                    if let Ok(ip) = candidate.parse::<std::net::Ipv6Addr>() {
+                        if !ip.is_loopback() && !ip.is_unspecified() {
+                            // Also consume optional zone ID (`%eth0` / `%12`).
+                            if i < bytes.len() && bytes[i] == b'%' {
+                                let z_start = i + 1;
+                                let mut z_end = z_start;
+                                while z_end < bytes.len()
+                                    && (bytes[z_end].is_ascii_alphanumeric()
+                                        || bytes[z_end] == b'_'
+                                        || bytes[z_end] == b'-')
+                                {
+                                    z_end += 1;
+                                }
+                                if z_end > z_start {
+                                    i = z_end;
+                                }
                             }
-                            if z_end > z_start {
-                                i = z_end;
-                            }
+                            out.push_str("[REDACTED_IP6]");
+                            out.push_str(trail_colon);
+                            out.push_str(trail_dots);
+                            continue;
                         }
-                        out.push_str("[REDACTED_IP6]");
-                        out.push_str(trail_colon);
-                        out.push_str(trail_dots);
-                        continue;
                     }
                 }
             }
@@ -705,9 +711,9 @@ mod tests {
             "wifi:t:wpa;s:MyHomeNet;p:CasePass\\;1;h:false;;\n",
             "p:LeadingPass;\n",
             "<sharedKey><keyMaterial>SuperSecretXmlKey</keyMaterial></sharedKey>\n",
-            "ssid=CafeWifi, bssid=0011.2233.4455, psk=abc123, api_key=tok999\n",
+            "ssid=CafeWifi, bssid=0011.2233.4455, peer=aabb.ccdd.eeff, psk=abc123, api_key=tok999\n",
             "profile_name=Office, wpa=mywpa, pass=xyz, key=kval\n",
-            "v4=198.18.0.42. v6=2001:db8::abcd fe80::1234:5678%12 keep=::1"
+            "v4=198.18.0.42. v6=2001:db8::abcd fe80::1234:5678%12 keep=::1 mod=gpui_platform_windows::direct_write"
         );
         let clean = sanitize_text(raw);
         for leaked in [
@@ -717,6 +723,7 @@ mod tests {
             "SuperSecretXmlKey",
             "CafeWifi",
             "0011.2233.4455",
+            "aabb.ccdd.eeff",
             "abc123",
             "tok999",
             "Office",
@@ -733,6 +740,7 @@ mod tests {
         assert!(clean.contains("[REDACTED_MAC]"));
         assert!(clean.contains("[REDACTED_IP6]"));
         assert!(clean.contains("keep=::1"));
+        assert!(clean.contains("gpui_platform_windows::direct_write"));
     }
 
     #[test]

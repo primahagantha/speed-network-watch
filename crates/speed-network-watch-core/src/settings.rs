@@ -535,7 +535,6 @@ pub struct AppSettings {
     pub custom_theme_id: Option<String>,
     #[serde(default)]
     pub taskbar_dock: bool,
-    #[serde(default)]
     pub allow_taskbar_overlap: bool,
     #[serde(default)]
     pub battery_saver_auto: bool,
@@ -557,7 +556,7 @@ impl Default for AppSettings {
             app_skin: AppSkin::Graphite,
             custom_theme_id: None,
             taskbar_dock: false,
-            allow_taskbar_overlap: false,
+            allow_taskbar_overlap: true,
             battery_saver_auto: false,
             custom_ping_targets: Vec::new(),
             language: Language::Id,
@@ -822,7 +821,7 @@ mod tests {
         assert_eq!(s.widget.layout, WidgetLayout::TaskbarStrip);
         assert_eq!(s.app_skin, AppSkin::Graphite);
         assert!(!s.taskbar_dock);
-        assert!(!s.allow_taskbar_overlap);
+        assert!(s.allow_taskbar_overlap);
         assert!(!s.battery_saver_auto);
         assert!(s.custom_ping_targets.is_empty());
         assert!(s.widget.custom_shape_id.is_none());

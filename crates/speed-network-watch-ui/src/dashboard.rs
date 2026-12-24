@@ -262,9 +262,8 @@ impl DashboardView {
                 }
             });
 
-        let ping_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("contoh: 1.0.0.1 atau dns.example.com")
-        });
+        let ping_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("1.0.0.1 / dns.example.com"));
         let ping_input_sub = cx.subscribe_in(
             &ping_input,
             window,
@@ -6691,13 +6690,14 @@ impl DashboardView {
                 .flex()
                 .flex_row()
                 .flex_wrap()
-                .items_center()
+                .items_start()
                 .gap_2()
                 .py_1()
                 .child(
                     div()
                         .w(px(132.))
                         .flex_shrink_0()
+                        .pt(px(4.))
                         .text_sm()
                         .text_color(rgb(p.text_muted))
                         .child(label),

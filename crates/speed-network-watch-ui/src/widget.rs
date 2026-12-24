@@ -100,7 +100,7 @@ fn apply_corner(d: Div, corner: WidgetCorner, scale: f32) -> Div {
     match corner {
         WidgetCorner::Sharp => d.rounded(px((2.0 * scale).max(1.0))),
         WidgetCorner::Rounded => d.rounded(px((8.0 * scale).clamp(4.0, 14.0))),
-        WidgetCorner::Pill => d.rounded(px((22.0 * scale).clamp(12.0, 32.0))),
+        WidgetCorner::Pill => d.rounded_full(),
     }
 }
 
@@ -786,7 +786,7 @@ fn render_widget_surface_with_header(
                         .font_family(NUMERIC_FONT)
                         .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
                         .text_color(rgb(muted_hex))
-                        .child(format!("PK {pk_num}{pk_unit}")),
+                        .child(format!("PK {pk_num} {pk_unit}")),
                 )
                 .when(w.show_sys_metrics, |d| {
                     d.child(div().w(px(1.)).h(px(11.0 * scale)).bg(rgb(border_hex)))
@@ -918,8 +918,10 @@ fn render_widget_surface_with_header(
                     .pr(px(pad_x))
                     .child(
                         div()
+                            .ml(px((5.0 * scale).max(3.0)))
                             .w(px((3.0 * scale).max(2.0)))
-                            .h_full()
+                            .h(px((ph * 0.56).max(16.0)))
+                            .rounded_full()
                             .bg(rgb(p.accent)),
                     )
                     .child(
@@ -949,7 +951,11 @@ fn render_widget_surface_with_header(
                 container = if is_vert {
                     container.flex_col().justify_center()
                 } else {
-                    container.flex_row().items_center().justify_between()
+                    container
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap(px((12.0 * scale).max(6.0)))
                 };
                 let sz = (font_size - 0.8).max(8.0);
                 let mut rendered_any = false;

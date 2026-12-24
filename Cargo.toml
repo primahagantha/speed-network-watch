@@ -10,7 +10,7 @@ members = [
 default-members = ["crates/speed-network-watch-app"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
@@ -23,10 +23,10 @@ categories = ["gui", "network-programming"]
 
 [workspace.dependencies]
 # Internal crates (strict DAG: core <- platform/services/ui <- app)
-speed-network-watch-core = { path = "crates/speed-network-watch-core", version = "0.3.0" }
-speed-network-watch-platform = { path = "crates/speed-network-watch-platform", version = "0.3.0" }
-speed-network-watch-services = { path = "crates/speed-network-watch-services", version = "0.3.0" }
-speed-network-watch-ui = { path = "crates/speed-network-watch-ui", version = "0.3.0" }
+speed-network-watch-core = { path = "crates/speed-network-watch-core", version = "0.4.0" }
+speed-network-watch-platform = { path = "crates/speed-network-watch-platform", version = "0.4.0" }
+speed-network-watch-services = { path = "crates/speed-network-watch-services", version = "0.4.0" }
+speed-network-watch-ui = { path = "crates/speed-network-watch-ui", version = "0.4.0" }
 
 # UI: GPUI Kit facade (GPUI 0.3.0 core + gpui_platform Windows backend + gpui-component 1.1.0 + Lucide assets).
 # `gpui-pre` selects upstream GPUI 0.3.0 (NOT a prerelease/Fast fork). `gpui-fast`, `x11`, and

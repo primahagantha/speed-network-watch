@@ -78,7 +78,10 @@ jobs:
 
           hex_re = re.compile(r"^#[0-9A-Fa-f]{6}$")
           slug_re = re.compile(r"^[a-z0-9_-]{1,48}$")
-          valid_slots = {"download", "upload", "combined", "sparkline", "cpu_ram"}
+          valid_slots = {
+              "download", "upload", "combined", "sparkline", "dual_sparkline",
+              "cpu", "ram", "cpu_ram", "ping", "adapter", "status_dot", "label",
+          }
           theme_keys = [
               "background", "sidebar_bg", "card_bg", "card_alt",
               "active_bg", "active_fg", "border", "border_soft",
@@ -124,8 +127,21 @@ jobs:
                   if data.get("orientation") not in ("horizontal", "vertical"):
                       errors.append(f"{path}: invalid orientation {data.get('orientation')!r}")
                   slots = data.get("slots", [])
-                  if not isinstance(slots, list) or not slots or any(s not in valid_slots for s in slots):
+                  if not isinstance(slots, list) or not slots or len(slots) > 12 or any(s not in valid_slots for s in slots):
                       errors.append(f"{path}: invalid slots {slots!r}")
+                  bounds = {
+                      "width": (80, 600),
+                      "height": (22, 320),
+                      "corner_radius": (0, 64),
+                      "padding_x": (0, 40),
+                      "padding_y": (0, 32),
+                      "border_width": (0, 6),
+                      "bg_opacity_percent": (30, 100),
+                  }
+                  for k, (lo, hi) in bounds.items():
+                      val = data.get(k)
+                      if not isinstance(val, int) or isinstance(val, bool) or not (lo <= val <= hi):
+                          errors.append(f"{path}: {k} must be an integer in {lo}..={hi} (got {val!r})")
               elif path.parent.name == "themes":
                   if not isinstance(data.get("is_dark"), bool):
                       errors.append(f"{path}: is_dark must be boolean")

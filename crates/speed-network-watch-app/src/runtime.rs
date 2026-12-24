@@ -1504,46 +1504,6 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn semver_compare_handles_stable_prerelease_and_build_metadata() {
-        assert!(is_newer_version("0.3.0", "0.3.1"));
-        assert!(is_newer_version("0.3.0", "v0.4.0"));
-        assert!(is_newer_version("0.3.0-rc.1", "0.3.0"));
-        assert!(is_newer_version("0.3.0-alpha.2", "0.3.0-alpha.10"));
-        assert!(!is_newer_version("0.3.0", "0.3.0"));
-        assert!(!is_newer_version("0.3.0", "0.3.0-rc.1"));
-        assert!(!is_newer_version("0.4.0", "0.3.9"));
-        assert!(!is_newer_version("0.3.0", "0.3.0+build.5"));
-    }
-
-    #[test]
-    fn release_url_sanitizer_blocks_off_repo_links() {
-        assert_eq!(
-            sanitize_release_url(
-                "https://github.com/primahagantha/speed-network-watch/releases/tag/v0.4.0"
-            ),
-            "https://github.com/primahagantha/speed-network-watch/releases/tag/v0.4.0"
-        );
-        assert_eq!(
-            sanitize_release_url("https://evil.example/download.exe"),
-            GITHUB_RELEASES_PAGE_URL
-        );
-    }
-
-    #[test]
-    fn battery_saver_clamps_fast_intervals_and_preserves_5s() {
-        assert_eq!(effective_refresh_ms(500, true, Some(true)), 2_000);
-        assert_eq!(effective_refresh_ms(1_000, true, Some(true)), 2_000);
-        assert_eq!(effective_refresh_ms(5_000, true, Some(true)), 5_000);
-        assert_eq!(effective_refresh_ms(500, true, Some(false)), 500);
-        assert_eq!(effective_refresh_ms(500, false, Some(true)), 500);
-    }
-}
-
 fn collect_network_and_wifi() -> RuntimeEvent {
     #[cfg(windows)]
     {
@@ -1750,4 +1710,44 @@ pub fn run_self_test(config_dir: &Path) -> Result<serde_json::Value, String> {
         "memory_total_bytes": mem_total,
         "memory_used_bytes": mem_used,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_compare_handles_stable_prerelease_and_build_metadata() {
+        assert!(is_newer_version("0.3.0", "0.3.1"));
+        assert!(is_newer_version("0.3.0", "v0.4.0"));
+        assert!(is_newer_version("0.3.0-rc.1", "0.3.0"));
+        assert!(is_newer_version("0.3.0-alpha.2", "0.3.0-alpha.10"));
+        assert!(!is_newer_version("0.3.0", "0.3.0"));
+        assert!(!is_newer_version("0.3.0", "0.3.0-rc.1"));
+        assert!(!is_newer_version("0.4.0", "0.3.9"));
+        assert!(!is_newer_version("0.3.0", "0.3.0+build.5"));
+    }
+
+    #[test]
+    fn release_url_sanitizer_blocks_off_repo_links() {
+        assert_eq!(
+            sanitize_release_url(
+                "https://github.com/primahagantha/speed-network-watch/releases/tag/v0.4.0"
+            ),
+            "https://github.com/primahagantha/speed-network-watch/releases/tag/v0.4.0"
+        );
+        assert_eq!(
+            sanitize_release_url("https://evil.example/download.exe"),
+            GITHUB_RELEASES_PAGE_URL
+        );
+    }
+
+    #[test]
+    fn battery_saver_clamps_fast_intervals_and_preserves_5s() {
+        assert_eq!(effective_refresh_ms(500, true, Some(true)), 2_000);
+        assert_eq!(effective_refresh_ms(1_000, true, Some(true)), 2_000);
+        assert_eq!(effective_refresh_ms(5_000, true, Some(true)), 5_000);
+        assert_eq!(effective_refresh_ms(500, true, Some(false)), 500);
+        assert_eq!(effective_refresh_ms(500, false, Some(true)), 500);
+    }
 }

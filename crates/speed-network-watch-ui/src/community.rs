@@ -4,7 +4,7 @@
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, rgb, AnyElement, App, ClickEvent, ClipboardItem, Context, FontWeight, IntoElement,
+    div, px, rgb, AnyElement, ClickEvent, ClipboardItem, Context, FontWeight, IntoElement,
     ParentElement, Styled, Window,
 };
 use speed_network_watch_core::settings::{AppSkin, Language, WidgetLayout};
@@ -71,7 +71,7 @@ pub fn render_community(
             "repo",
             "Repositori GitHub",
             "GitHub Repository",
-            "https://github.com/primahagantha/speed-network-watch",
+            "https://github.com/primahagantha/speed-network-watch/",
         ),
         (
             "docs",
@@ -101,7 +101,7 @@ pub fn render_community(
             "lic",
             "Lisensi (MIT / Apache-2.0)",
             "License (MIT / Apache-2.0)",
-            "https://github.com/primahagantha/speed-network-watch/blob/main/LICENSE",
+            "https://github.com/primahagantha/speed-network-watch/blob/master/LICENSE",
         ),
     ];
 
@@ -589,8 +589,6 @@ pub fn render_community(
                 "Links only open in your browser when clicked. This app never sends telemetry or silently downloads remote themes.",
             )),
         );
-
-    let _ = |_: &mut App| {};
 
     div()
         .w_full()

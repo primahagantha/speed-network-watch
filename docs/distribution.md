@@ -12,7 +12,7 @@ This document tracks how Speed Network Watch builds reach Windows users, what is
 | Authenticode Code Signing (SignPath Foundation) | **Pending** | Pre-1.0 builds ship **unsigned**. Windows SmartScreen may warn until signing is active. |
 | WinGet package (`primahagantha.SpeedNetworkWatch`) | **Template ready** | Manifest template at [`packaging/winget/primahagantha.SpeedNetworkWatch.yaml`](../packaging/winget/primahagantha.SpeedNetworkWatch.yaml). |
 | Scoop manifest (`speed-network-watch`) | **Template ready** | Manifest template at [`packaging/scoop/speed-network-watch.json`](../packaging/scoop/speed-network-watch.json). |
-| Manual opt-in update check | **Planned** | Zero background polling. Design described below. |
+| Manual opt-in update check | **Live (v0.4.0)** | Zero background polling. Triggered only by clicking Check for Updates in About (Schannel TLS, streaming 512 KB cap, SemVer check, repo allowlist). |
 
 ---
 

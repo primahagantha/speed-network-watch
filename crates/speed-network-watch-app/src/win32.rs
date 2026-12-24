@@ -368,7 +368,7 @@ pub mod imp {
         // SAFETY: `CreateRoundRectRgn` allocates a valid GDI region; on nonzero `SetWindowRgn` Windows takes ownership
         // (we only delete the region if `SetWindowRgn` returns 0).
         unsafe {
-            let rgn = CreateRoundRectRgn(0, 0, rw + 1, rh + 1, diam, diam);
+            let rgn = CreateRoundRectRgn(0, 0, rw, rh, diam, diam);
             if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
                 let _ = DeleteObject(HGDIOBJ(rgn.0));
             }

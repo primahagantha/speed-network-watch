@@ -1,12 +1,12 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
 # Template manifest for microsoft/winget-pkgs submission.
 # Before submitting:
-#   1. Publish a tagged GitHub Release containing SpeedNetworkWatch-Setup-0.3.0-windows-x64.exe.
+#   1. Publish a tagged GitHub Release containing SpeedNetworkWatch-Setup-0.4.0-windows-x64.exe.
 #   2. Replace InstallerSha256 below with the real uppercase 64-hex SHA-256 from SHA256SUMS.txt.
 #   3. Run: winget validate --manifest packaging/winget/
 
 PackageIdentifier: primahagantha.SpeedNetworkWatch
-PackageVersion: 0.3.0
+PackageVersion: 0.4.0
 PackageLocale: en-US
 Publisher: primahagantha
 PublisherUrl: https://github.com/primahagantha
@@ -38,7 +38,7 @@ Tags:
   - speed-test
   - wifi
   - windows
-ReleaseNotesUrl: https://github.com/primahagantha/speed-network-watch/releases/tag/v0.3.0
+ReleaseNotesUrl: https://github.com/primahagantha/speed-network-watch/releases/tag/v0.4.0
 InstallerType: nullsoft
 Scope: user
 InstallModes:
@@ -49,7 +49,7 @@ Commands:
   - speed-network-watch
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/primahagantha/speed-network-watch/releases/download/v0.3.0/SpeedNetworkWatch-Setup-0.3.0-windows-x64.exe
+    InstallerUrl: https://github.com/primahagantha/speed-network-watch/releases/download/v0.4.0/SpeedNetworkWatch-Setup-0.4.0-windows-x64.exe
     InstallerSha256: REPLACE_WITH_REAL_INSTALLER_SHA256
 ManifestType: singleton
 ManifestVersion: 1.6.0

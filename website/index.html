@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'self'; form-action 'none';" />
   <title>Speed Network Watch: Native Rust Network Speed Meter for Windows</title>
   <meta name="description" content="Free, open-source Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit written in Rust and GPUI. Zero telemetry, zero paywalls, zero WebView2." />
   <meta name="theme-color" content="#0F1216" />
@@ -10,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Speed Network Watch: Native Rust Network Speed Meter for Windows" />
-  <meta property="og:description" content="19.85 MB single Windows executable built with Rust and GPUI. Live floating speed widget, full speed test with bufferbloat, Wi-Fi channel analyzer, and custom JSON themes and shapes." />
+  <meta property="og:description" content="27.12 MB single Windows executable built with Rust and GPUI. Live floating speed widget, full speed test with bufferbloat, Wi-Fi channel analyzer, and custom JSON themes and shapes." />
   <meta property="og:url" content="https://primahagantha.github.io/speed-network-watch/" />
   <meta property="og:image" content="https://primahagantha.github.io/speed-network-watch/assets/dashboard-dark.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -55,7 +56,7 @@
             <span class="eyebrow">Rust + GPUI (Direct3D 11) &middot; Windows 10 / 11 x64</span>
             <h1>See real network speed without ads, bloat, or paywalls.</h1>
             <p class="hero-copy">
-              Speed Network Watch is a native Windows bandwidth meter, customizable floating widget, and diagnostics toolkit in one 19.85 MB executable. No browser engine, no telemetry, no mandatory Administrator prompt.
+              Speed Network Watch is a native Windows bandwidth meter, customizable floating widget, and diagnostics toolkit in one 27.12 MB executable. No browser engine, no telemetry, no mandatory Administrator prompt.
             </p>
             <div class="hero-cta">
               <a class="btn btn-primary" href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.3.0/SpeedNetworkWatch-Setup-0.3.0-windows-x64.exe">
@@ -110,11 +111,11 @@
         <div class="spec-strip">
           <div class="spec-card">
             <div class="spec-label">Release Executable</div>
-            <div class="spec-val">19.85 MB</div>
+            <div class="spec-val">27.12 MB</div>
           </div>
           <div class="spec-card">
             <div class="spec-label">Live WorkingSet RAM (3 s)</div>
-            <div class="spec-val dl">68.39 MB</div>
+            <div class="spec-val dl">71.40 MB</div>
           </div>
           <div class="spec-card">
             <div class="spec-label">Third-Party Runtime DLLs</div>
@@ -145,7 +146,7 @@
           <img class="preview-img" src="assets/dashboard-dark.png" alt="Speed Network Watch dashboard in Graphite Carbon dark theme" loading="lazy" />
           <div class="preview-fallback">
             <div class="mock-window">
-              <div class="mock-titlebar"><span>Speed Network Watch &middot; Graphite Carbon</span><span class="mono">v0.3.0 &middot; No Admin</span></div>
+              <div class="mock-titlebar"><span>Speed Network Watch &middot; Graphite Carbon</span><span class="mono">v0.4.0 &middot; No Admin</span></div>
               <div class="mock-shell">
                 <div class="mock-sidebar">
                   <div class="mock-nav-item active">Dashboard</div>
@@ -164,14 +165,14 @@
               </div>
             </div>
           </div>
-          <figcaption class="mock-caption">Graphite Carbon dark dashboard layout (structured fallback shown when <code>assets/dashboard-dark.png</code> is not yet uploaded).</figcaption>
+          <figcaption class="mock-caption">Live Windows capture of Speed Network Watch v0.4.0 in the Graphite Carbon dark skin.</figcaption>
         </figure>
 
         <figure class="preview-panel" data-preview-panel="light">
           <img class="preview-img" src="assets/dashboard-light.png" alt="Speed Network Watch dashboard in Calibrated Paper light theme" loading="lazy" />
           <div class="preview-fallback">
             <div class="mock-window light">
-              <div class="mock-titlebar"><span>Speed Network Watch &middot; Calibrated Paper</span><span class="mono">v0.3.0 &middot; WCAG AA</span></div>
+              <div class="mock-titlebar"><span>Speed Network Watch &middot; Calibrated Paper</span><span class="mono">v0.4.0 &middot; WCAG AA</span></div>
               <div class="mock-shell">
                 <div class="mock-sidebar">
                   <div class="mock-nav-item active">Dashboard</div>
@@ -190,7 +191,7 @@
               </div>
             </div>
           </div>
-          <figcaption class="mock-caption">Calibrated Paper light dashboard layout (structured fallback shown when <code>assets/dashboard-light.png</code> is not yet uploaded).</figcaption>
+          <figcaption class="mock-caption">Live Windows capture of Speed Network Watch v0.4.0 in the Calibrated Paper light skin.</figcaption>
         </figure>
 
         <figure class="preview-panel" data-preview-panel="widget">

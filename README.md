@@ -6,7 +6,7 @@
 
 <p align="center">
   Real-time Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit written in Rust and GPUI.<br />
-  One 19.85 MB executable. Free, open source, zero telemetry, zero paywalls, zero WebView2.
+  One 27.12 MB executable. Free, open source, zero telemetry, zero paywalls, zero WebView2.
 </p>
 
 <p align="center">
@@ -89,7 +89,6 @@ Interactive web preview and starter JSON builder: **[primahagantha.github.io/spe
   <img src="docs/media/widget-demo.gif" alt="Floating widget resize, drag, and layout switching demo" width="520" />
 </p>
 
-> Capture paths above populate as release media screenshots are checked into `docs/media/`.
 
 ---
 
@@ -143,9 +142,9 @@ Measured on Windows x64 (`rustc 1.99.0`, release build with thin LTO and `codege
 
 | Metric | Measured Value |
 | :--- | :--- |
-| Release executable | **19.85 MB** (`20,815,360` bytes) |
+| Release executable | **27.12 MB** (`28,436,480` bytes) |
 | Third-party runtime DLLs | **0** (Windows OS DLLs only; `dumpbin /dependents` verified) |
-| Live WorkingSet RAM (3 s post-launch, `--no-widget`) | **68.39 MB** |
+| Live WorkingSet RAM (3 s post-launch, `--no-widget`) | **71.40 MB** |
 | Startup CPU (first 3 s) | **0.39 s** |
 | Headless `--self-test` wall time | **872 ms** (69 NICs, 32 Up, Wi-Fi + `sysinfo` checked) |
 | Live `GetIfTable2` snapshot | **1.42 ms** (0.14% of a 1 s polling cycle) |

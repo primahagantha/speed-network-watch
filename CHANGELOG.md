@@ -8,6 +8,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+### Added
+- **14 Built-in Widget Shapes + Custom JSON Shapes**: expanded widget presets (`Two Row`, `One Row`, `Mini`, `Split Card`, `Taskbar Strip`, `Graph Card`, `Ring Gauge`, `Bar Meter`, `Ticker`, `Vertical Stack`, `Badge Icon`, `Dual Spark`, `Compact HUD`, and `Custom`) plus user-authored `<config_dir>/shapes/*.json` with bounds validation and starter examples (`examples/shapes/`).
+- **13 Built-in App Skins + Custom JSON Themes**: full-app skins (`Graphite`, `Paper`, `Nord`, `Dracula`, `Tokyo Night`, `Catppuccin`, `Solarized Dark`, `Forest`, `Ocean`, `Sunset`, `Rose Pine`, `Mono`, and `Custom`) backed by `<config_dir>/themes/*.json`, live header cycle button, and WCAG AA >= 4.5:1 unit tests.
+- **Community & Docs Page (`Page::Community`)**: dedicated sidebar page (and link from About) with folder shortcuts, live reload, validation error reporting, copyable JSON starter templates, and GitHub / GitHub Pages links.
+- **Saved Wi-Fi Profiles with Opt-in Reveal & QR Code**: lists saved Windows WLAN profiles (`WlanGetProfileList` + `WlanGetProfile`), hides passwords by default, auto-hides on leaving the Wi-Fi page, zeroizes both `SecretString` and QR payloads on hide/refresh/quit, and provides honest QR sharing guidance.
+- **Custom Ping Targets & Multi-Target Ping Matrix**: validates user hostnames/IPs (`is_valid_ping_target`, up to 12 custom + 4 built-in targets) and runs bounded parallel pings.
+- **Taskbar-Free Widget Positioning & Snap to Taskbar**: `allow_taskbar_overlap` defaults to `true` (using monitor bounds `rcMonitor` instead of `rcWork`) so users can drag freely over the Windows taskbar, plus one-click `Snap to Taskbar` beside the system tray.
+- **Battery-Saver Auto Polling, Idle Trim & Rich Tray Quick Actions**: automatic polling clamp (`>= 2000 ms`) via `GetSystemPowerStatus`, working-set trim & paused process scans when minimized to tray, quick tray actions (`Quick Speed Test`, `Copy Local IP`, `Snap to Taskbar`, 14 shapes, 13 skins, `Community & Docs`), and manual opt-in `Check for Updates` (Schannel TLS, streaming 512 KB cap, SemVer check, repo allowlist).
+- **Hover Chart Tooltips, Atomic Backups & GitHub Pages Site**: interactive hover readouts on Dashboard sparklines and Usage bars, atomic write + `.bak` for usage/history/outage stores, static zero-CDN GitHub Pages site (`website/` + `.github/workflows/pages.yml`), hardened SHA-pinned CI with example JSON schema/range validation, and SignPath/WinGet/Scoop distribution docs.
+
+### Changed
+- **Fixed Wi-Fi Channel Analyzer**: captures full nearby network details (`WlanGetAvailableNetworkList` + `WlanGetNetworkBssList`) including channel, 2.4/5/6 GHz band bars, frequency (MHz), PHY standard, security/auth/cipher, BSSID, and diagnostic status notes without the previous `.take(40)` cap.
+- **Upgraded Active Connections Table**: clean aligned `.min_w_0()` + `.truncate()` columns, search box, 5 filters (including `Listen`), row count indicator, up to 250 entries, zebra striping, per-row `Copy IP` toast, and cold `-` CPU display on `Running Apps`.
+- **Reorganized Settings into 5 Calm Tabs**: `Widget Mini`, `Tema & Kulit`, `Teks & Unit`, `Perilaku & Daya`, and `Data & Log`.
+
+### Fixed
+- **Hardened Redaction & Tail Safety**: redacts case-insensitive Wi-Fi QR `P:`/`S:`, XML `<keyMaterial>`, expanded key/value secrets (`ssid`, `bssid`, `profile`, `psk`, `pass`, `key`, `wpa`, `api_key`), Cisco `XXXX.XXXX.XXXX` MACs, trailing-dot IPv4, and IPv6 addresses; `latest_log_tail` skips truncated partial first lines before sanitizing.
+- Fixed `Community` repository link trailing slash and `LICENSE` URL branch (`master`), and aligned CI `valid_slots` and numeric shape range checks with `core::custom_assets`.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
