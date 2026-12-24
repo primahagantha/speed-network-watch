@@ -105,7 +105,19 @@ pub fn latest_log_tail(logs_dir: &Path, max_lines: usize, max_bytes: usize) -> S
         return String::new();
     };
     let slice = if bytes.len() > max_bytes {
-        &bytes[bytes.len() - max_bytes..]
+        let mut s = &bytes[bytes.len() - max_bytes..];
+        if let Some(nl) = s.iter().position(|&b| b == b'\n') {
+            s = &s[nl + 1..];
+        } else {
+            while let Some(&b) = s.first() {
+                if (b & 0xC0) == 0x80 {
+                    s = &s[1..];
+                } else {
+                    break;
+                }
+            }
+        }
+        s
     } else {
         &bytes
     };
@@ -113,4 +125,22 @@ pub fn latest_log_tail(logs_dir: &Path, max_lines: usize, max_bytes: usize) -> S
     let lines: Vec<&str> = text.lines().collect();
     let start = lines.len().saturating_sub(max_lines);
     crate::crash::sanitize_text(&lines[start..].join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn latest_log_tail_skips_partial_first_line_when_truncated() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let path = tmp.path().join("speed-network-watch.2026-12-24.log");
+        let content = "secret=first-line-must-drop\nINFO ok second line\nINFO ok third line\n";
+        std::fs::write(&path, content).expect("write log");
+        let tail = latest_log_tail(tmp.path(), 10, 48);
+        assert!(!tail.contains("first-line"));
+        assert!(!tail.contains("drop"));
+        assert!(tail.contains("INFO ok second line"));
+        assert!(tail.contains("INFO ok third line"));
+    }
 }

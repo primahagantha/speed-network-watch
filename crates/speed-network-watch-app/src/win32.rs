@@ -11,23 +11,25 @@ pub mod imp {
         CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, POINT, RECT,
     };
     use windows::Win32::Graphics::Gdi::{
-        CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn,
-        HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+        CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow,
+        SetWindowRgn, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
     };
     use windows::Win32::System::Console::{AllocConsole, AttachConsole, ATTACH_PARENT_PROCESS};
-    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
+    use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcess};
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::Shell::{
         SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongW,
-        GetWindowRect, SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow,
-        SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST,
-        SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-        SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
-        WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
+        FindWindowExW, FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow,
+        GetSystemMetrics, GetWindowLongW, GetWindowRect, IsWindowVisible, SetForegroundWindow,
+        SetWindowLongW, SetWindowPos, ShowWindow, SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE,
+        HWND_NOTOPMOST, HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WS_BORDER,
+        WS_CAPTION, WS_DLGFRAME, WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
     };
 
     static DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -109,6 +111,22 @@ pub mod imp {
         }
     }
 
+    pub fn is_window_visible(title: &str) -> bool {
+        let Some(hwnd) = find_window_by_title(title) else {
+            return false;
+        };
+        // SAFETY: `hwnd` was returned by `FindWindowW`; `IsWindowVisible` safely returns false for stale handles.
+        unsafe { IsWindowVisible(hwnd).as_bool() }
+    }
+
+    /// Gently hints Windows to trim unused pages from this process working set when hiding the main window to tray.
+    pub fn trim_working_set() {
+        // SAFETY: `GetCurrentProcess` returns a pseudo-handle valid for the calling process; `K32EmptyWorkingSet` is best-effort.
+        unsafe {
+            let _ = K32EmptyWorkingSet(GetCurrentProcess());
+        }
+    }
+
     pub fn set_topmost(title: &str, topmost: bool) {
         if let Some(hwnd) = find_window_by_title(title) {
             let z = if topmost {
@@ -133,7 +151,10 @@ pub mod imp {
 
     /// Non-blocking pointer-tracking drag run strictly on a worker thread (zero GPUI `RefCell`
     /// re-entrancy into `WindowProc`). Uses a 4 px deadzone so double-click keeps working cleanly.
-    pub fn begin_drag(title: &str) {
+    ///
+    /// When `allow_taskbar_overlap` is `true`, clamps against the full monitor rect (`rcMonitor`)
+    /// so the widget slides smoothly across and onto the Windows taskbar.
+    pub fn begin_drag(title: &str, allow_taskbar_overlap: bool) {
         if DRAG_ACTIVE.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -156,7 +177,6 @@ pub mod imp {
         if unsafe { GetCursorPos(&mut start) }.is_err() {
             return;
         }
-        let wa = work_area();
         let mut dragging = false;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while std::time::Instant::now() < deadline {
@@ -176,11 +196,16 @@ pub mod imp {
                 if dragging {
                     let mut nx = win_x + dx;
                     let mut ny = win_y + dy;
-                    if let Some(area) = wa {
+                    let bounds = if allow_taskbar_overlap {
+                        monitor_bounds_for_point(cur.x, cur.y).or_else(virtual_screen_bounds)
+                    } else {
+                        monitor_work_area_for_point(cur.x, cur.y).or_else(work_area)
+                    };
+                    if let Some(area) = bounds {
                         nx = nx.clamp(area.left, (area.right - win_w).max(area.left));
                         ny = ny.clamp(area.top, (area.bottom - win_h).max(area.top));
                     }
-                    // SAFETY: moves our owned widget HWND strictly within work-area bounds without resize or focus theft.
+                    // SAFETY: moves our owned widget HWND strictly within monitor/work-area bounds without resize or focus theft.
                     unsafe {
                         let _ = SetWindowPos(
                             hwnd,
@@ -283,7 +308,13 @@ pub mod imp {
 
     /// Strips Windows caption/thickframe/border styles so the widget HWND has zero hidden frame inset
     /// (`client_rect == window_rect`), preventing GPUI right/bottom clipping at all sizes and DPIs.
-    pub fn apply_widget_region(title: &str, logical_w: f32, logical_h: f32, corner: WidgetCorner) {
+    pub fn apply_widget_region(
+        title: &str,
+        logical_w: f32,
+        logical_h: f32,
+        corner: WidgetCorner,
+        custom_radius_px: Option<f32>,
+    ) {
         let Some(hwnd) = find_window_by_title(title) else {
             return;
         };
@@ -324,10 +355,15 @@ pub mod imp {
         } else {
             (w, h)
         };
-        let diam = match corner {
-            WidgetCorner::Sharp => (4.0 * scale).round() as i32,
-            WidgetCorner::Rounded => (16.0 * scale).round().min(rh as f32) as i32,
-            WidgetCorner::Pill => rh,
+        let diam = if let Some(radius) = custom_radius_px {
+            let scaled = (radius.max(0.0) * scale) * 2.0;
+            scaled.round().clamp(0.0, rw.min(rh) as f32) as i32
+        } else {
+            match corner {
+                WidgetCorner::Sharp => (4.0 * scale).round() as i32,
+                WidgetCorner::Rounded => (16.0 * scale).round().min(rh as f32) as i32,
+                WidgetCorner::Pill => rh,
+            }
         };
         // SAFETY: `CreateRoundRectRgn` allocates a valid GDI region; on nonzero `SetWindowRgn` Windows takes ownership
         // (we only delete the region if `SetWindowRgn` returns 0).
@@ -336,6 +372,76 @@ pub mod imp {
             if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
                 let _ = DeleteObject(HGDIOBJ(rgn.0));
             }
+        }
+    }
+
+    pub fn monitor_bounds_for_point(x: i32, y: i32) -> Option<RECT> {
+        let pt = POINT { x, y };
+        // SAFETY: `MonitorFromPoint` safely resolves the nearest monitor for any screen coordinate.
+        let mon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `mi.cbSize` is initialized and `mi` is writable stack storage.
+        if unsafe { GetMonitorInfoW(mon, &mut mi) }.as_bool() {
+            Some(mi.rcMonitor)
+        } else {
+            None
+        }
+    }
+
+    pub fn monitor_work_area_for_point(x: i32, y: i32) -> Option<RECT> {
+        let pt = POINT { x, y };
+        // SAFETY: `MonitorFromPoint` safely resolves the nearest monitor for any screen coordinate.
+        let mon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `mi.cbSize` is initialized and `mi` is writable stack storage.
+        if unsafe { GetMonitorInfoW(mon, &mut mi) }.as_bool() {
+            Some(mi.rcWork)
+        } else {
+            None
+        }
+    }
+
+    pub fn virtual_screen_bounds() -> Option<RECT> {
+        // SAFETY: parameterless queries for the full virtual desktop bounding rectangle.
+        let (x, y, w, h) = unsafe {
+            (
+                GetSystemMetrics(SM_XVIRTUALSCREEN),
+                GetSystemMetrics(SM_YVIRTUALSCREEN),
+                GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            )
+        };
+        if w > 0 && h > 0 {
+            Some(RECT {
+                left: x,
+                top: y,
+                right: x + w,
+                bottom: y + h,
+            })
+        } else {
+            None
+        }
+    }
+
+    pub fn taskbar_rect() -> Option<RECT> {
+        // SAFETY: finds the primary Windows taskbar window (`Shell_TrayWnd`) and reads its screen rect.
+        let hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.ok()?;
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut rc = RECT::default();
+        // SAFETY: `rc` is valid writable stack storage for `GetWindowRect`.
+        unsafe { GetWindowRect(hwnd, &mut rc) }.ok()?;
+        if rc.right > rc.left && rc.bottom > rc.top {
+            Some(rc)
+        } else {
+            None
         }
     }
 
@@ -354,16 +460,21 @@ pub mod imp {
         Some(rc)
     }
 
-    pub fn move_window_to(title: &str, x: i32, y: i32) {
+    pub fn move_window_to(title: &str, x: i32, y: i32, allow_taskbar_overlap: bool) {
         let Some(hwnd) = find_window_by_title(title) else {
             return;
         };
         let (mut nx, mut ny) = (x, y);
-        if let (Some(wa), Some((_, _, w, h))) = (work_area(), get_window_rect(title)) {
-            nx = nx.clamp(wa.left, (wa.right - w).max(wa.left));
-            ny = ny.clamp(wa.top, (wa.bottom - h).max(wa.top));
+        let bounds = if allow_taskbar_overlap {
+            monitor_bounds_for_point(x, y).or_else(virtual_screen_bounds)
+        } else {
+            monitor_work_area_for_point(x, y).or_else(work_area)
+        };
+        if let (Some(area), Some((_, _, w, h))) = (bounds, get_window_rect(title)) {
+            nx = nx.clamp(area.left, (area.right - w).max(area.left));
+            ny = ny.clamp(area.top, (area.bottom - h).max(area.top));
         }
-        // SAFETY: moves window within valid work-area coordinates without changing size or focus.
+        // SAFETY: moves window within valid monitor/work-area coordinates without changing size or focus.
         unsafe {
             let _ = SetWindowPos(
                 hwnd,
@@ -377,7 +488,7 @@ pub mod imp {
         }
     }
 
-    pub fn move_window_preset(title: &str, preset: PositionPreset) {
+    pub fn move_window_preset(title: &str, preset: PositionPreset, allow_taskbar_overlap: bool) {
         let (Some(wa), Some((_, _, w, h))) = (work_area(), get_window_rect(title)) else {
             return;
         };
@@ -393,7 +504,71 @@ pub mod imp {
                 wa.top + (wa.bottom - wa.top - h) / 2,
             ),
         };
-        move_window_to(title, x, y);
+        move_window_to(title, x, y, allow_taskbar_overlap);
+    }
+
+    /// Places the floating widget vertically centered inside the Windows taskbar strip near the
+    /// notification tray area and re-asserts `HWND_TOPMOST`.
+    pub fn snap_widget_to_taskbar(title: &str) {
+        let (Some(hwnd), Some((_, _, w, h))) =
+            (find_window_by_title(title), get_window_rect(title))
+        else {
+            return;
+        };
+        let Some(tb) = taskbar_rect() else {
+            move_window_preset(title, PositionPreset::NearTaskbar, true);
+            set_topmost(title, true);
+            return;
+        };
+        let tb_w = tb.right - tb.left;
+        let tb_h = tb.bottom - tb.top;
+        let (mut nx, mut ny) = if tb_w >= tb_h {
+            let mut target_x = tb.right - w - 180;
+            // SAFETY: finds `Shell_TrayWnd` and its `TrayNotifyWnd` child to position cleanly beside the system tray.
+            let tray_left = unsafe {
+                FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null())
+                    .ok()
+                    .and_then(|tb_hwnd| {
+                        FindWindowExW(Some(tb_hwnd), None, w!("TrayNotifyWnd"), PCWSTR::null()).ok()
+                    })
+                    .and_then(|tray_hwnd| {
+                        if tray_hwnd.0.is_null() {
+                            return None;
+                        }
+                        let mut tr = RECT::default();
+                        GetWindowRect(tray_hwnd, &mut tr).ok()?;
+                        Some(tr.left)
+                    })
+            };
+            if let Some(left) = tray_left {
+                if left > tb.left + w + 16 {
+                    target_x = left - w - 8;
+                }
+            }
+            let x = target_x.clamp(tb.left, (tb.right - w).max(tb.left));
+            let y = tb.top + (tb_h - h) / 2;
+            (x, y)
+        } else {
+            let x = tb.left + (tb_w - w) / 2;
+            let y = (tb.bottom - h - 140).clamp(tb.top, (tb.bottom - h).max(tb.top));
+            (x, y)
+        };
+        if let Some(mon) = monitor_bounds_for_point(nx, ny).or_else(virtual_screen_bounds) {
+            nx = nx.clamp(mon.left, (mon.right - w).max(mon.left));
+            ny = ny.clamp(mon.top, (mon.bottom - h).max(mon.top));
+        }
+        // SAFETY: places our owned widget HWND inside the taskbar strip and re-asserts `HWND_TOPMOST`.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                nx,
+                ny,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
     }
 
     /// Toggles click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED`) on the floating widget so clicks pass through to apps behind it.
@@ -503,11 +678,24 @@ pub mod imp {
 
     pub fn open_github_url(url: &str) -> Result<(), String> {
         const ALLOWED_PREFIX: &str = "https://github.com/primahagantha/speed-network-watch/";
-        if !url.starts_with(ALLOWED_PREFIX) || url.chars().any(char::is_whitespace) {
+        if !url.starts_with(ALLOWED_PREFIX)
+            || url.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
             return Err("refused to open non-repository URL".to_owned());
         }
+        shell_open_https_url(url)
+    }
+
+    pub fn open_community_url(url: &str) -> Result<(), String> {
+        if !super::is_allowed_community_url(url) {
+            return Err("refused to open non-community URL".to_owned());
+        }
+        shell_open_https_url(url)
+    }
+
+    fn shell_open_https_url(url: &str) -> Result<(), String> {
         let target = wide_nul(url);
-        // SAFETY: `target` is NUL-terminated UTF-16 restricted to the repository's HTTPS origin.
+        // SAFETY: `target` is NUL-terminated UTF-16 strictly restricted to allowed HTTPS origins.
         let res = unsafe {
             ShellExecuteW(
                 None,
@@ -542,8 +730,12 @@ pub mod imp {
     pub fn attach_or_alloc_console() {}
     pub fn show_window(_title: &str) {}
     pub fn hide_window(_title: &str) {}
+    pub fn is_window_visible(_title: &str) -> bool {
+        true
+    }
+    pub fn trim_working_set() {}
     pub fn set_topmost(_title: &str, _topmost: bool) {}
-    pub fn begin_drag(_title: &str) {}
+    pub fn begin_drag(_title: &str, _allow_taskbar_overlap: bool) {}
     pub fn begin_resize_scale(
         _title: &str,
         _start_scale_pct: u8,
@@ -560,10 +752,13 @@ pub mod imp {
         _logical_w: f32,
         _logical_h: f32,
         _corner: WidgetCorner,
+        _custom_radius_px: Option<f32>,
     ) {
     }
-    pub fn move_window_to(_title: &str, _x: i32, _y: i32) {}
-    pub fn move_window_preset(_title: &str, _preset: PositionPreset) {}
+    pub fn move_window_to(_title: &str, _x: i32, _y: i32, _allow_taskbar_overlap: bool) {}
+    pub fn move_window_preset(_title: &str, _preset: PositionPreset, _allow_taskbar_overlap: bool) {
+    }
+    pub fn snap_widget_to_taskbar(_title: &str) {}
     pub fn set_click_through(_title: &str, _enabled: bool) {}
     pub fn is_fullscreen_other_app(_main_title: &str, _widget_title: &str) -> bool {
         false
@@ -574,6 +769,49 @@ pub mod imp {
     pub fn open_github_url(_url: &str) -> Result<(), String> {
         Err("open_github_url is only implemented on Windows".to_owned())
     }
+    pub fn open_community_url(_url: &str) -> Result<(), String> {
+        Err("open_community_url is only implemented on Windows".to_owned())
+    }
 }
 
 pub use imp::*;
+
+pub(crate) fn is_allowed_community_url(url: &str) -> bool {
+    const ALLOWED_PREFIXES: [&str; 2] = [
+        "https://github.com/primahagantha/speed-network-watch/",
+        "https://primahagantha.github.io/speed-network-watch/",
+    ];
+    ALLOWED_PREFIXES.iter().any(|p| url.starts_with(p))
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_allowed_community_url;
+
+    #[test]
+    fn community_url_allowlist_accepts_only_repo_and_pages_origins() {
+        assert!(is_allowed_community_url(
+            "https://github.com/primahagantha/speed-network-watch/"
+        ));
+        assert!(is_allowed_community_url(
+            "https://github.com/primahagantha/speed-network-watch/discussions"
+        ));
+        assert!(is_allowed_community_url(
+            "https://primahagantha.github.io/speed-network-watch/"
+        ));
+        assert!(is_allowed_community_url(
+            "https://primahagantha.github.io/speed-network-watch/guides/"
+        ));
+        assert!(!is_allowed_community_url(
+            "https://github.com/primahagantha/speed-network-watch-evil/"
+        ));
+        assert!(!is_allowed_community_url(
+            "http://primahagantha.github.io/speed-network-watch/"
+        ));
+        assert!(!is_allowed_community_url(
+            "https://primahagantha.github.io/speed-network-watch/ with space"
+        ));
+        assert!(!is_allowed_community_url("https://example.com/"));
+    }
+}

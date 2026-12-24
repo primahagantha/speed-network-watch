@@ -14,11 +14,14 @@ use crossbeam_channel::{bounded, Receiver, Sender};
 use parking_lot::Mutex;
 use speed_network_watch_core::connections::SocketEntry;
 use speed_network_watch_core::csv::{format_test_history_csv, format_usage_csv};
+use speed_network_watch_core::custom_assets::{CustomAppTheme, CustomWidgetShape};
 use speed_network_watch_core::dataplan::{CivilDate, DataPlanUsage};
 use speed_network_watch_core::diagnostics::{
-    evaluate_router_vs_isp, DnsBenchResult, HealthStatus, HealthVerdict, OutageRecord, TraceHop,
+    evaluate_router_vs_isp, sanitize_ping_targets, DnsBenchResult, HealthStatus, HealthVerdict,
+    OutageRecord, TraceHop, MAX_CUSTOM_PING_TARGETS,
 };
 use speed_network_watch_core::lan::{mark_new_devices, LanDevice};
+use speed_network_watch_core::secret::SecretString;
 use speed_network_watch_core::selection::AdapterMode;
 use speed_network_watch_core::settings::AppSettings;
 use speed_network_watch_core::speedtest::{SpeedTestConfig, SpeedTestProgress, SpeedTestResult};
@@ -26,6 +29,9 @@ use speed_network_watch_core::units::format_bytes_decimal;
 use speed_network_watch_core::wifi_analyzer::NearbyWifi;
 use speed_network_watch_core::wifi_qr::{wifi_qr_payload, WifiSecurity};
 use speed_network_watch_services::config::ConfigOverrides;
+use speed_network_watch_services::custom_assets::{
+    load_shapes_from_config, load_themes_from_config,
+};
 use speed_network_watch_services::history::{OutageLog, TestHistory, UsageTracker};
 use speed_network_watch_services::processes::{ProcessEntry, ProcessMonitor};
 use speed_network_watch_services::sampler::{SamplerService, SystemClock, TickOutcome};
@@ -33,16 +39,23 @@ use speed_network_watch_services::settings_store;
 use speed_network_watch_services::speedtest::{run_speed_test, CancellationToken};
 use speed_network_watch_ui::events::UiCommand;
 use speed_network_watch_ui::state::{
-    AdapterRow, LogEntryView, LogFilter, NetworkInfoView, PingView, ProcessRow, WifiRow,
+    AdapterRow, LogEntryView, LogFilter, NetworkInfoView, PingView, ProcessRow,
+    SavedWifiProfileView, UpdateInfo, WifiRow,
 };
 
 const USAGE_FILE: &str = "usage.json";
 const TEST_HISTORY_FILE: &str = "test-history.json";
 const OUTAGES_FILE: &str = "outages.json";
 const USAGE_PERSIST_INTERVAL: Duration = Duration::from_secs(30);
+const GITHUB_RELEASES_API_URL: &str =
+    "https://api.github.com/repos/primahagantha/speed-network-watch/releases/latest";
+const GITHUB_RELEASES_PAGE_URL: &str =
+    "https://github.com/primahagantha/speed-network-watch/releases";
+const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_MULTI_PING_CONCURRENCY: usize = 4;
 
 /// Events pushed from background workers to the GPUI UI pump.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum RuntimeEvent {
     Tick {
         download_bps: u64,
@@ -58,6 +71,7 @@ pub enum RuntimeEvent {
         usage_total_down: u64,
         usage_total_up: u64,
         quota_alert_percent: Option<u32>,
+        on_battery: Option<bool>,
     },
     NetworkInfo {
         info: Option<NetworkInfoView>,
@@ -65,6 +79,7 @@ pub enum RuntimeEvent {
         wifi_note: Option<String>,
     },
     PingFinished(PingView),
+    MultiPingFinished(Vec<PingView>),
     TracerouteFinished(Result<Vec<TraceHop>, String>),
     DnsBenchFinished(Vec<DnsBenchResult>),
     HealthCheckFinished {
@@ -73,7 +88,26 @@ pub enum RuntimeEvent {
     },
     ConnectionsUpdated(Vec<SocketEntry>),
     LanDevicesUpdated(Vec<LanDevice>),
-    NearbyWifiUpdated(Vec<NearbyWifi>),
+    NearbyWifiUpdated {
+        networks: Vec<NearbyWifi>,
+        note: Option<String>,
+    },
+    SavedWifiProfilesUpdated {
+        profiles: Vec<SavedWifiProfileView>,
+        error: Option<String>,
+    },
+    WifiPasswordRevealed {
+        interface_guid: String,
+        profile_name: String,
+        secret: Option<SecretString>,
+        error: Option<String>,
+    },
+    CustomAssetsLoaded {
+        shapes: Vec<CustomWidgetShape>,
+        themes: Vec<CustomAppTheme>,
+        errors: Vec<String>,
+    },
+    UpdateCheckFinished(Result<UpdateInfo, String>),
     SysMetricsUpdated {
         cpu_percent: f32,
         ram_percent: f32,
@@ -106,6 +140,7 @@ pub struct AppRuntime {
     known_lan_macs: Arc<Mutex<std::collections::HashSet<String>>>,
     active_cancel: Arc<Mutex<Option<CancellationToken>>>,
     watching_processes: Arc<AtomicBool>,
+    main_visible: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     clear_usage_seq: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
@@ -136,6 +171,7 @@ impl AppRuntime {
         let known_lan_macs = Arc::new(Mutex::new(std::collections::HashSet::new()));
         let active_cancel = Arc::new(Mutex::new(None));
         let watching_processes = Arc::new(AtomicBool::new(false));
+        let main_visible = Arc::new(AtomicBool::new(true));
         let paused = Arc::new(AtomicBool::new(false));
         let clear_usage_seq = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
@@ -153,6 +189,7 @@ impl AppRuntime {
             ),
             spawn_process_worker(
                 Arc::clone(&watching_processes),
+                Arc::clone(&main_visible),
                 Arc::clone(&settings),
                 events_tx.clone(),
                 Arc::clone(&stop),
@@ -169,6 +206,7 @@ impl AppRuntime {
             known_lan_macs,
             active_cancel,
             watching_processes,
+            main_visible,
             paused,
             clear_usage_seq,
             stop,
@@ -177,6 +215,16 @@ impl AppRuntime {
             last_autostart,
             save_lock,
         }
+    }
+
+    pub fn set_main_visible(&self, visible: bool) {
+        self.main_visible.store(visible, Ordering::Release);
+    }
+
+    pub fn load_initial_custom_assets(
+        &self,
+    ) -> (Vec<CustomWidgetShape>, Vec<CustomAppTheme>, Vec<String>) {
+        load_custom_assets(&self.config_dir)
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -321,7 +369,7 @@ impl AppRuntime {
             }
             UiCommand::RunTraceroute(target) => {
                 let tx = self.events_tx.clone();
-                tracing::info!(target = %target, "running traceroute");
+                tracing::info!("running traceroute");
                 thread::spawn(move || {
                     let res = speed_network_watch_platform::traceroute_host(&target, 20, 1_000)
                         .map_err(|e| e.to_string());
@@ -406,8 +454,90 @@ impl AppRuntime {
             UiCommand::ScanNearbyWifi => {
                 let tx = self.events_tx.clone();
                 thread::spawn(move || {
-                    let list = speed_network_watch_platform::nearby_wifi().unwrap_or_default();
-                    let _ = tx.try_send(RuntimeEvent::NearbyWifiUpdated(list));
+                    let (networks, note) = scan_nearby_wifi_detailed();
+                    let _ = tx.try_send(RuntimeEvent::NearbyWifiUpdated { networks, note });
+                });
+            }
+            UiCommand::RefreshSavedWifiProfiles => {
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let (profiles, error) = list_saved_wifi_profile_views();
+                    let _ = tx.try_send(RuntimeEvent::SavedWifiProfilesUpdated { profiles, error });
+                });
+            }
+            UiCommand::RevealWifiPassword {
+                interface_guid,
+                profile_name,
+            } => {
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let (secret, error) =
+                        reveal_saved_wifi_password(&interface_guid, &profile_name);
+                    let _ = tx.try_send(RuntimeEvent::WifiPasswordRevealed {
+                        interface_guid,
+                        profile_name,
+                        secret,
+                        error,
+                    });
+                });
+            }
+            UiCommand::ReloadCustomAssets => {
+                let dir = self.config_dir.clone();
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let (shapes, themes, errors) = load_custom_assets(&dir);
+                    let _ = tx.try_send(RuntimeEvent::CustomAssetsLoaded {
+                        shapes,
+                        themes,
+                        errors,
+                    });
+                });
+            }
+            UiCommand::OpenShapesFolder => {
+                let dir =
+                    speed_network_watch_services::config::resolve_shapes_dir(&self.config_dir);
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let _ = fs::create_dir_all(&dir);
+                    if let Err(err) = crate::win32::open_folder(&dir) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open shapes folder: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
+            }
+            UiCommand::OpenThemesFolder => {
+                let dir =
+                    speed_network_watch_services::config::resolve_themes_dir(&self.config_dir);
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let _ = fs::create_dir_all(&dir);
+                    if let Err(err) = crate::win32::open_folder(&dir) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open themes folder: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
+            }
+            UiCommand::OpenCommunityUrl(url) => {
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    if let Err(err) = crate::win32::open_community_url(&url) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open community link: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
+            }
+            UiCommand::CheckForUpdates => {
+                let tx = self.events_tx.clone();
+                tracing::info!("checking GitHub releases for updates (manual user request)");
+                thread::spawn(move || {
+                    let res = check_for_updates_blocking(env!("CARGO_PKG_VERSION"));
+                    let _ = tx.try_send(RuntimeEvent::UpdateCheckFinished(res));
                 });
             }
             UiCommand::ExportUsageCsv => {
@@ -491,17 +621,26 @@ impl AppRuntime {
             }
             UiCommand::RunPing(target) => {
                 let tx = self.events_tx.clone();
-                tracing::info!(target = %target, "running connection check");
+                tracing::info!("running connection check");
                 thread::spawn(move || {
                     let ping = execute_ping(&target);
                     tracing::info!(
-                        target = %ping.target,
                         received = ping.received,
                         sent = ping.sent,
                         avg_ms = ?ping.avg_ms,
                         "connection check finished"
                     );
                     let _ = tx.try_send(RuntimeEvent::PingFinished(ping));
+                });
+            }
+            UiCommand::RunMultiPing(targets) => {
+                let tx = self.events_tx.clone();
+                // Allow up to 4 built-in targets (1.1.1.1, 8.8.8.8, 9.9.9.9, gateway) plus all custom targets.
+                let clean = sanitize_ping_targets(&targets, MAX_CUSTOM_PING_TARGETS + 4);
+                tracing::info!(count = clean.len(), "running multi-target connection check");
+                thread::spawn(move || {
+                    let results = execute_multi_ping(&clean);
+                    let _ = tx.try_send(RuntimeEvent::MultiPingFinished(results));
                 });
             }
             UiCommand::StartSpeedTest => {
@@ -630,7 +769,12 @@ impl AppRuntime {
             | UiCommand::SetWidgetScale(_)
             | UiCommand::SetWidgetColorPreset(_)
             | UiCommand::SetAppTheme(_)
+            | UiCommand::SetAppSkin(_)
+            | UiCommand::SelectCustomTheme(_)
+            | UiCommand::SelectCustomShape(_)
             | UiCommand::MoveWidgetTo(_)
+            | UiCommand::SnapWidgetToTaskbar
+            | UiCommand::ToggleAllowTaskbarOverlap(_)
             | UiCommand::ApplyAlwaysOnTop(_)
             | UiCommand::TogglePauseMonitoring
             | UiCommand::SetRefreshIntervalMs(_)
@@ -639,6 +783,8 @@ impl AppRuntime {
             | UiCommand::ToggleAlwaysOnTop
             | UiCommand::ToggleLockPosition
             | UiCommand::ResetWidgetDefaults
+            | UiCommand::HideWifiPassword { .. }
+            | UiCommand::CopyLocalIp
             | UiCommand::QuitApplication => {}
         }
     }
@@ -762,10 +908,16 @@ fn spawn_sampler(
                     seen_clear_seq = current_seq;
                 }
                 let current_settings = settings.lock().clone();
-                let interval_ms = current_settings
+                let on_battery = current_on_battery();
+                let base_interval_ms = current_settings
                     .widget
                     .refresh_interval_ms
                     .clamp(500, 5_000);
+                let interval_ms = effective_refresh_ms(
+                    base_interval_ms,
+                    current_settings.battery_saver_auto,
+                    on_battery,
+                );
 
                 if paused.load(Ordering::Acquire) {
                     thread::sleep(Duration::from_millis(120));
@@ -837,6 +989,7 @@ fn spawn_sampler(
                         interval_ms,
                         &tracker,
                         crossed.into_iter().last(),
+                        on_battery,
                     );
                     let _ = tx.try_send(evt);
                 }
@@ -862,6 +1015,7 @@ fn spawn_sampler(
 
 fn spawn_process_worker(
     watching: Arc<AtomicBool>,
+    main_visible: Arc<AtomicBool>,
     settings: Arc<Mutex<AppSettings>>,
     tx: Sender<RuntimeEvent>,
     stop: Arc<AtomicBool>,
@@ -872,7 +1026,8 @@ fn spawn_process_worker(
             let mut monitor: Option<ProcessMonitor> = None;
             let mut last_sys_tick = Instant::now() - Duration::from_secs(5);
             while !stop.load(Ordering::Relaxed) {
-                let want_proc = watching.load(Ordering::Relaxed);
+                let want_proc =
+                    watching.load(Ordering::Relaxed) && main_visible.load(Ordering::Acquire);
                 let want_widget_sys = settings.lock().widget.show_sys_metrics;
                 if want_proc {
                     let mon = monitor.get_or_insert_with(ProcessMonitor::new);
@@ -948,6 +1103,7 @@ fn build_tick_event(
     interval_ms: u32,
     tracker: &UsageTracker,
     quota_alert_percent: Option<u32>,
+    on_battery: Option<bool>,
 ) -> RuntimeEvent {
     let adapters: Vec<AdapterRow> = outcome
         .adapters
@@ -1013,6 +1169,378 @@ fn build_tick_event(
         usage_total_down: tracker.total_download_bytes(),
         usage_total_up: tracker.total_upload_bytes(),
         quota_alert_percent,
+        on_battery,
+    }
+}
+
+fn current_on_battery() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        speed_network_watch_platform::is_on_battery()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+fn effective_refresh_ms(base_ms: u32, battery_saver_auto: bool, on_battery: Option<bool>) -> u32 {
+    if battery_saver_auto && on_battery == Some(true) {
+        base_ms.max(2_000)
+    } else {
+        base_ms
+    }
+}
+
+fn load_custom_assets(
+    config_dir: &Path,
+) -> (Vec<CustomWidgetShape>, Vec<CustomAppTheme>, Vec<String>) {
+    let shapes = load_shapes_from_config(config_dir);
+    let themes = load_themes_from_config(config_dir);
+    let mut errors = Vec::with_capacity(shapes.errors.len() + themes.errors.len());
+    for err in shapes.errors {
+        errors.push(format!("shapes/{}: {}", err.file_name, err.reason));
+    }
+    for err in themes.errors {
+        errors.push(format!("themes/{}: {}", err.file_name, err.reason));
+    }
+    (shapes.items, themes.items, errors)
+}
+
+fn scan_nearby_wifi_detailed() -> (Vec<NearbyWifi>, Option<String>) {
+    #[cfg(windows)]
+    {
+        match speed_network_watch_platform::scan_wifi_detailed() {
+            Ok(report) => (report.networks, report.status_note),
+            Err(err) => (Vec::new(), Some(err.to_string())),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        (
+            Vec::new(),
+            Some("Windows WLAN API unavailable on this OS".to_owned()),
+        )
+    }
+}
+
+pub fn wifi_security_from_auth(auth: &str) -> WifiSecurity {
+    match auth.trim().to_ascii_lowercase().as_str() {
+        "open" | "802.11 open" | "owe" => WifiSecurity::Open,
+        "shared" | "wep" => WifiSecurity::Wep,
+        _ => WifiSecurity::Wpa,
+    }
+}
+
+fn list_saved_wifi_profile_views() -> (Vec<SavedWifiProfileView>, Option<String>) {
+    #[cfg(windows)]
+    {
+        match speed_network_watch_platform::list_saved_wifi_profiles() {
+            Ok(list) => {
+                let views = list
+                    .into_iter()
+                    .map(|p| {
+                        let qr_payload = wifi_qr_payload(
+                            &p.ssid,
+                            None,
+                            wifi_security_from_auth(&p.auth_algorithm),
+                            false,
+                        );
+                        SavedWifiProfileView {
+                            interface_guid: p.interface_guid,
+                            interface_description: p.interface_description,
+                            name: p.name,
+                            ssid: p.ssid,
+                            security: p.security,
+                            auth_algorithm: p.auth_algorithm,
+                            cipher_algorithm: p.cipher_algorithm,
+                            has_password: p.has_password,
+                            revealed_password: None,
+                            qr_payload,
+                        }
+                    })
+                    .collect();
+                (views, None)
+            }
+            Err(err) => (Vec::new(), Some(err.to_string())),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        (
+            Vec::new(),
+            Some("Windows WLAN API unavailable on this OS".to_owned()),
+        )
+    }
+}
+
+fn reveal_saved_wifi_password(
+    interface_guid: &str,
+    profile_name: &str,
+) -> (Option<SecretString>, Option<String>) {
+    #[cfg(windows)]
+    {
+        match speed_network_watch_platform::get_saved_wifi_password(interface_guid, profile_name) {
+            Ok(secret) => (secret, None),
+            Err(err) => (None, Some(err.to_string())),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (interface_guid, profile_name);
+        (
+            None,
+            Some("Windows WLAN API unavailable on this OS".to_owned()),
+        )
+    }
+}
+
+fn execute_multi_ping(targets: &[String]) -> Vec<PingView> {
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    let mut results = Vec::with_capacity(targets.len());
+    for chunk in targets.chunks(MAX_MULTI_PING_CONCURRENCY) {
+        thread::scope(|scope| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|target| scope.spawn(move || execute_ping(target)))
+                .collect();
+            for handle in handles {
+                if let Ok(view) = handle.join() {
+                    results.push(view);
+                }
+            }
+        });
+    }
+    results
+}
+
+fn check_for_updates_blocking(current_version: &str) -> Result<UpdateInfo, String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("failed to initialize runtime: {e}"))?;
+    rt.block_on(check_for_updates_async(current_version))
+}
+
+async fn check_for_updates_async(current_version: &str) -> Result<UpdateInfo, String> {
+    let user_agent = format!("speed-network-watch/{current_version}");
+    let client = reqwest::Client::builder()
+        .timeout(UPDATE_CHECK_TIMEOUT)
+        .use_native_tls()
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .user_agent(user_agent)
+        .build()
+        .map_err(|e| format!("HTTP client error: {e}"))?;
+    let mut resp = client
+        .get(GITHUB_RELEASES_API_URL)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("request failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "GitHub API returned HTTP {}",
+            resp.status().as_u16()
+        ));
+    }
+    const MAX_RELEASE_JSON_BYTES: usize = 512 * 1024;
+    if resp
+        .content_length()
+        .is_some_and(|len| len > MAX_RELEASE_JSON_BYTES as u64)
+    {
+        return Err("release response exceeded size limit".to_owned());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("failed reading response: {e}"))?
+    {
+        if body.len().saturating_add(chunk.len()) > MAX_RELEASE_JSON_BYTES {
+            return Err("release response exceeded size limit".to_owned());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let json: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|e| format!("invalid release JSON: {e}"))?;
+    parse_release_update_info(current_version, &json)
+}
+
+fn parse_release_update_info(
+    current_version: &str,
+    json: &serde_json::Value,
+) -> Result<UpdateInfo, String> {
+    let raw_tag = json
+        .get("tag_name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "missing tag_name in release response".to_owned())?;
+    let latest_version = raw_tag
+        .strip_prefix('v')
+        .or_else(|| raw_tag.strip_prefix('V'))
+        .unwrap_or(raw_tag)
+        .to_owned();
+    let has_update = is_newer_version(current_version, &latest_version);
+    let raw_url = json
+        .get("html_url")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let release_url = sanitize_release_url(raw_url);
+    let raw_notes = json
+        .get("body")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let notes_summary = summarize_release_notes(raw_notes, 240);
+    Ok(UpdateInfo {
+        latest_version,
+        has_update,
+        release_url,
+        notes_summary,
+    })
+}
+
+fn sanitize_release_url(raw: &str) -> String {
+    const ALLOWED_PREFIX: &str = "https://github.com/primahagantha/speed-network-watch/";
+    let trimmed = raw.trim();
+    if trimmed.starts_with(ALLOWED_PREFIX)
+        && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        trimmed.to_owned()
+    } else {
+        GITHUB_RELEASES_PAGE_URL.to_owned()
+    }
+}
+
+fn summarize_release_notes(body: &str, max_chars: usize) -> String {
+    let collapsed = body
+        .split_whitespace()
+        .filter(|tok| !tok.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if collapsed.chars().count() <= max_chars {
+        collapsed
+    } else {
+        let mut out: String = collapsed
+            .chars()
+            .take(max_chars.saturating_sub(1))
+            .collect();
+        out.push('…');
+        out
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ParsedSemver {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    pre: Option<String>,
+}
+
+fn parse_semver(raw: &str) -> Option<ParsedSemver> {
+    let trimmed = raw.trim();
+    let no_v = trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed);
+    let no_build = no_v.split('+').next()?;
+    let (core, pre) = match no_build.split_once('-') {
+        Some((c, p)) => (c, Some(p.to_owned())),
+        None => (no_build, None),
+    };
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(ParsedSemver {
+        major,
+        minor,
+        patch,
+        pre,
+    })
+}
+
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    let mut ia = a.split('.');
+    let mut ib = b.split('.');
+    loop {
+        match (ia.next(), ib.next()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(pa), Some(pb)) => {
+                if pa == pb {
+                    continue;
+                }
+                match (pa.parse::<u64>(), pb.parse::<u64>()) {
+                    (Ok(na), Ok(nb)) => return na.cmp(&nb),
+                    (Ok(_), Err(_)) => return std::cmp::Ordering::Less,
+                    (Err(_), Ok(_)) => return std::cmp::Ordering::Greater,
+                    (Err(_), Err(_)) => return pa.cmp(pb),
+                }
+            }
+        }
+    }
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    let (Some(cur), Some(lat)) = (parse_semver(current), parse_semver(latest)) else {
+        return false;
+    };
+    match (lat.major, lat.minor, lat.patch).cmp(&(cur.major, cur.minor, cur.patch)) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => match (&cur.pre, &lat.pre) {
+            (Some(_), None) => true,
+            (None, Some(_)) | (None, None) => false,
+            (Some(cp), Some(lp)) => compare_prerelease(lp, cp) == std::cmp::Ordering::Greater,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_compare_handles_stable_prerelease_and_build_metadata() {
+        assert!(is_newer_version("0.3.0", "0.3.1"));
+        assert!(is_newer_version("0.3.0", "v0.4.0"));
+        assert!(is_newer_version("0.3.0-rc.1", "0.3.0"));
+        assert!(is_newer_version("0.3.0-alpha.2", "0.3.0-alpha.10"));
+        assert!(!is_newer_version("0.3.0", "0.3.0"));
+        assert!(!is_newer_version("0.3.0", "0.3.0-rc.1"));
+        assert!(!is_newer_version("0.4.0", "0.3.9"));
+        assert!(!is_newer_version("0.3.0", "0.3.0+build.5"));
+    }
+
+    #[test]
+    fn release_url_sanitizer_blocks_off_repo_links() {
+        assert_eq!(
+            sanitize_release_url(
+                "https://github.com/primahagantha/speed-network-watch/releases/tag/v0.4.0"
+            ),
+            "https://github.com/primahagantha/speed-network-watch/releases/tag/v0.4.0"
+        );
+        assert_eq!(
+            sanitize_release_url("https://evil.example/download.exe"),
+            GITHUB_RELEASES_PAGE_URL
+        );
+    }
+
+    #[test]
+    fn battery_saver_clamps_fast_intervals_and_preserves_5s() {
+        assert_eq!(effective_refresh_ms(500, true, Some(true)), 2_000);
+        assert_eq!(effective_refresh_ms(1_000, true, Some(true)), 2_000);
+        assert_eq!(effective_refresh_ms(5_000, true, Some(true)), 5_000);
+        assert_eq!(effective_refresh_ms(500, true, Some(false)), 500);
+        assert_eq!(effective_refresh_ms(500, false, Some(true)), 500);
     }
 }
 

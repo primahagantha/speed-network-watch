@@ -25,18 +25,20 @@ use gpui_kit::{
     px, size, AppContext, AsyncApp, Bounds, TaskExt, WindowBounds, WindowKind, WindowOptions,
 };
 use speed_network_watch_core::settings::{
-    PositionPreset, WidgetCorner, WidgetLayout, WIDGET_COLOR_PRESETS,
+    AppSkin, PositionPreset, WidgetCorner, WidgetLayout, WIDGET_COLOR_PRESETS,
 };
+use speed_network_watch_core::wifi_qr::wifi_qr_payload;
 use speed_network_watch_services::config::{resolve_config_dir, resolve_logs_dir};
 use speed_network_watch_services::settings_store;
-use speed_network_watch_ui::apply_theme;
 use speed_network_watch_ui::dashboard::DashboardView;
 use speed_network_watch_ui::events::UiCommand;
 use speed_network_watch_ui::state::{AppState, BannerKind, CrashReportView};
 use speed_network_watch_ui::widget::FloatingWidgetView;
+use speed_network_watch_ui::{apply_skin, apply_theme};
+use zeroize::Zeroize;
 
 use crate::cli::CliArgs;
-use crate::runtime::{run_self_test, AppRuntime, RuntimeEvent};
+use crate::runtime::{run_self_test, wifi_security_from_auth, AppRuntime, RuntimeEvent};
 
 const MAIN_TITLE: &str = "Speed Network Watch";
 const WIDGET_TITLE: &str = "Speed Network Watch Widget";
@@ -123,18 +125,24 @@ fn main() -> anyhow::Result<()> {
     let state_scale_slot = Arc::new(std::sync::atomic::AtomicU8::new(
         initial_settings.widget.scale_percent.clamp(70, 150),
     ));
+    let allow_overlap_slot = Arc::new(std::sync::atomic::AtomicBool::new(
+        initial_settings.allow_taskbar_overlap || initial_settings.taskbar_dock,
+    ));
     let scale_slot_for_sink = Arc::clone(&state_scale_slot);
     let scale_slot_for_pump = Arc::clone(&state_scale_slot);
+    let overlap_slot_for_sink = Arc::clone(&allow_overlap_slot);
+    let overlap_slot_for_pump = Arc::clone(&allow_overlap_slot);
 
     let sink = Arc::new(move |cmd: UiCommand| match cmd {
         UiCommand::BeginWidgetDrag => {
             // Run pointer drag strictly off the GPUI UI thread to prevent `RefCell` re-entrancy
             // while still starting instantaneously with zero 80 ms channel lag.
             let tx_done = shell_tx_for_sink.clone();
+            let allow_overlap = overlap_slot_for_sink.load(std::sync::atomic::Ordering::Acquire);
             let _ = std::thread::Builder::new()
                 .name("snw-drag".to_owned())
                 .spawn(move || {
-                    win32::begin_drag(WIDGET_TITLE);
+                    win32::begin_drag(WIDGET_TITLE, allow_overlap);
                     let _ = tx_done.try_send(UiCommand::PersistWidgetPos);
                 });
         }
@@ -160,7 +168,12 @@ fn main() -> anyhow::Result<()> {
         | UiCommand::SetWidgetScale(_)
         | UiCommand::SetWidgetColorPreset(_)
         | UiCommand::SetAppTheme(_)
+        | UiCommand::SetAppSkin(_)
+        | UiCommand::SelectCustomTheme(_)
+        | UiCommand::SelectCustomShape(_)
         | UiCommand::MoveWidgetTo(_)
+        | UiCommand::SnapWidgetToTaskbar
+        | UiCommand::ToggleAllowTaskbarOverlap(_)
         | UiCommand::ApplyAlwaysOnTop(_)
         | UiCommand::TogglePauseMonitoring
         | UiCommand::SetRefreshIntervalMs(_)
@@ -169,6 +182,11 @@ fn main() -> anyhow::Result<()> {
         | UiCommand::ToggleAlwaysOnTop
         | UiCommand::ToggleLockPosition
         | UiCommand::ResetWidgetDefaults
+        | UiCommand::RefreshSavedWifiProfiles
+        | UiCommand::HideWifiPassword { .. }
+        | UiCommand::RunMultiPing(_)
+        | UiCommand::CopyLocalIp
+        | UiCommand::CheckForUpdates
         | UiCommand::QuitApplication => {
             let _ = shell_tx.try_send(cmd);
         }
@@ -181,11 +199,14 @@ fn main() -> anyhow::Result<()> {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            apply_theme(initial_settings.app_theme, None, cx);
+            let (initial_shapes, initial_themes, initial_asset_errors) =
+                runtime_for_pump.lock().load_initial_custom_assets();
+            apply_initial_appearance(&initial_settings, &initial_themes, cx);
 
             let usage = runtime_for_pump.lock().initial_usage_data();
             let initial_history = runtime_for_pump.lock().initial_test_history();
             let initial_outages = runtime_for_pump.lock().initial_outages();
+            runtime_for_pump.lock().set_main_visible(!start_minimized);
 
             let state = cx.new(move |_| {
                 let mut st = AppState::new(initial_settings.clone(), sink.clone());
@@ -196,6 +217,9 @@ fn main() -> anyhow::Result<()> {
                 st.usage_total_up = usage.total_up;
                 st.test_history = initial_history;
                 st.outage_log = initial_outages;
+                st.custom_shapes = initial_shapes;
+                st.custom_themes = initial_themes;
+                st.custom_asset_errors = initial_asset_errors;
                 if let Some(crash_view) = initial_crash.clone() {
                     st.set_banner(
                         BannerKind::Warning,
@@ -226,17 +250,8 @@ fn main() -> anyhow::Result<()> {
             // Open floating widget window using exact scaled size.
             let widget_open = std::rc::Rc::new(std::cell::Cell::new(false));
             if open_widget {
-                let wcfg = &state.read(cx).settings.widget;
-                open_floating_widget(
-                    &state,
-                    &widget_open,
-                    wcfg.layout,
-                    wcfg.show_header,
-                    wcfg.show_sys_metrics,
-                    wcfg.sparkline,
-                    wcfg.scale_percent,
-                    cx,
-                );
+                let (w, h, _, _) = resolve_widget_geometry(state.read(cx));
+                open_floating_widget(&state, &widget_open, w, h, cx);
             }
 
             // Kick off initial background Network Info + Wi-Fi + Activity Log snapshots.
@@ -255,6 +270,7 @@ fn main() -> anyhow::Result<()> {
             let state_pump = state.clone();
             let widget_flag = std::rc::Rc::clone(&widget_open);
             let mut widget_init_pending = open_widget;
+            let mut main_hidden_to_tray = start_minimized;
             let init_w = &state.read(cx).settings.widget;
             let mut last_topmost = init_w.always_on_top;
             let mut last_layout = init_w.layout;
@@ -263,16 +279,31 @@ fn main() -> anyhow::Result<()> {
             let mut last_sparkline = init_w.sparkline;
             let mut last_scale = init_w.scale_percent;
             let mut last_corner = init_w.corner;
+            let mut last_custom_shape_id = init_w.custom_shape_id.clone();
+            let mut last_custom_radius: Option<f32> = None;
             let mut last_click_through = init_w.lock_position && init_w.click_through_when_locked;
             let mut hidden_for_fullscreen = false;
             let mut tick_counter: u32 = 0;
             let executor = cx.background_executor().clone();
             cx.spawn(async move |cx: &mut AsyncApp| loop {
-                executor.timer(Duration::from_millis(80)).await;
+                let wait_ms = if main_hidden_to_tray && !widget_flag.get() {
+                    320
+                } else {
+                    80
+                };
+                executor.timer(Duration::from_millis(wait_ms)).await;
                 tick_counter = tick_counter.wrapping_add(1);
                 let mut should_quit = false;
                 let mut win_ops: Vec<Win32Op> = Vec::new();
                 let widget_hwnd_exists = win32::find_window_by_title(WIDGET_TITLE).is_some();
+                if tick_counter.is_multiple_of(8) && !main_hidden_to_tray {
+                    if !win32::is_window_visible(MAIN_TITLE) {
+                        runtime_shell.lock().set_main_visible(false);
+                    } else {
+                        runtime_shell.lock().set_main_visible(true);
+                    }
+                }
+                let main_visible_now = !main_hidden_to_tray;
                 let check_fullscreen = tick_counter.is_multiple_of(12) && widget_flag.get();
                 let fs_now = if check_fullscreen {
                     win32::is_fullscreen_other_app(MAIN_TITLE, WIDGET_TITLE)
@@ -289,13 +320,20 @@ fn main() -> anyhow::Result<()> {
                         desired_sparkline,
                         desired_scale,
                         desired_corner,
+                        desired_custom_shape_id,
                         desired_click_through,
                         hide_fs,
+                        allow_overlap,
+                        taskbar_dock,
                         locked_x,
                         locked_y,
+                        geo_w,
+                        geo_h,
+                        geo_radius,
                     ) = {
                         let st = state_pump.read(cx);
                         let wcfg = &st.settings.widget;
+                        let (gw, gh, _, gr) = resolve_widget_geometry(st);
                         (
                             wcfg.always_on_top,
                             wcfg.layout,
@@ -304,31 +342,42 @@ fn main() -> anyhow::Result<()> {
                             wcfg.sparkline,
                             wcfg.scale_percent.clamp(70, 150),
                             wcfg.corner,
+                            wcfg.custom_shape_id.clone(),
                             wcfg.lock_position && wcfg.click_through_when_locked,
                             wcfg.hide_in_fullscreen,
+                            st.settings.allow_taskbar_overlap || st.settings.taskbar_dock,
+                            st.settings.taskbar_dock,
                             wcfg.position.locked_x,
                             wcfg.position.locked_y,
+                            gw,
+                            gh,
+                            gr,
                         )
                     };
                     scale_slot_for_pump.store(desired_scale, std::sync::atomic::Ordering::Release);
+                    overlap_slot_for_pump.store(allow_overlap, std::sync::atomic::Ordering::Release);
 
                     if widget_init_pending && widget_hwnd_exists {
-                        let (w, h) = desired_layout.window_size_scaled(
-                            desired_header,
-                            desired_sys,
-                            desired_sparkline,
-                            desired_scale,
-                        );
                         win_ops.push(Win32Op::ResizeAndRegion {
-                            w,
-                            h,
+                            w: geo_w,
+                            h: geo_h,
                             corner: desired_corner,
+                            custom_radius_px: geo_radius,
                         });
                         win_ops.push(Win32Op::ClickThrough(desired_click_through));
                         if let (Some(x), Some(y)) = (locked_x, locked_y) {
-                            win_ops.push(Win32Op::MoveTo(x, y));
+                            win_ops.push(Win32Op::MoveTo {
+                                x,
+                                y,
+                                allow_overlap,
+                            });
+                        } else if taskbar_dock {
+                            win_ops.push(Win32Op::SnapToTaskbar);
                         } else {
-                            win_ops.push(Win32Op::MovePreset(PositionPreset::NearTaskbar));
+                            win_ops.push(Win32Op::MovePreset {
+                                preset: PositionPreset::NearTaskbar,
+                                allow_overlap,
+                            });
                         }
                         win_ops.push(Win32Op::Topmost(desired_topmost));
                         last_topmost = desired_topmost;
@@ -338,6 +387,8 @@ fn main() -> anyhow::Result<()> {
                         last_sparkline = desired_sparkline;
                         last_scale = desired_scale;
                         last_corner = desired_corner;
+                        last_custom_shape_id = desired_custom_shape_id;
+                        last_custom_radius = geo_radius;
                         last_click_through = desired_click_through;
                         widget_init_pending = false;
                     } else if widget_hwnd_exists {
@@ -355,17 +406,14 @@ fn main() -> anyhow::Result<()> {
                             || desired_sparkline != last_sparkline
                             || desired_scale != last_scale
                             || desired_corner != last_corner
+                            || desired_custom_shape_id != last_custom_shape_id
+                            || geo_radius != last_custom_radius
                         {
-                            let (w, h) = desired_layout.window_size_scaled(
-                                desired_header,
-                                desired_sys,
-                                desired_sparkline,
-                                desired_scale,
-                            );
                             win_ops.push(Win32Op::ResizeAndRegion {
-                                w,
-                                h,
+                                w: geo_w,
+                                h: geo_h,
                                 corner: desired_corner,
+                                custom_radius_px: geo_radius,
                             });
                             last_layout = desired_layout;
                             last_show_header = desired_header;
@@ -373,6 +421,8 @@ fn main() -> anyhow::Result<()> {
                             last_sparkline = desired_sparkline;
                             last_scale = desired_scale;
                             last_corner = desired_corner;
+                            last_custom_shape_id = desired_custom_shape_id;
+                            last_custom_radius = geo_radius;
                         }
                     }
 
@@ -392,18 +442,47 @@ fn main() -> anyhow::Result<()> {
                     }
 
                     let mut changed = false;
+                    let mut force_notify = false;
+                    let mut reapply_custom_skin = false;
                     while let Ok(evt) = events_rx.try_recv() {
                         changed = true;
+                        if matches!(
+                            evt,
+                            RuntimeEvent::Tick {
+                                quota_alert_percent: Some(_),
+                                ..
+                            } | RuntimeEvent::Banner { .. }
+                        ) {
+                            force_notify = true;
+                        }
+                        if matches!(evt, RuntimeEvent::CustomAssetsLoaded { .. }) {
+                            reapply_custom_skin = true;
+                        }
                         state_pump.update(cx, |st, _| apply_event(st, evt));
                     }
-                    if changed {
+                    if reapply_custom_skin {
+                        let (skin, custom) = {
+                            let st = state_pump.read(cx);
+                            (st.settings.app_skin, active_custom_theme(st))
+                        };
+                        if skin == AppSkin::Custom {
+                            apply_skin(skin, custom.as_ref(), None, cx);
+                        }
+                    }
+                    if changed && (main_visible_now || widget_flag.get() || force_notify) {
                         state_pump.update(cx, |_, cx| cx.notify());
                     }
 
                     while let Ok(cmd) = shell_rx.try_recv() {
                         match cmd {
-                            UiCommand::ShowMainWindow => win_ops.push(Win32Op::Show(MAIN_TITLE)),
+                            UiCommand::ShowMainWindow => {
+                                main_hidden_to_tray = false;
+                                runtime_shell.lock().set_main_visible(true);
+                                win_ops.push(Win32Op::Show(MAIN_TITLE));
+                            }
                             UiCommand::OpenMainPage(target) => {
+                                main_hidden_to_tray = false;
+                                runtime_shell.lock().set_main_visible(true);
                                 state_pump.update(cx, |st, cx| {
                                     st.pending_nav = Some(target);
                                     cx.notify();
@@ -411,7 +490,10 @@ fn main() -> anyhow::Result<()> {
                                 win_ops.push(Win32Op::Show(MAIN_TITLE));
                             }
                             UiCommand::CloseMainWindowToTray => {
+                                main_hidden_to_tray = true;
+                                runtime_shell.lock().set_main_visible(false);
                                 win_ops.push(Win32Op::Hide(MAIN_TITLE));
+                                win_ops.push(Win32Op::TrimWorkingSet);
                             }
                             UiCommand::ToggleWidgetWindow => {
                                 if widget_flag.get() {
@@ -427,26 +509,8 @@ fn main() -> anyhow::Result<()> {
                                     widget_flag.set(true);
                                     hidden_for_fullscreen = false;
                                 } else {
-                                    let (lay, hdr, sys, sp, sc) = {
-                                        let wcfg = &state_pump.read(cx).settings.widget;
-                                        (
-                                            wcfg.layout,
-                                            wcfg.show_header,
-                                            wcfg.show_sys_metrics,
-                                            wcfg.sparkline,
-                                            wcfg.scale_percent,
-                                        )
-                                    };
-                                    open_floating_widget(
-                                        &state_pump,
-                                        &widget_flag,
-                                        lay,
-                                        hdr,
-                                        sys,
-                                        sp,
-                                        sc,
-                                        cx,
-                                    );
+                                    let (w, h, _, _) = resolve_widget_geometry(state_pump.read(cx));
+                                    open_floating_widget(&state_pump, &widget_flag, w, h, cx);
                                     widget_init_pending = true;
                                 }
                             }
@@ -464,44 +528,54 @@ fn main() -> anyhow::Result<()> {
                                 win_ops.push(Win32Op::OpenMenu);
                             }
                             UiCommand::ResizeWidgetForLayout(lay) => {
-                                let (hdr, sys, sp, sc, corner) = {
-                                    let wcfg = &state_pump.read(cx).settings.widget;
+                                let (w, h, corner, radius, hdr, sys, sp, sc, shape_id) = {
+                                    let st = state_pump.read(cx);
+                                    let wcfg = &st.settings.widget;
+                                    let (w, h, corner, radius) =
+                                        geometry_for_layout(st, lay, wcfg.scale_percent);
                                     (
+                                        w,
+                                        h,
+                                        corner,
+                                        radius,
                                         wcfg.show_header,
                                         wcfg.show_sys_metrics,
                                         wcfg.sparkline,
                                         wcfg.scale_percent.clamp(70, 150),
-                                        wcfg.corner,
+                                        wcfg.custom_shape_id.clone(),
                                     )
                                 };
-                                let (w, h) = lay.window_size_scaled(hdr, sys, sp, sc);
-                                win_ops.push(Win32Op::ResizeAndRegion { w, h, corner });
+                                win_ops.push(Win32Op::ResizeAndRegion {
+                                    w,
+                                    h,
+                                    corner,
+                                    custom_radius_px: radius,
+                                });
                                 last_layout = lay;
                                 last_show_header = hdr;
                                 last_show_sys = sys;
                                 last_sparkline = sp;
                                 last_scale = sc;
                                 last_corner = corner;
+                                last_custom_shape_id = shape_id;
+                                last_custom_radius = radius;
                             }
                             UiCommand::SetWidgetScale(pct) => {
                                 let clamped = pct.clamp(70, 150);
-                                let (lay, hdr, sys, sp, corner) =
-                                    state_pump.update(cx, |st, cx| {
-                                        st.update_settings(cx, |s| {
-                                            s.widget.scale_percent = clamped;
-                                        });
-                                        let w = &st.settings.widget;
-                                        (
-                                            w.layout,
-                                            w.show_header,
-                                            w.show_sys_metrics,
-                                            w.sparkline,
-                                            w.corner,
-                                        )
+                                let (w, h, corner, radius) = state_pump.update(cx, |st, cx| {
+                                    st.update_settings(cx, |s| {
+                                        s.widget.scale_percent = clamped;
                                     });
-                                let (w, h) = lay.window_size_scaled(hdr, sys, sp, clamped);
-                                win_ops.push(Win32Op::ResizeAndRegion { w, h, corner });
+                                    resolve_widget_geometry(st)
+                                });
+                                win_ops.push(Win32Op::ResizeAndRegion {
+                                    w,
+                                    h,
+                                    corner,
+                                    custom_radius_px: radius,
+                                });
                                 last_scale = clamped;
+                                last_custom_radius = radius;
                             }
                             UiCommand::SetWidgetColorPreset(name) => {
                                 state_pump.update(cx, |st, cx| {
@@ -512,40 +586,135 @@ fn main() -> anyhow::Result<()> {
                             }
                             UiCommand::SetAppTheme(mode) => {
                                 state_pump.update(cx, |st, cx| {
-                                    st.update_settings(cx, |s| s.app_theme = mode);
+                                    st.update_settings(cx, |s| {
+                                        s.app_theme = mode;
+                                        s.app_skin = match mode {
+                                            speed_network_watch_core::settings::ThemeMode::Light => {
+                                                AppSkin::Paper
+                                            }
+                                            _ => AppSkin::Graphite,
+                                        };
+                                    });
                                 });
                                 apply_theme(mode, None, cx);
+                            }
+                            UiCommand::SetAppSkin(skin) => {
+                                let custom = state_pump.update(cx, |st, cx| {
+                                    st.update_settings(cx, |s| {
+                                        s.app_skin = skin;
+                                    });
+                                    active_custom_theme(st)
+                                });
+                                apply_skin(skin, custom.as_ref(), None, cx);
+                                state_pump.update(cx, |_, cx| cx.notify());
+                            }
+                            UiCommand::SelectCustomTheme(id) => {
+                                let (skin, custom) = state_pump.update(cx, |st, cx| {
+                                    let trimmed = id.trim().to_owned();
+                                    let found = st
+                                        .custom_themes
+                                        .iter()
+                                        .find(|t| t.id == trimmed)
+                                        .cloned();
+                                    let next_skin = if found.is_some() {
+                                        AppSkin::Custom
+                                    } else {
+                                        st.settings.app_skin
+                                    };
+                                    st.update_settings(cx, |s| {
+                                        s.custom_theme_id = if trimmed.is_empty() {
+                                            None
+                                        } else {
+                                            Some(trimmed)
+                                        };
+                                        s.app_skin = next_skin;
+                                    });
+                                    (next_skin, found)
+                                });
+                                apply_skin(skin, custom.as_ref(), None, cx);
+                                state_pump.update(cx, |_, cx| cx.notify());
+                            }
+                            UiCommand::SelectCustomShape(id) => {
+                                let (w, h, corner, radius, shape_id) =
+                                    state_pump.update(cx, |st, cx| {
+                                        let trimmed = id.trim().to_owned();
+                                        st.update_settings(cx, |s| {
+                                            s.widget.custom_shape_id = if trimmed.is_empty() {
+                                                None
+                                            } else {
+                                                Some(trimmed.clone())
+                                            };
+                                            s.widget.layout = WidgetLayout::Custom;
+                                        });
+                                        let (w, h, corner, radius) = resolve_widget_geometry(st);
+                                        (w, h, corner, radius, st.settings.widget.custom_shape_id.clone())
+                                    });
+                                win_ops.push(Win32Op::ResizeAndRegion {
+                                    w,
+                                    h,
+                                    corner,
+                                    custom_radius_px: radius,
+                                });
+                                last_layout = WidgetLayout::Custom;
+                                last_custom_shape_id = shape_id;
+                                last_custom_radius = radius;
                             }
                             UiCommand::MoveWidgetTo(preset) => {
                                 if !widget_flag.get() {
                                     if widget_hwnd_exists {
                                         win_ops.push(Win32Op::Show(WIDGET_TITLE));
                                     } else {
-                                        let (lay, hdr, sys, sp, sc) = {
-                                            let wcfg = &state_pump.read(cx).settings.widget;
-                                            (
-                                                wcfg.layout,
-                                                wcfg.show_header,
-                                                wcfg.show_sys_metrics,
-                                                wcfg.sparkline,
-                                                wcfg.scale_percent,
-                                            )
-                                        };
-                                        open_floating_widget(
-                                            &state_pump,
-                                            &widget_flag,
-                                            lay,
-                                            hdr,
-                                            sys,
-                                            sp,
-                                            sc,
-                                            cx,
-                                        );
+                                        let (w, h, _, _) =
+                                            resolve_widget_geometry(state_pump.read(cx));
+                                        open_floating_widget(&state_pump, &widget_flag, w, h, cx);
                                     }
                                     widget_flag.set(true);
                                 }
-                                win_ops.push(Win32Op::MovePreset(preset));
+                                let allow_overlap = {
+                                    let st = state_pump.read(cx);
+                                    st.settings.allow_taskbar_overlap || st.settings.taskbar_dock
+                                };
+                                win_ops.push(Win32Op::MovePreset {
+                                    preset,
+                                    allow_overlap,
+                                });
                                 win_ops.push(Win32Op::PersistPos);
+                            }
+                            UiCommand::SnapWidgetToTaskbar => {
+                                if !widget_flag.get() {
+                                    if widget_hwnd_exists {
+                                        win_ops.push(Win32Op::Show(WIDGET_TITLE));
+                                    } else {
+                                        let (w, h, _, _) =
+                                            resolve_widget_geometry(state_pump.read(cx));
+                                        open_floating_widget(&state_pump, &widget_flag, w, h, cx);
+                                    }
+                                    widget_flag.set(true);
+                                }
+                                state_pump.update(cx, |st, cx| {
+                                    st.update_settings(cx, |s| {
+                                        s.allow_taskbar_overlap = true;
+                                        s.taskbar_dock = true;
+                                        s.widget.always_on_top = true;
+                                    });
+                                });
+                                overlap_slot_for_pump
+                                    .store(true, std::sync::atomic::Ordering::Release);
+                                win_ops.push(Win32Op::SnapToTaskbar);
+                                win_ops.push(Win32Op::PersistPos);
+                                last_topmost = true;
+                            }
+                            UiCommand::ToggleAllowTaskbarOverlap(on) => {
+                                state_pump.update(cx, |st, cx| {
+                                    st.update_settings(cx, |s| {
+                                        s.allow_taskbar_overlap = on;
+                                        if !on {
+                                            s.taskbar_dock = false;
+                                        }
+                                    });
+                                });
+                                overlap_slot_for_pump
+                                    .store(on, std::sync::atomic::Ordering::Release);
                             }
                             UiCommand::ApplyAlwaysOnTop(on) => {
                                 win_ops.push(Win32Op::Topmost(on));
@@ -570,26 +739,37 @@ fn main() -> anyhow::Result<()> {
                                 });
                             }
                             UiCommand::SetWidgetLayout(lay) => {
-                                let (hdr, sys, sp, sc, corner) =
+                                let (w, h, corner, radius, hdr, sys, sp, sc, shape_id) =
                                     state_pump.update(cx, |st, cx| {
                                         st.update_settings(cx, |s| s.widget.layout = lay);
-                                        let w = &st.settings.widget;
+                                        let (w, h, corner, radius) = resolve_widget_geometry(st);
+                                        let wc = &st.settings.widget;
                                         (
-                                            w.show_header,
-                                            w.show_sys_metrics,
-                                            w.sparkline,
-                                            w.scale_percent.clamp(70, 150),
-                                            w.corner,
+                                            w,
+                                            h,
+                                            corner,
+                                            radius,
+                                            wc.show_header,
+                                            wc.show_sys_metrics,
+                                            wc.sparkline,
+                                            wc.scale_percent.clamp(70, 150),
+                                            wc.custom_shape_id.clone(),
                                         )
                                     });
-                                let (w, h) = lay.window_size_scaled(hdr, sys, sp, sc);
-                                win_ops.push(Win32Op::ResizeAndRegion { w, h, corner });
+                                win_ops.push(Win32Op::ResizeAndRegion {
+                                    w,
+                                    h,
+                                    corner,
+                                    custom_radius_px: radius,
+                                });
                                 last_layout = lay;
                                 last_show_header = hdr;
                                 last_show_sys = sys;
                                 last_sparkline = sp;
                                 last_scale = sc;
                                 last_corner = corner;
+                                last_custom_shape_id = shape_id;
+                                last_custom_radius = radius;
                             }
                             UiCommand::ToggleAlwaysOnTop => {
                                 let next = state_pump.update(cx, |st, cx| {
@@ -607,22 +787,34 @@ fn main() -> anyhow::Result<()> {
                                 });
                             }
                             UiCommand::ResetWidgetDefaults => {
-                                let (hdr, sys, sp, sc, corner) =
+                                let (w, h, corner, radius, hdr, sys, sp, sc, allow_overlap) =
                                     state_pump.update(cx, |st, cx| {
                                         st.update_settings(cx, |s| s.reset_widget_settings());
-                                        let w = &st.settings.widget;
+                                        let (w, h, corner, radius) = resolve_widget_geometry(st);
+                                        let wc = &st.settings.widget;
                                         (
-                                            w.show_header,
-                                            w.show_sys_metrics,
-                                            w.sparkline,
-                                            w.scale_percent.clamp(70, 150),
-                                            w.corner,
+                                            w,
+                                            h,
+                                            corner,
+                                            radius,
+                                            wc.show_header,
+                                            wc.show_sys_metrics,
+                                            wc.sparkline,
+                                            wc.scale_percent.clamp(70, 150),
+                                            st.settings.allow_taskbar_overlap
+                                                || st.settings.taskbar_dock,
                                         )
                                     });
-                                let (w, h) =
-                                    WidgetLayout::default().window_size_scaled(hdr, sys, sp, sc);
-                                win_ops.push(Win32Op::ResizeAndRegion { w, h, corner });
-                                win_ops.push(Win32Op::MovePreset(PositionPreset::NearTaskbar));
+                                win_ops.push(Win32Op::ResizeAndRegion {
+                                    w,
+                                    h,
+                                    corner,
+                                    custom_radius_px: radius,
+                                });
+                                win_ops.push(Win32Op::MovePreset {
+                                    preset: PositionPreset::NearTaskbar,
+                                    allow_overlap,
+                                });
                                 win_ops.push(Win32Op::Topmost(true));
                                 last_topmost = true;
                                 last_layout = WidgetLayout::default();
@@ -631,8 +823,90 @@ fn main() -> anyhow::Result<()> {
                                 last_sparkline = sp;
                                 last_scale = sc;
                                 last_corner = corner;
+                                last_custom_shape_id = None;
+                                last_custom_radius = radius;
+                            }
+                            UiCommand::RefreshSavedWifiProfiles => {
+                                state_pump.update(cx, |st, cx| {
+                                    st.saved_wifi_loading = true;
+                                    cx.notify();
+                                });
+                                runtime_shell
+                                    .lock()
+                                    .handle_command(UiCommand::RefreshSavedWifiProfiles);
+                            }
+                            UiCommand::HideWifiPassword { profile_name } => {
+                                state_pump.update(cx, |st, cx| {
+                                    for p in &mut st.saved_wifi_profiles {
+                                        if p.name == profile_name {
+                                            clear_profile_secrets(p, true);
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            }
+                            UiCommand::RunMultiPing(targets) => {
+                                state_pump.update(cx, |st, cx| {
+                                    st.multi_ping_running = true;
+                                    cx.notify();
+                                });
+                                runtime_shell
+                                    .lock()
+                                    .handle_command(UiCommand::RunMultiPing(targets));
+                            }
+                            UiCommand::CopyLocalIp => {
+                                let (ip_opt, lang) = {
+                                    let st = state_pump.read(cx);
+                                    let ip = st.network_info.as_ref().and_then(|n| {
+                                        n.local_ipv4.clone().or_else(|| n.local_ipv6.clone())
+                                    });
+                                    (ip, st.settings.language)
+                                };
+                                let is_id = matches!(
+                                    lang,
+                                    speed_network_watch_core::settings::Language::Id
+                                );
+                                if let Some(ip) = ip_opt {
+                                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(ip));
+                                    state_pump.update(cx, |st, cx| {
+                                        st.set_banner(
+                                            BannerKind::Info,
+                                            if is_id {
+                                                "IP lokal disalin ke clipboard."
+                                            } else {
+                                                "Local IP copied to clipboard."
+                                            },
+                                        );
+                                        cx.notify();
+                                    });
+                                } else {
+                                    state_pump.update(cx, |st, cx| {
+                                        st.set_banner(
+                                            BannerKind::Warning,
+                                            if is_id {
+                                                "IP lokal belum tersedia. Segarkan info jaringan terlebih dahulu."
+                                            } else {
+                                                "Local IP not available yet. Refresh network info first."
+                                            },
+                                        );
+                                        cx.notify();
+                                    });
+                                }
+                            }
+                            UiCommand::CheckForUpdates => {
+                                state_pump.update(cx, |st, cx| {
+                                    st.update_checking = true;
+                                    st.update_status = None;
+                                    cx.notify();
+                                });
+                                runtime_shell.lock().handle_command(UiCommand::CheckForUpdates);
                             }
                             UiCommand::QuitApplication => {
+                                state_pump.update(cx, |st, _| {
+                                    for p in &mut st.saved_wifi_profiles {
+                                        clear_profile_secrets(p, false);
+                                    }
+                                });
                                 win_ops.push(Win32Op::PersistPos);
                                 should_quit = true;
                             }
@@ -654,16 +928,28 @@ fn main() -> anyhow::Result<()> {
                     match op {
                         Win32Op::Show(title) => win32::show_window(title),
                         Win32Op::Hide(title) => win32::hide_window(title),
+                        Win32Op::TrimWorkingSet => win32::trim_working_set(),
                         Win32Op::Topmost(on) => win32::set_topmost(WIDGET_TITLE, on),
                         Win32Op::ClickThrough(on) => win32::set_click_through(WIDGET_TITLE, on),
-                        Win32Op::ResizeAndRegion { w, h, corner } => {
+                        Win32Op::ResizeAndRegion {
+                            w,
+                            h,
+                            corner,
+                            custom_radius_px,
+                        } => {
                             win32::resize_window(WIDGET_TITLE, w, h);
-                            win32::apply_widget_region(WIDGET_TITLE, w, h, corner);
+                            win32::apply_widget_region(WIDGET_TITLE, w, h, corner, custom_radius_px);
                         }
-                        Win32Op::MoveTo(x, y) => win32::move_window_to(WIDGET_TITLE, x, y),
-                        Win32Op::MovePreset(preset) => {
-                            win32::move_window_preset(WIDGET_TITLE, preset)
-                        }
+                        Win32Op::MoveTo {
+                            x,
+                            y,
+                            allow_overlap,
+                        } => win32::move_window_to(WIDGET_TITLE, x, y, allow_overlap),
+                        Win32Op::MovePreset {
+                            preset,
+                            allow_overlap,
+                        } => win32::move_window_preset(WIDGET_TITLE, preset, allow_overlap),
+                        Win32Op::SnapToTaskbar => win32::snap_widget_to_taskbar(WIDGET_TITLE),
                         Win32Op::OpenMenu => tray::open_context_menu_at_cursor(),
                         Win32Op::PersistPos => {
                             if let Some((x, y, _, _)) = win32::get_window_rect(WIDGET_TITLE) {
@@ -697,17 +983,108 @@ fn main() -> anyhow::Result<()> {
 enum Win32Op {
     Show(&'static str),
     Hide(&'static str),
+    TrimWorkingSet,
     Topmost(bool),
     ClickThrough(bool),
     ResizeAndRegion {
         w: f32,
         h: f32,
         corner: WidgetCorner,
+        custom_radius_px: Option<f32>,
     },
-    MoveTo(i32, i32),
-    MovePreset(PositionPreset),
+    MoveTo {
+        x: i32,
+        y: i32,
+        allow_overlap: bool,
+    },
+    MovePreset {
+        preset: PositionPreset,
+        allow_overlap: bool,
+    },
+    SnapToTaskbar,
     OpenMenu,
     PersistPos,
+}
+
+fn apply_initial_appearance(
+    settings: &speed_network_watch_core::settings::AppSettings,
+    custom_themes: &[speed_network_watch_core::custom_assets::CustomAppTheme],
+    cx: &mut gpui_kit::App,
+) {
+    if settings.app_skin == AppSkin::Custom {
+        let custom = settings
+            .custom_theme_id
+            .as_deref()
+            .and_then(|id| custom_themes.iter().find(|t| t.id == id));
+        apply_skin(AppSkin::Custom, custom, None, cx);
+    } else if settings.app_skin != AppSkin::Graphite {
+        apply_skin(settings.app_skin, None, None, cx);
+    } else {
+        apply_theme(settings.app_theme, None, cx);
+    }
+}
+
+fn clear_profile_secrets(
+    profile: &mut speed_network_watch_ui::state::SavedWifiProfileView,
+    reset_qr: bool,
+) {
+    if let Some(mut pw) = profile.revealed_password.take() {
+        pw.zeroize();
+    }
+    profile.qr_payload.zeroize();
+    if reset_qr {
+        profile.qr_payload = wifi_qr_payload(
+            &profile.ssid,
+            None,
+            wifi_security_from_auth(&profile.auth_algorithm),
+            false,
+        );
+    }
+}
+
+fn active_custom_theme(
+    st: &AppState,
+) -> Option<speed_network_watch_core::custom_assets::CustomAppTheme> {
+    st.settings
+        .custom_theme_id
+        .as_deref()
+        .and_then(|id| st.custom_themes.iter().find(|t| t.id == id).cloned())
+}
+
+fn resolve_widget_geometry(st: &AppState) -> (f32, f32, WidgetCorner, Option<f32>) {
+    let wcfg = &st.settings.widget;
+    geometry_for_layout(st, wcfg.layout, wcfg.scale_percent)
+}
+
+fn geometry_for_layout(
+    st: &AppState,
+    layout: WidgetLayout,
+    scale_percent: u8,
+) -> (f32, f32, WidgetCorner, Option<f32>) {
+    let wcfg = &st.settings.widget;
+    let clamped = scale_percent.clamp(70, 150);
+    if layout == WidgetLayout::Custom {
+        let shape = wcfg
+            .custom_shape_id
+            .as_deref()
+            .and_then(|id| st.custom_shapes.iter().find(|s| s.id == id))
+            .or_else(|| st.custom_shapes.first());
+        if let Some(s) = shape {
+            let scale = f32::from(clamped) / 100.0;
+            let (bw, bh) = s.window_size();
+            let w = (bw * scale).round().max(80.0);
+            let h = (bh * scale).round().max(22.0);
+            let radius = s.corner_radius as f32 * scale;
+            return (w, h, wcfg.corner, Some(radius));
+        }
+    }
+    let (w, h) = layout.window_size_scaled(
+        wcfg.show_header,
+        wcfg.show_sys_metrics,
+        wcfg.sparkline,
+        clamped,
+    );
+    (w, h, wcfg.corner, None)
 }
 
 fn sync_tray_state(settings: &speed_network_watch_core::settings::AppSettings, paused: bool) {
@@ -720,9 +1097,14 @@ fn sync_tray_state(settings: &speed_network_watch_core::settings::AppSettings, p
         .iter()
         .position(|p| p.name == settings.widget.colors.preset)
         .unwrap_or(0) as u8;
+    let app_skin_idx = AppSkin::ALL
+        .iter()
+        .position(|&s| s == settings.app_skin)
+        .unwrap_or(0) as u8;
     tray::update_menu_state(tray::TrayMenuState {
         always_on_top: settings.widget.always_on_top,
         lock_position: settings.widget.lock_position,
+        allow_taskbar_overlap: settings.allow_taskbar_overlap || settings.taskbar_dock,
         paused,
         refresh_ms: settings.widget.refresh_interval_ms,
         auto_adapter: settings.monitoring.mode == AdapterMode::Auto,
@@ -731,22 +1113,18 @@ fn sync_tray_state(settings: &speed_network_watch_core::settings::AppSettings, p
         widget_scale_pct: settings.widget.scale_percent,
         widget_preset_idx: preset_idx,
         app_theme: settings.app_theme,
+        app_skin_idx,
         language: settings.language,
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn open_floating_widget(
     state: &gpui_kit::Entity<AppState>,
     widget_open: &std::rc::Rc<std::cell::Cell<bool>>,
-    layout: WidgetLayout,
-    show_header: bool,
-    show_sys_metrics: bool,
-    sparkline: bool,
-    scale_percent: u8,
+    w: f32,
+    h: f32,
     cx: &mut gpui_kit::App,
 ) {
-    let (w, h) = layout.window_size_scaled(show_header, show_sys_metrics, sparkline, scale_percent);
     let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -779,6 +1157,7 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             usage_total_down,
             usage_total_up,
             quota_alert_percent,
+            on_battery,
         } => {
             st.tick.download_bps = download_bps;
             st.tick.upload_bps = upload_bps;
@@ -793,6 +1172,7 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             st.usage_per_adapter = usage_per_adapter;
             st.usage_total_down = usage_total_down;
             st.usage_total_up = usage_total_up;
+            st.on_battery = on_battery;
             if let Some(pct) = quota_alert_percent {
                 st.set_banner(
                     BannerKind::Warning,
@@ -812,6 +1192,10 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
         RuntimeEvent::PingFinished(p) => {
             st.ping_running = false;
             st.ping_result = Some(p);
+        }
+        RuntimeEvent::MultiPingFinished(list) => {
+            st.multi_ping_running = false;
+            st.multi_ping_results = list;
         }
         RuntimeEvent::TracerouteFinished(res) => {
             st.trace_running = false;
@@ -837,9 +1221,88 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             st.lan_scanning = false;
             st.lan_devices = list;
         }
-        RuntimeEvent::NearbyWifiUpdated(list) => {
+        RuntimeEvent::NearbyWifiUpdated { networks, note } => {
             st.wifi_scanning = false;
-            st.nearby_wifi = list;
+            st.nearby_wifi = networks;
+            st.wifi_scan_note = note;
+        }
+        RuntimeEvent::SavedWifiProfilesUpdated { profiles, error } => {
+            st.saved_wifi_loading = false;
+            for old in &mut st.saved_wifi_profiles {
+                clear_profile_secrets(old, false);
+            }
+            st.saved_wifi_profiles = profiles;
+            if let Some(err) = error {
+                st.set_banner(BannerKind::Warning, err);
+            }
+        }
+        RuntimeEvent::WifiPasswordRevealed {
+            interface_guid,
+            profile_name,
+            secret,
+            error,
+        } => {
+            let is_id = matches!(
+                st.settings.language,
+                speed_network_watch_core::settings::Language::Id
+            );
+            if let Some(err) = error {
+                st.set_banner(BannerKind::Error, err);
+            } else if let Some(sec) = secret {
+                if let Some(row) = st
+                    .saved_wifi_profiles
+                    .iter_mut()
+                    .find(|p| p.interface_guid == interface_guid && p.name == profile_name)
+                {
+                    clear_profile_secrets(row, false);
+                    let sec_kind = wifi_security_from_auth(&row.auth_algorithm);
+                    row.qr_payload = wifi_qr_payload(&row.ssid, Some(&sec), sec_kind, false);
+                    row.revealed_password = Some(sec.expose().to_owned());
+                }
+            } else {
+                st.set_banner(
+                    BannerKind::Info,
+                    if is_id {
+                        "Profil Wi-Fi ini tidak menyimpan kata sandi lokal."
+                    } else {
+                        "This Wi-Fi profile has no locally stored password."
+                    },
+                );
+            }
+        }
+        RuntimeEvent::CustomAssetsLoaded {
+            shapes,
+            themes,
+            errors,
+        } => {
+            let is_id = matches!(
+                st.settings.language,
+                speed_network_watch_core::settings::Language::Id
+            );
+            let s_len = shapes.len();
+            let t_len = themes.len();
+            let e_len = errors.len();
+            st.custom_shapes = shapes;
+            st.custom_themes = themes;
+            st.custom_asset_errors = errors;
+            st.set_banner(
+                if e_len > 0 {
+                    BannerKind::Warning
+                } else {
+                    BannerKind::Info
+                },
+                if is_id {
+                    format!("Aset kustom dimuat: {s_len} bentuk, {t_len} tema, {e_len} peringatan.")
+                } else {
+                    format!(
+                        "Custom assets loaded: {s_len} shapes, {t_len} themes, {e_len} warnings."
+                    )
+                },
+            );
+        }
+        RuntimeEvent::UpdateCheckFinished(res) => {
+            st.update_checking = false;
+            st.update_status = Some(res);
         }
         RuntimeEvent::SysMetricsUpdated {
             cpu_percent,
