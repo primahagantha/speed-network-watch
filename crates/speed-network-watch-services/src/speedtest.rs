@@ -127,10 +127,28 @@ fn push_capped_sample(buf: &mut Vec<u64>, val: u64) {
     buf.push(val);
 }
 
+/// Platform TLS: Schannel (`native-tls`) on Windows, rustls with platform verifier on Linux.
+trait PlatformTls {
+    fn use_platform_tls(self) -> Self;
+}
+
+impl PlatformTls for reqwest::ClientBuilder {
+    fn use_platform_tls(self) -> Self {
+        #[cfg(windows)]
+        {
+            self.use_native_tls()
+        }
+        #[cfg(not(windows))]
+        {
+            self.use_rustls_tls()
+        }
+    }
+}
+
 fn new_client(cfg: &SpeedTestConfig) -> Result<reqwest::Client, SpeedTestError> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_millis(cfg.request_timeout_ms))
-        .use_native_tls()
+        .use_platform_tls()
         .redirect(reqwest::redirect::Policy::limited(5))
         .pool_max_idle_per_host(4)
         .build()
@@ -775,7 +793,7 @@ pub fn rank_speedtest_sources(timeout_ms: u64) -> Vec<(SpeedTestSource, Option<f
     rt.block_on(async {
         let client = match reqwest::Client::builder()
             .connect_timeout(Duration::from_millis(timeout_ms.min(4_000)))
-            .use_native_tls()
+            .use_platform_tls()
             .redirect(reqwest::redirect::Policy::limited(3))
             .build()
         {

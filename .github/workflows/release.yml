@@ -194,7 +194,13 @@ jobs:
           $ErrorActionPreference = "Stop"
           $makensis = Get-Command makensis -ErrorAction SilentlyContinue
           if (-not $makensis) {
-            throw "makensis not found on windows-latest runner"
+            choco install nsis -y --no-progress
+            $nsisDir = "C:\Program Files (x86)\NSIS"
+            $env:PATH = "$nsisDir;$env:PATH"
+            $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          }
+          if (-not $makensis) {
+            throw "makensis not found after installing NSIS"
           }
           & makensis "/DAPP_VERSION=$env:RAW_VERSION" "scripts\installer.nsi"
           $setup = "dist\SpeedNetworkWatch-Setup-$env:RAW_VERSION-windows-x64.exe"
