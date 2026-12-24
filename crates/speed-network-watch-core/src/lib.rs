@@ -8,8 +8,12 @@
 #![forbid(unsafe_code)]
 
 pub mod adapter;
+pub mod connections;
+pub mod csv;
 pub mod dataplan;
+pub mod diagnostics;
 pub mod i18n;
+pub mod lan;
 pub mod nic_source;
 pub mod quality;
 pub mod rate;
@@ -19,4 +23,5 @@ pub mod settings;
 pub mod speedtest;
 pub mod stats;
 pub mod units;
+pub mod wifi_analyzer;
 pub mod wifi_qr;

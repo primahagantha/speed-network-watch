@@ -46,6 +46,9 @@ mod imp {
     use windows::core::w;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+    };
     use windows::Win32::UI::Shell::{
         Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
     };
@@ -54,8 +57,8 @@ mod imp {
         DispatchMessageW, GetCursorPos, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW,
         SetForegroundWindow, TrackPopupMenu, TranslateMessage, CW_USEDEFAULT, HICON, HMENU,
         HWND_MESSAGE, IDI_APPLICATION, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
-        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_LBUTTONDBLCLK,
-        WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_HOTKEY,
+        WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
     };
 
     use super::TrayMenuState;
@@ -84,6 +87,8 @@ mod imp {
     const CMD_REF_500: usize = 2001;
     const CMD_REF_1000: usize = 2002;
     const CMD_REF_2000: usize = 2003;
+    const CMD_REF_5000: usize = 2004;
+    const HOTKEY_TOGGLE_WIDGET: i32 = 9001;
 
     const CMD_MODE_AUTO: usize = 2101;
     const CMD_MODE_ALL: usize = 2102;
@@ -204,6 +209,14 @@ mod imp {
                 show_context_menu(hwnd);
                 LRESULT(0)
             }
+            WM_HOTKEY => {
+                if wparam.0 as i32 == HOTKEY_TOGGLE_WIDGET {
+                    if let Some(tx) = TRAY_TX.get() {
+                        let _ = tx.try_send(UiCommand::ToggleWidgetWindow);
+                    }
+                }
+                LRESULT(0)
+            }
             WM_DESTROY => {
                 let nid = NOTIFYICONDATAW {
                     cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -211,8 +224,9 @@ mod imp {
                     uID: TRAY_UID,
                     ..Default::default()
                 };
-                // SAFETY: `hwnd` and `TRAY_UID` match the icon registered by `NIM_ADD`.
+                // SAFETY: `hwnd` and `TRAY_UID` match the icon and hotkey registered by this thread.
                 unsafe {
+                    let _ = UnregisterHotKey(Some(hwnd), HOTKEY_TOGGLE_WIDGET);
                     let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
                     PostQuitMessage(0);
                 }
@@ -404,6 +418,12 @@ mod imp {
                     p(&tr("Hemat (2 dtk)", "Slow (2 s)")),
                 );
                 let _ = AppendMenuW(
+                    sub_ref,
+                    checked_flag(st.refresh_ms == 5_000),
+                    CMD_REF_5000,
+                    p(&tr("Hemat Baterai (5 dtk)", "Battery Saver (5 s)")),
+                );
+                let _ = AppendMenuW(
                     menu,
                     MF_POPUP,
                     sub_ref.0 as usize,
@@ -525,6 +545,7 @@ mod imp {
             CMD_REF_500 => UiCommand::SetRefreshIntervalMs(500),
             CMD_REF_1000 => UiCommand::SetRefreshIntervalMs(1_000),
             CMD_REF_2000 => UiCommand::SetRefreshIntervalMs(2_000),
+            CMD_REF_5000 => UiCommand::SetRefreshIntervalMs(5_000),
             CMD_MODE_AUTO => UiCommand::SetAdapterMode(AdapterMode::Auto),
             CMD_MODE_ALL => UiCommand::SetAdapterMode(AdapterMode::All),
             CMD_ADAPTERS_PAGE => UiCommand::OpenMainPage(NavTarget::AdapterConfig),
@@ -593,6 +614,13 @@ mod imp {
             };
             copy_tip(&mut nid.szTip, "Speed Network Watch");
             let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+            // Global shortcut Ctrl+Alt+W toggles the floating speed widget (best-effort if unbound).
+            let _ = RegisterHotKey(
+                Some(hwnd),
+                HOTKEY_TOGGLE_WIDGET,
+                MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                u32::from(b'W'),
+            );
 
             let mut msg = MSG::default();
             while windows::Win32::UI::WindowsAndMessaging::GetMessageW(&mut msg, None, 0, 0)

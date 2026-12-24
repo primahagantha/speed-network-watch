@@ -6,7 +6,7 @@
 
 <p align="center">
   Real-time Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit written in Rust and GPUI.<br />
-  One 20.18 MB executable. Free, open source, zero telemetry, zero paywalls, zero WebView2.
+  One 20.78 MB executable. Free, open source, zero telemetry, zero paywalls, zero WebView2.
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml"><img src="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
-  <a href="release-gate.json"><img src="https://img.shields.io/badge/version-v0.1.0-0F766E.svg" alt="Version v0.1.0" /></a>
+  <a href="release-gate.json"><img src="https://img.shields.io/badge/version-v0.2.0-0F766E.svg" alt="Version v0.2.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-334155.svg" alt="MIT or Apache-2.0 license" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-115E59.svg" alt="Windows 10 and 11 x64" />
   <img src="https://img.shields.io/badge/telemetry-none-065F46.svg" alt="No telemetry" />
@@ -35,7 +35,7 @@ Many Windows bandwidth meters lock floating layouts or quota alerts behind subsc
 
 ### Option 1: Windows Setup EXE (Recommended, no Admin prompt)
 
-Run `dist/SpeedNetworkWatch-Setup-0.1.0-windows-x64.exe` (built locally from [`scripts/installer.nsi`](scripts/installer.nsi)). It installs per-user into `%LOCALAPPDATA%\Programs\SpeedNetworkWatch`, creates Start Menu and Desktop shortcuts, and registers a standard uninstaller in Apps & Features.
+Run `dist/SpeedNetworkWatch-Setup-0.2.0-windows-x64.exe` (built locally from [`scripts/installer.nsi`](scripts/installer.nsi)). It installs per-user into `%LOCALAPPDATA%\Programs\SpeedNetworkWatch`, creates Start Menu and Desktop shortcuts, and registers a standard uninstaller in Apps & Features.
 
 To rebuild the installer locally after installing [NSIS](https://nsis.sourceforge.io/):
 
@@ -112,10 +112,10 @@ Measured on Windows x64 (`rustc 1.99.0`, release build with thin LTO and `codege
 
 | Metric | Measured Value |
 | :--- | :--- |
-| Release executable | **20.18 MB** (`21,160,960` bytes) |
+| Release executable | **20.78 MB** (`21,789,184` bytes) |
 | Third-party runtime DLLs | **0** (Windows OS DLLs only; `dumpbin /dependents` verified) |
-| Live WorkingSet RAM (3 s post-launch, `--no-widget`) | **69.79 MB** |
-| Startup CPU (first 3 s) | **0.33 s** |
+| Live WorkingSet RAM (4 s post-launch, `--no-widget`) | **70.18 MB** |
+| Startup CPU (first 4 s) | **0.44 s** |
 | Headless `--self-test` wall time | **872 ms** (69 NICs, 32 Up, Wi-Fi + `sysinfo` checked) |
 | Live `GetIfTable2` snapshot | **1.42 ms** (0.14% of a 1 s polling cycle) |
 | Steady-state `RateTracker::update` (69 NICs) | **10.26 us** |

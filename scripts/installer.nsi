@@ -5,7 +5,7 @@
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !define APP_VERSION "0.2.0"
 !endif
 
 !define APP_NAME "Speed Network Watch"
@@ -78,7 +78,7 @@ Section "Install" SecMain
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
-  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" 20709
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" 21404
 SectionEnd
 
 Section "Uninstall"

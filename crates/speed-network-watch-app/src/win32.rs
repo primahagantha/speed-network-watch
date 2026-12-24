@@ -7,7 +7,7 @@ pub mod imp {
     use speed_network_watch_core::settings::{PositionPreset, WidgetCorner};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, RECT,
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, POINT, RECT,
     };
     use windows::Win32::Graphics::Gdi::{
         CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn,
@@ -16,15 +16,17 @@ pub mod imp {
     use windows::Win32::System::Console::{AllocConsole, AttachConsole, ATTACH_PARENT_PROCESS};
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
-    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows::Win32::UI::Shell::{
+        SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, GetForegroundWindow, GetWindowLongW, GetWindowRect, SendMessageW,
+        FindWindowW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
         SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, SystemParametersInfoW,
-        GWL_STYLE, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, SPI_GETWORKAREA, SWP_FRAMECHANGED,
+        GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SPI_GETWORKAREA, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW,
-        SW_SHOWNORMAL, WM_NCLBUTTONDOWN, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_POPUP,
-        WS_THICKFRAME,
+        SW_SHOWNORMAL, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        WS_POPUP, WS_THICKFRAME,
     };
 
     fn wide_nul(s: &str) -> Vec<u16> {
@@ -125,18 +127,59 @@ pub mod imp {
         }
     }
 
+    /// Synchronous pointer-tracking drag with a 4 px deadzone so double-click keeps working cleanly
+    /// and frameless `WS_POPUP` widgets move smoothly at ~120 Hz without relying on `HTCAPTION`.
     pub fn begin_drag(title: &str) {
-        if let Some(hwnd) = find_window_by_title(title) {
-            // SAFETY: `ReleaseCapture` + `WM_NCLBUTTONDOWN/HTCAPTION` hands window dragging directly to Windows DWM.
-            unsafe {
-                let _ = ReleaseCapture();
-                let _ = SendMessageW(
-                    hwnd,
-                    WM_NCLBUTTONDOWN,
-                    Some(windows::Win32::Foundation::WPARAM(HTCAPTION as usize)),
-                    None,
-                );
+        let Some(hwnd) = find_window_by_title(title) else {
+            return;
+        };
+        let Some((win_x, win_y, win_w, win_h)) = get_window_rect(title) else {
+            return;
+        };
+        let mut start = POINT::default();
+        // SAFETY: `start` is valid writable stack storage for `GetCursorPos`.
+        if unsafe { GetCursorPos(&mut start) }.is_err() {
+            return;
+        }
+        let wa = work_area();
+        let mut dragging = false;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
+            // SAFETY: `GetAsyncKeyState` queries the live physical left mouse button state.
+            let down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } as u16 & 0x8000 != 0;
+            if !down {
+                break;
             }
+            let mut cur = POINT::default();
+            // SAFETY: `cur` is valid writable stack storage for `GetCursorPos`.
+            if unsafe { GetCursorPos(&mut cur) }.is_ok() {
+                let dx = cur.x - start.x;
+                let dy = cur.y - start.y;
+                if !dragging && (dx.abs() >= 4 || dy.abs() >= 4) {
+                    dragging = true;
+                }
+                if dragging {
+                    let mut nx = win_x + dx;
+                    let mut ny = win_y + dy;
+                    if let Some(area) = wa {
+                        nx = nx.clamp(area.left, (area.right - win_w).max(area.left));
+                        ny = ny.clamp(area.top, (area.bottom - win_h).max(area.top));
+                    }
+                    // SAFETY: moves our owned widget HWND strictly within work-area bounds without resize or focus theft.
+                    unsafe {
+                        let _ = SetWindowPos(
+                            hwnd,
+                            None,
+                            nx,
+                            ny,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(8));
         }
     }
 
@@ -280,8 +323,43 @@ pub mod imp {
         move_window_to(title, x, y);
     }
 
-    /// Returns true if another app occupies the full bounds of its monitor (games, video players).
+    /// Toggles click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED`) on the floating widget so clicks pass through to apps behind it.
+    pub fn set_click_through(title: &str, enabled: bool) {
+        let Some(hwnd) = find_window_by_title(title) else {
+            return;
+        };
+        // SAFETY: updates only extended hit-test style bits on our owned popup widget HWND.
+        unsafe {
+            let cur = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let bits = WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0;
+            let desired = if enabled {
+                cur | bits
+            } else {
+                cur & !WS_EX_TRANSPARENT.0
+            };
+            if desired != cur {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, desired as i32);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+
+    /// Returns true if another app occupies fullscreen (checked first via `SHQueryUserNotificationState`).
     pub fn is_fullscreen_other_app(main_title: &str, widget_title: &str) -> bool {
+        // SAFETY: parameterless query returning the Windows shell fullscreen/presentation state.
+        if let Ok(state) = unsafe { SHQueryUserNotificationState() } {
+            if state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_BUSY {
+                return true;
+            }
+        }
         // SAFETY: `GetForegroundWindow` returns the current foreground HWND or null.
         let fg = unsafe { GetForegroundWindow() };
         if fg.0.is_null() {
@@ -406,6 +484,7 @@ pub mod imp {
     }
     pub fn move_window_to(_title: &str, _x: i32, _y: i32) {}
     pub fn move_window_preset(_title: &str, _preset: PositionPreset) {}
+    pub fn set_click_through(_title: &str, _enabled: bool) {}
     pub fn is_fullscreen_other_app(_main_title: &str, _widget_title: &str) -> bool {
         false
     }

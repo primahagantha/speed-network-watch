@@ -36,6 +36,27 @@ impl ProcessMonitor {
         (self.sys.total_memory(), self.sys.used_memory())
     }
 
+    /// Lightweight global CPU% and RAM% snapshot for optional floating widget metrics.
+    pub fn system_usage_pct(&mut self) -> (f32, f32) {
+        self.sys.refresh_cpu_usage();
+        self.sys.refresh_memory();
+        let cpu = self.sys.global_cpu_usage().clamp(0.0, 100.0);
+        let total = self.sys.total_memory().max(1) as f64;
+        let used = self.sys.used_memory() as f64;
+        let ram = ((used / total) * 100.0).clamp(0.0, 100.0) as f32;
+        (cpu, ram)
+    }
+
+    /// Returns a map of PID -> process name for annotating active TCP/UDP sockets.
+    pub fn pid_name_map(&mut self) -> std::collections::HashMap<u32, String> {
+        self.sys.refresh_processes(ProcessesToUpdate::All, true);
+        self.sys
+            .processes()
+            .iter()
+            .map(|(pid, p)| (pid.as_u32(), p.name().to_string_lossy().into_owned()))
+            .collect()
+    }
+
     /// Refreshes all processes and returns top `limit` sorted by resident memory descending.
     /// Call periodically (>= 500 ms apart) on a worker thread so CPU deltas have a baseline.
     pub fn refresh(&mut self, limit: usize) -> Vec<ProcessEntry> {

@@ -18,7 +18,7 @@ use super::units::SpeedUnit;
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_MONTHLY_LIMIT_BYTES: u64 = 500_000_000_000; // 500 GB decimal
-pub const REFRESH_PRESETS_MS: [u32; 3] = [500, 1_000, 2_000];
+pub const REFRESH_PRESETS_MS: [u32; 4] = [500, 1_000, 2_000, 5_000];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -62,23 +62,38 @@ impl WidgetLayout {
     /// Ideal window dimensions `(width, height)` in logical pixels for each widget shape.
     pub fn window_size(self) -> (f32, f32) {
         match self {
-            WidgetLayout::TwoRow => (182.0, 74.0),
-            WidgetLayout::OneRow => (258.0, 44.0),
-            WidgetLayout::Mini => (148.0, 44.0),
-            WidgetLayout::SplitCard => (248.0, 78.0),
-            WidgetLayout::TaskbarStrip => (240.0, 34.0),
-            WidgetLayout::GraphCard => (264.0, 108.0),
+            WidgetLayout::TwoRow => (212.0, 70.0),
+            WidgetLayout::OneRow => (264.0, 44.0),
+            WidgetLayout::Mini => (152.0, 44.0),
+            WidgetLayout::SplitCard => (256.0, 78.0),
+            WidgetLayout::TaskbarStrip => (256.0, 34.0),
+            WidgetLayout::GraphCard => (272.0, 108.0),
         }
     }
 
-    /// Window dimensions including space for the optional top header bar.
+    /// Window dimensions including optional top header bar and bottom CPU/RAM strip.
     pub fn window_size_with_header(self, show_header: bool) -> (f32, f32) {
-        let (w, h) = self.window_size();
+        self.window_size_with_options(show_header, false)
+    }
+
+    pub fn window_size_with_options(self, show_header: bool, show_sys_metrics: bool) -> (f32, f32) {
+        let (mut w, mut h) = self.window_size();
         if show_header && !matches!(self, WidgetLayout::TaskbarStrip) {
-            (w.max(176.0), h + 22.0)
-        } else {
-            (w, h)
+            h += 22.0;
         }
+        if show_sys_metrics {
+            if matches!(self, WidgetLayout::TaskbarStrip) {
+                w += 108.0;
+            } else {
+                h += 20.0;
+            }
+        }
+        let min_w = if show_header || show_sys_metrics {
+            w.max(182.0)
+        } else {
+            w
+        };
+        (min_w, h)
     }
 }
 
@@ -302,6 +317,8 @@ pub struct WidgetSettings {
     pub refresh_interval_ms: u32,
     pub always_on_top: bool,
     pub lock_position: bool,
+    pub click_through_when_locked: bool,
+    pub show_sys_metrics: bool,
     pub keep_in_taskbar: bool,
     pub hide_in_fullscreen: bool,
     pub fade: FadeSettings,
@@ -331,6 +348,8 @@ impl Default for WidgetSettings {
             refresh_interval_ms: 1_000,
             always_on_top: true,
             lock_position: false,
+            click_through_when_locked: false,
+            show_sys_metrics: false,
             keep_in_taskbar: false,
             hide_in_fullscreen: true,
             fade: FadeSettings::default(),
@@ -640,6 +659,8 @@ mod tests {
         assert_eq!(snap_refresh(749), 500);
         assert_eq!(snap_refresh(750), 500); // ties resolve to the first (smaller) preset in REFRESH_PRESETS_MS
         assert_eq!(snap_refresh(1_500), 1_000); // 1000 is nearer (500 ms vs 500 ms -> first is 1000)
-        assert_eq!(snap_refresh(10_000), 2_000);
+        assert_eq!(snap_refresh(10_000), 5_000);
+        assert_eq!(snap_refresh(3_000), 2_000);
+        assert_eq!(snap_refresh(4_000), 5_000);
     }
 }

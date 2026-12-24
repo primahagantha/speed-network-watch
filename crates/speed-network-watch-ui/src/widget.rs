@@ -251,7 +251,9 @@ fn render_widget_surface_with_header(
         bars
     };
 
-    let (pw, ph) = w.layout.window_size_with_header(w.show_header);
+    let (pw, ph) = w
+        .layout
+        .window_size_with_options(w.show_header, w.show_sys_metrics);
     let mut root = div().flex().flex_col().overflow_hidden();
     root = if preview {
         root.w(px(pw)).h(px(ph))
@@ -259,15 +261,24 @@ fn render_widget_surface_with_header(
         root.size_full()
     };
 
+    let click_through_preview = preview && w.lock_position && w.click_through_when_locked;
     if !w.colors.transparent_background {
         root = root
             .bg(rgb(bg_hex))
             .border_1()
-            .border_color(rgb(border_hex));
+            .border_color(rgb(if click_through_preview {
+                p.warning
+            } else {
+                border_hex
+            }));
     } else {
         root = root.bg(rgb(bg_hex));
     }
-    root = apply_corner(root, w.corner).opacity(effective_opacity);
+    root = apply_corner(root, w.corner).opacity(if click_through_preview {
+        effective_opacity.min(0.75)
+    } else {
+        effective_opacity
+    });
 
     if let Some(header) = top_header {
         root = root.child(header);
@@ -306,9 +317,20 @@ fn render_widget_surface_with_header(
             } else {
                 make_speed_row(down_sym, dl_num, dl_unit, down_hex, font_size)
             };
-            body = body.px_3().py_1().gap(px(2.)).child(first).child(second);
             if w.sparkline {
-                body = body.child(div().pt(px(2.)).child(spark_row(12.0)));
+                body = body.px_3().py_1().child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().flex_col().gap(px(2.)).child(first).child(second))
+                        .child(div().w(px(72.)).child(spark_row(30.0))),
+                );
+            } else {
+                body = body.px_3().py_1().gap(px(2.)).child(first).child(second);
             }
         }
         WidgetLayout::OneRow => {
@@ -340,13 +362,21 @@ fn render_widget_surface_with_header(
                 MiniValue::Upload => (s.tick.upload_bps, up_hex, up_sym),
             };
             let (num, u) = split_speed_parts(val, w.speed_unit, w.decimals, w.show_units);
-            body = body.items_center().px_3().child(make_speed_pair(
-                sym,
-                num,
-                u,
-                color,
-                font_size + 1.0,
-            ));
+            body = body.items_center().px_3().child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(div().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(rgb(
+                        if s.monitoring_paused {
+                            p.warning
+                        } else {
+                            p.success
+                        },
+                    )))
+                    .child(make_speed_pair(sym, num, u, color, font_size + 1.0)),
+            );
         }
         WidgetLayout::SplitCard => {
             let dl_cell = div()
@@ -400,11 +430,27 @@ fn render_widget_surface_with_header(
                 .justify_between()
                 .gap_2()
                 .px_3();
-            body = body.child(if w.download_first {
+            let row = if w.download_first {
                 row.child(dl).child(sep).child(ul)
             } else {
                 row.child(ul).child(sep).child(dl)
-            });
+            };
+            let row = if w.show_sys_metrics {
+                row.child(div().w(px(1.)).h(px(14.)).bg(rgb(border_hex)))
+                    .child(
+                        div()
+                            .font_family(UI_FONT)
+                            .text_size(px(10.))
+                            .text_color(rgb(muted_hex))
+                            .child(format!(
+                                "CPU {:.0}%  RAM {:.0}%",
+                                s.cpu_percent, s.ram_percent
+                            )),
+                    )
+            } else {
+                row
+            };
+            body = body.child(row);
         }
         WidgetLayout::GraphCard => {
             let top = div()
@@ -428,7 +474,28 @@ fn render_widget_surface_with_header(
         }
     }
 
-    root.child(body)
+    let root = root.child(body);
+    if w.show_sys_metrics && !matches!(w.layout, WidgetLayout::TaskbarStrip) {
+        root.child(
+            div()
+                .w_full()
+                .px_3()
+                .pb(px(3.))
+                .pt(px(2.))
+                .border_t_1()
+                .border_color(rgb(border_hex))
+                .flex()
+                .flex_row()
+                .justify_between()
+                .font_family(UI_FONT)
+                .text_size(px(10.))
+                .text_color(rgb(muted_hex))
+                .child(format!("CPU {:.0}%", s.cpu_percent))
+                .child(format!("RAM {:.0}%", s.ram_percent)),
+        )
+    } else {
+        root
+    }
 }
 
 impl Render for FloatingWidgetView {
@@ -502,7 +569,7 @@ impl Render for FloatingWidgetView {
 
         let surface = render_widget_surface_with_header(&s, &p, false, top_header);
 
-        // Drag anywhere on the widget surface, double-click opens Home, right-click opens full menu.
+        // Drag anywhere on the widget surface (synchronous 4 px deadzone), double-click opens Home, right-click opens full menu.
         surface
             .when_else_cursor(locked)
             .on_mouse_down(
@@ -510,9 +577,9 @@ impl Render for FloatingWidgetView {
                 cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _w, cx| {
                     let st = this.state.clone();
                     if ev.click_count >= 2 {
-                        st.update(cx, |s, _| s.send(UiCommand::ShowMainWindow));
+                        st.read(cx).send(UiCommand::ShowMainWindow);
                     } else if !locked {
-                        st.update(cx, |s, _| s.send(UiCommand::BeginWidgetDrag));
+                        st.read(cx).send(UiCommand::BeginWidgetDrag);
                     }
                 }),
             )

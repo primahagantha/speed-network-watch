@@ -118,12 +118,16 @@ fn main() -> anyhow::Result<()> {
     sync_tray_state(&initial_settings, false);
 
     let sink = Arc::new(move |cmd: UiCommand| match cmd {
+        UiCommand::BeginWidgetDrag => {
+            // Run synchronous pointer drag immediately (zero 80 ms channel lag!), then queue position persistence.
+            win32::begin_drag(WIDGET_TITLE);
+            let _ = shell_tx.try_send(UiCommand::BeginWidgetDrag);
+        }
         UiCommand::ShowMainWindow
         | UiCommand::OpenMainPage(_)
         | UiCommand::CloseMainWindowToTray
         | UiCommand::ToggleWidgetWindow
         | UiCommand::CloseWidgetWindow
-        | UiCommand::BeginWidgetDrag
         | UiCommand::OpenWidgetContextMenu
         | UiCommand::ResizeWidgetForLayout(_)
         | UiCommand::MoveWidgetTo(_)
@@ -149,16 +153,19 @@ fn main() -> anyhow::Result<()> {
             gpui_kit::init(cx);
             apply_theme(initial_settings.app_theme, None, cx);
 
-            let (usage_days, usage_total_down, usage_total_up) =
-                runtime_for_pump.lock().initial_usage_days();
+            let usage = runtime_for_pump.lock().initial_usage_data();
             let initial_history = runtime_for_pump.lock().initial_test_history();
+            let initial_outages = runtime_for_pump.lock().initial_outages();
 
             let state = cx.new(move |_| {
                 let mut st = AppState::new(initial_settings.clone(), sink.clone());
-                st.usage_days = usage_days;
-                st.usage_total_down = usage_total_down;
-                st.usage_total_up = usage_total_up;
+                st.usage_days = usage.days;
+                st.usage_hourly = usage.hourly;
+                st.usage_per_adapter = usage.per_adapter;
+                st.usage_total_down = usage.total_down;
+                st.usage_total_up = usage.total_up;
                 st.test_history = initial_history;
+                st.outage_log = initial_outages;
                 if let Some(crash_view) = initial_crash.clone() {
                     st.set_banner(
                         BannerKind::Warning,
@@ -190,7 +197,14 @@ fn main() -> anyhow::Result<()> {
             let widget_open = std::rc::Rc::new(std::cell::Cell::new(false));
             if open_widget {
                 let wcfg = &state.read(cx).settings.widget;
-                open_floating_widget(&state, &widget_open, wcfg.layout, wcfg.show_header, cx);
+                open_floating_widget(
+                    &state,
+                    &widget_open,
+                    wcfg.layout,
+                    wcfg.show_header,
+                    wcfg.show_sys_metrics,
+                    cx,
+                );
             }
 
             // Kick off initial background Network Info + Wi-Fi + Activity Log snapshots.
@@ -209,7 +223,12 @@ fn main() -> anyhow::Result<()> {
             let mut last_topmost = state.read(cx).settings.widget.always_on_top;
             let mut last_layout = state.read(cx).settings.widget.layout;
             let mut last_show_header = state.read(cx).settings.widget.show_header;
+            let mut last_show_sys = state.read(cx).settings.widget.show_sys_metrics;
             let mut last_corner = state.read(cx).settings.widget.corner;
+            let mut last_click_through = {
+                let wcfg = &state.read(cx).settings.widget;
+                wcfg.lock_position && wcfg.click_through_when_locked
+            };
             let mut hidden_for_fullscreen = false;
             let mut tick_counter: u32 = 0;
             let executor = cx.background_executor().clone();
@@ -223,26 +242,32 @@ fn main() -> anyhow::Result<()> {
                         desired_topmost,
                         desired_layout,
                         desired_header,
+                        desired_sys,
                         desired_corner,
+                        desired_click_through,
                         hide_fs,
                         locked_x,
                         locked_y,
                     ) = {
                         let st = state_pump.read(cx);
+                        let wcfg = &st.settings.widget;
                         (
-                            st.settings.widget.always_on_top,
-                            st.settings.widget.layout,
-                            st.settings.widget.show_header,
-                            st.settings.widget.corner,
-                            st.settings.widget.hide_in_fullscreen,
-                            st.settings.widget.position.locked_x,
-                            st.settings.widget.position.locked_y,
+                            wcfg.always_on_top,
+                            wcfg.layout,
+                            wcfg.show_header,
+                            wcfg.show_sys_metrics,
+                            wcfg.corner,
+                            wcfg.lock_position && wcfg.click_through_when_locked,
+                            wcfg.hide_in_fullscreen,
+                            wcfg.position.locked_x,
+                            wcfg.position.locked_y,
                         )
                     };
                     if widget_init_pending && win32::find_window_by_title(WIDGET_TITLE).is_some() {
-                        let (w, h) = desired_layout.window_size_with_header(desired_header);
+                        let (w, h) = desired_layout.window_size_with_options(desired_header, desired_sys);
                         win32::resize_window(WIDGET_TITLE, w, h);
                         win32::apply_widget_region(WIDGET_TITLE, w, h, desired_corner);
+                        win32::set_click_through(WIDGET_TITLE, desired_click_through);
                         if let (Some(x), Some(y)) = (locked_x, locked_y) {
                             win32::move_window_to(WIDGET_TITLE, x, y);
                         } else {
@@ -252,22 +277,31 @@ fn main() -> anyhow::Result<()> {
                         last_topmost = desired_topmost;
                         last_layout = desired_layout;
                         last_show_header = desired_header;
+                        last_show_sys = desired_sys;
                         last_corner = desired_corner;
+                        last_click_through = desired_click_through;
                         widget_init_pending = false;
                     } else if win32::find_window_by_title(WIDGET_TITLE).is_some() {
                         if desired_topmost != last_topmost {
                             win32::set_topmost(WIDGET_TITLE, desired_topmost);
                             last_topmost = desired_topmost;
                         }
+                        if desired_click_through != last_click_through {
+                            win32::set_click_through(WIDGET_TITLE, desired_click_through);
+                            last_click_through = desired_click_through;
+                        }
                         if desired_layout != last_layout
                             || desired_header != last_show_header
+                            || desired_sys != last_show_sys
                             || desired_corner != last_corner
                         {
-                            let (w, h) = desired_layout.window_size_with_header(desired_header);
+                            let (w, h) =
+                                desired_layout.window_size_with_options(desired_header, desired_sys);
                             win32::resize_window(WIDGET_TITLE, w, h);
                             win32::apply_widget_region(WIDGET_TITLE, w, h, desired_corner);
                             last_layout = desired_layout;
                             last_show_header = desired_header;
+                            last_show_sys = desired_sys;
                             last_corner = desired_corner;
                         }
                     }
@@ -325,11 +359,18 @@ fn main() -> anyhow::Result<()> {
                                     widget_flag.set(true);
                                     hidden_for_fullscreen = false;
                                 } else {
-                                    let (lay, hdr) = {
+                                    let (lay, hdr, sys) = {
                                         let wcfg = &state_pump.read(cx).settings.widget;
-                                        (wcfg.layout, wcfg.show_header)
+                                        (wcfg.layout, wcfg.show_header, wcfg.show_sys_metrics)
                                     };
-                                    open_floating_widget(&state_pump, &widget_flag, lay, hdr, cx);
+                                    open_floating_widget(
+                                        &state_pump,
+                                        &widget_flag,
+                                        lay,
+                                        hdr,
+                                        sys,
+                                        cx,
+                                    );
                                     widget_init_pending = true;
                                 }
                             }
@@ -339,7 +380,7 @@ fn main() -> anyhow::Result<()> {
                                 widget_flag.set(false);
                             }
                             UiCommand::BeginWidgetDrag => {
-                                win32::begin_drag(WIDGET_TITLE);
+                                // Drag already completed synchronously in `sink`; persist final resting coordinates.
                                 persist_widget_pos(&state_pump, cx);
                             }
                             UiCommand::OpenWidgetContextMenu => {
@@ -348,22 +389,23 @@ fn main() -> anyhow::Result<()> {
                                 tray::open_context_menu_at_cursor();
                             }
                             UiCommand::ResizeWidgetForLayout(lay) => {
-                                let (hdr, corner) = {
+                                let (hdr, sys, corner) = {
                                     let wcfg = &state_pump.read(cx).settings.widget;
-                                    (wcfg.show_header, wcfg.corner)
+                                    (wcfg.show_header, wcfg.show_sys_metrics, wcfg.corner)
                                 };
-                                let (w, h) = lay.window_size_with_header(hdr);
+                                let (w, h) = lay.window_size_with_options(hdr, sys);
                                 win32::resize_window(WIDGET_TITLE, w, h);
                                 win32::apply_widget_region(WIDGET_TITLE, w, h, corner);
                                 last_layout = lay;
                                 last_show_header = hdr;
+                                last_show_sys = sys;
                                 last_corner = corner;
                             }
                             UiCommand::MoveWidgetTo(preset) => {
                                 if !widget_flag.get() {
-                                    let (lay, hdr) = {
+                                    let (lay, hdr, sys) = {
                                         let wcfg = &state_pump.read(cx).settings.widget;
-                                        (wcfg.layout, wcfg.show_header)
+                                        (wcfg.layout, wcfg.show_header, wcfg.show_sys_metrics)
                                     };
                                     if win32::find_window_by_title(WIDGET_TITLE).is_some() {
                                         win32::show_window(WIDGET_TITLE);
@@ -373,6 +415,7 @@ fn main() -> anyhow::Result<()> {
                                             &widget_flag,
                                             lay,
                                             hdr,
+                                            sys,
                                             cx,
                                         );
                                     }
@@ -506,9 +549,10 @@ fn open_floating_widget(
     widget_open: &std::rc::Rc<std::cell::Cell<bool>>,
     layout: WidgetLayout,
     show_header: bool,
+    show_sys_metrics: bool,
     cx: &mut gpui_kit::App,
 ) {
-    let (w, h) = layout.window_size_with_header(show_header);
+    let (w, h) = layout.window_size_with_options(show_header, show_sys_metrics);
     let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -536,6 +580,8 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             fell_back,
             adapters,
             usage_days,
+            usage_hourly,
+            usage_per_adapter,
             usage_total_down,
             usage_total_up,
             quota_alert_percent,
@@ -549,6 +595,8 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             st.push_speed_sample(download_bps, upload_bps, interval_ms);
             st.adapters = adapters;
             st.usage_days = usage_days;
+            st.usage_hourly = usage_hourly;
+            st.usage_per_adapter = usage_per_adapter;
             st.usage_total_down = usage_total_down;
             st.usage_total_up = usage_total_up;
             if let Some(pct) = quota_alert_percent {
@@ -571,6 +619,41 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             st.ping_running = false;
             st.ping_result = Some(p);
         }
+        RuntimeEvent::TracerouteFinished(res) => {
+            st.trace_running = false;
+            match res {
+                Ok(hops) => st.trace_hops = hops,
+                Err(err) => st.set_banner(BannerKind::Error, format!("Lacak rute gagal: {err}")),
+            }
+        }
+        RuntimeEvent::DnsBenchFinished(list) => {
+            st.dns_running = false;
+            st.dns_results = list;
+        }
+        RuntimeEvent::HealthCheckFinished { verdict, outages } => {
+            st.health_running = false;
+            st.health_verdict = Some(verdict);
+            st.outage_log = outages;
+        }
+        RuntimeEvent::ConnectionsUpdated(list) => {
+            st.connections_loading = false;
+            st.connections = list;
+        }
+        RuntimeEvent::LanDevicesUpdated(list) => {
+            st.lan_scanning = false;
+            st.lan_devices = list;
+        }
+        RuntimeEvent::NearbyWifiUpdated(list) => {
+            st.wifi_scanning = false;
+            st.nearby_wifi = list;
+        }
+        RuntimeEvent::SysMetricsUpdated {
+            cpu_percent,
+            ram_percent,
+        } => {
+            st.cpu_percent = cpu_percent;
+            st.ram_percent = ram_percent;
+        }
         RuntimeEvent::ProcessesUpdated {
             rows,
             total_mem,
@@ -586,6 +669,8 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
         }
         RuntimeEvent::UsageCleared => {
             st.usage_days.clear();
+            st.usage_hourly.clear();
+            st.usage_per_adapter.clear();
             st.usage_total_down = 0;
             st.usage_total_up = 0;
             st.set_banner(BannerKind::Info, "Riwayat pemakaian berhasil dihapus.");

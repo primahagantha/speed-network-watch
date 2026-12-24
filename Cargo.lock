@@ -6459,7 +6459,7 @@ dependencies = [
 
 [[package]]
 name = "speed-network-watch-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -6488,7 +6488,7 @@ dependencies = [
 
 [[package]]
 name = "speed-network-watch-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6498,7 +6498,7 @@ dependencies = [
 
 [[package]]
 name = "speed-network-watch-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6512,7 +6512,7 @@ dependencies = [
 
 [[package]]
 name = "speed-network-watch-services"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossbeam-channel",
  "dirs 6.0.0",
@@ -6534,7 +6534,7 @@ dependencies = [
 
 [[package]]
 name = "speed-network-watch-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gpui-kit",
  "qrcode",

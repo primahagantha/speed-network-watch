@@ -31,6 +31,10 @@ impl DailyUsage {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageHistory {
     pub days: Vec<DailyUsage>,
+    #[serde(default)]
+    pub hourly: Vec<DailyUsage>,
+    #[serde(default)]
+    pub per_adapter: std::collections::BTreeMap<String, (u64, u64)>,
 }
 
 #[derive(Debug, Default)]
@@ -89,6 +93,53 @@ impl UsageTracker {
         }
         self.last_totals = Some((rx_total, tx_total));
         self.prune(retention_days);
+    }
+
+    /// Records optional hourly (`YYYY-MM-DDTHH`) and adapter/profile breakdown alongside daily usage.
+    pub fn observe_extended(
+        &mut self,
+        today: &str,
+        hour_key: &str,
+        profile_label: &str,
+        rx_total: u64,
+        tx_total: u64,
+        retention_days: u32,
+    ) {
+        let prev = self.last_totals;
+        self.observe(today, rx_total, tx_total, retention_days);
+        if let Some((prx, ptx)) = prev {
+            let drx = rx_total.saturating_sub(prx);
+            let dtx = tx_total.saturating_sub(ptx);
+            if drx > 0 || dtx > 0 {
+                if let Some(last) = self.history.hourly.iter_mut().find(|h| h.date == hour_key) {
+                    last.download_bytes = last.download_bytes.saturating_add(drx);
+                    last.upload_bytes = last.upload_bytes.saturating_add(dtx);
+                } else {
+                    self.history.hourly.push(DailyUsage {
+                        date: hour_key.to_owned(),
+                        download_bytes: drx,
+                        upload_bytes: dtx,
+                    });
+                    self.history.hourly.sort_by(|a, b| a.date.cmp(&b.date));
+                    if self.history.hourly.len() > 48 {
+                        let drop_n = self.history.hourly.len() - 48;
+                        self.history.hourly.drain(0..drop_n);
+                    }
+                }
+                let key = if profile_label.trim().is_empty() {
+                    "Auto".to_owned()
+                } else {
+                    profile_label.trim().to_owned()
+                };
+                if self.history.per_adapter.len() < 24
+                    || self.history.per_adapter.contains_key(&key)
+                {
+                    let entry = self.history.per_adapter.entry(key).or_insert((0, 0));
+                    entry.0 = entry.0.saturating_add(drx);
+                    entry.1 = entry.1.saturating_add(dtx);
+                }
+            }
+        }
     }
 
     pub fn prune(&mut self, retention_days: u32) {
@@ -153,6 +204,29 @@ impl TestHistory {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct OutageLog {
+    pub entries: Vec<speed_network_watch_core::diagnostics::OutageRecord>,
+}
+
+impl OutageLog {
+    pub fn load_from_file(path: &Path) -> Self {
+        fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn push(&mut self, entry: speed_network_watch_core::diagnostics::OutageRecord) {
+        self.entries.insert(0, entry);
+        self.entries.truncate(100);
+    }
+
+    pub fn save_to_file(&self, path: &Path) -> Result<PathBuf, AtomicIoError> {
+        atomic_write_json(path, self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +268,7 @@ mod tests {
             download_bps: 125_000,
             upload_bps: 62_500,
             ping_ms: Some(10.0),
+            loaded_ping_ms: None,
             jitter_ms: Some(1.0),
             packet_loss_pct: Some(0.0),
             server_label: "unit-test".to_owned(),

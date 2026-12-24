@@ -7,14 +7,16 @@
 use std::ffi::c_void;
 use std::ptr;
 
+use speed_network_watch_core::wifi_analyzer::{freq_khz_to_band_channel, NearbyWifi};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::NetworkManagement::WiFi::{
     dot11_phy_type_dmg, dot11_phy_type_dsss, dot11_phy_type_eht, dot11_phy_type_erp,
     dot11_phy_type_fhss, dot11_phy_type_he, dot11_phy_type_hrdsss, dot11_phy_type_ht,
     dot11_phy_type_irbaseband, dot11_phy_type_ofdm, dot11_phy_type_vht,
     wlan_interface_state_connected, wlan_intf_opcode_current_connection, WlanCloseHandle,
-    WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanQueryInterface,
-    WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST,
+    WlanEnumInterfaces, WlanFreeMemory, WlanGetNetworkBssList, WlanOpenHandle, WlanQueryInterface,
+    WLAN_BSS_ENTRY, WLAN_BSS_LIST, WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO,
+    WLAN_INTERFACE_INFO_LIST,
 };
 
 use crate::facade::PlatformError;
@@ -180,6 +182,95 @@ pub fn query_wifi_status() -> Result<Vec<WifiInterfaceStatus>, PlatformError> {
         out.push(query_interface(client_guard.0, info));
     }
     Ok(out)
+}
+
+const MAX_BSS_ENTRIES: u32 = 256;
+
+/// Reads cached nearby Wi-Fi BSSID entries (channel, band, signal %, RSSI dBm) without Admin rights.
+pub fn scan_nearby_wifi() -> Result<Vec<NearbyWifi>, PlatformError> {
+    let mut negotiated: u32 = 0;
+    let mut client = HANDLE::default();
+    // SAFETY: valid out-parameters for `WlanOpenHandle`.
+    let rc = unsafe { WlanOpenHandle(2, None, &mut negotiated, &mut client) };
+    if rc != 0 || client.is_invalid() {
+        return Err(PlatformError::Os(format!(
+            "WlanOpenHandle failed with code {rc}"
+        )));
+    }
+    let client_guard = WlanClient(client);
+
+    let mut list_ptr: *mut WLAN_INTERFACE_INFO_LIST = ptr::null_mut();
+    // SAFETY: `client_guard.0` is live; output guarded by `WlanMem`.
+    let enum_rc = unsafe { WlanEnumInterfaces(client_guard.0, None, &mut list_ptr) };
+    if enum_rc != 0 || list_ptr.is_null() {
+        return Err(PlatformError::Os(format!(
+            "WlanEnumInterfaces failed with code {enum_rc}"
+        )));
+    }
+    let _list_guard = WlanMem(list_ptr.cast::<c_void>());
+
+    // SAFETY: `dwNumberOfItems` bounded defensively; `InterfaceInfo` is a flexible array tail.
+    let if_count = unsafe { (*list_ptr).dwNumberOfItems }.min(MAX_WIFI_INTERFACES);
+    // SAFETY: pointer points to contiguous `WLAN_INTERFACE_INFO` entries inside `_list_guard`.
+    let first_if =
+        unsafe { ptr::addr_of!((*list_ptr).InterfaceInfo) as *const WLAN_INTERFACE_INFO };
+
+    let mut nets = Vec::new();
+    for i in 0..if_count as usize {
+        // SAFETY: `i < if_count` inside valid list allocation.
+        let info = unsafe { &*first_if.add(i) };
+        let mut bss_ptr: *mut WLAN_BSS_LIST = ptr::null_mut();
+        // SAFETY: `info.InterfaceGuid` is valid; output buffer owned by `WlanMem`.
+        let bss_rc = unsafe {
+            WlanGetNetworkBssList(
+                client_guard.0,
+                &info.InterfaceGuid,
+                None,
+                windows::Win32::NetworkManagement::WiFi::dot11_BSS_type_any,
+                false,
+                None,
+                &mut bss_ptr,
+            )
+        };
+        if bss_rc != 0 || bss_ptr.is_null() {
+            continue;
+        }
+        let _bss_guard = WlanMem(bss_ptr.cast::<c_void>());
+        // SAFETY: bounded entry count within `_bss_guard`.
+        let count = unsafe { (*bss_ptr).dwNumberOfItems }.min(MAX_BSS_ENTRIES);
+        // SAFETY: flexible array member start inside `WLAN_BSS_LIST`.
+        let first_bss =
+            unsafe { ptr::addr_of!((*bss_ptr).wlanBssEntries) as *const WLAN_BSS_ENTRY };
+        for j in 0..count as usize {
+            // SAFETY: `j < count` within valid BSS buffer.
+            let bss = unsafe { &*first_bss.add(j) };
+            let ssid_len = (bss.dot11Ssid.uSSIDLength as usize).min(bss.dot11Ssid.ucSSID.len());
+            let ssid = if ssid_len == 0 {
+                "(Tersembunyi)".to_owned()
+            } else {
+                String::from_utf8_lossy(&bss.dot11Ssid.ucSSID[..ssid_len]).into_owned()
+            };
+            let bssid = bss
+                .dot11Bssid
+                .iter()
+                .map(|b| format!("{b:02X}"))
+                .collect::<Vec<_>>()
+                .join(":");
+            let freq_khz = bss.ulChCenterFrequency;
+            let (band, channel) = freq_khz_to_band_channel(freq_khz);
+            nets.push(NearbyWifi {
+                ssid,
+                bssid,
+                signal_pct: bss.uLinkQuality.min(100),
+                rssi_dbm: bss.lRssi,
+                freq_khz,
+                band: band.to_owned(),
+                channel,
+            });
+        }
+    }
+    nets.sort_by_key(|a| std::cmp::Reverse(a.signal_pct));
+    Ok(nets)
 }
 
 #[cfg(test)]

@@ -16,9 +16,13 @@ pub(crate) mod autostart;
 #[cfg(windows)]
 pub(crate) mod dpapi;
 #[cfg(windows)]
+pub(crate) mod lan;
+#[cfg(windows)]
 pub(crate) mod network_info;
 #[cfg(windows)]
 pub(crate) mod ping;
+#[cfg(windows)]
+pub(crate) mod sockets;
 #[cfg(windows)]
 pub(crate) mod wlan;
 

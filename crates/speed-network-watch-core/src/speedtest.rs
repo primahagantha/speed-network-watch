@@ -59,6 +59,8 @@ pub struct SpeedTestProgress {
     pub average_bps: u64,
     pub best_bps: u64,
     pub ping_ms: Option<f64>,
+    #[serde(default)]
+    pub loaded_ping_ms: Option<f64>,
     pub jitter_ms: Option<f64>,
     pub packet_loss_pct: Option<f64>,
 }
@@ -73,6 +75,7 @@ impl Default for SpeedTestProgress {
             average_bps: 0,
             best_bps: 0,
             ping_ms: None,
+            loaded_ping_ms: None,
             jitter_ms: None,
             packet_loss_pct: None,
         }
@@ -87,6 +90,8 @@ pub struct SpeedTestResult {
     pub download_bps: u64,
     pub upload_bps: u64,
     pub ping_ms: Option<f64>,
+    #[serde(default)]
+    pub loaded_ping_ms: Option<f64>,
     pub jitter_ms: Option<f64>,
     pub packet_loss_pct: Option<f64>,
     pub server_label: String,

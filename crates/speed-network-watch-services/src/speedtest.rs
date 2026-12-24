@@ -180,9 +180,37 @@ async fn run_async(
         state.progress.ping_ms = None;
     }
 
-    // ---- Phase 2: Download ----
+    // ---- Phase 2: Download (with concurrent loaded-latency / bufferbloat probe) ----
     let mut download_bps = 0u64;
+    let mut loaded_rtts: Vec<f64> = Vec::new();
     if !state.cancelled {
+        let probe_client = client.clone();
+        let probe_url = down_base.clone();
+        let probe_cancel = cancel.clone();
+        let probe_handle = tokio::spawn(async move {
+            let mut samples = Vec::new();
+            for _ in 0..6 {
+                tokio::select! {
+                    _ = probe_cancel.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_millis(650)) => {}
+                }
+                let t0 = Instant::now();
+                let u = format!("{probe_url}?bytes=1&nc={}", next_nonce());
+                let req = probe_client
+                    .get(&u)
+                    .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                    .header(reqwest::header::ACCEPT_ENCODING, "identity")
+                    .send();
+                if let Ok(Ok(resp)) = tokio::time::timeout(Duration::from_millis(2_500), req).await
+                {
+                    if resp.status().is_success() {
+                        samples.push(t0.elapsed().as_secs_f64() * 1_000.0);
+                    }
+                }
+            }
+            samples
+        });
+
         let phase_start = Instant::now();
         let mut total_bytes: u64 = 0;
         let mut after_bytes: u64 = 0;
@@ -313,6 +341,11 @@ async fn run_async(
             after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
         );
         state.best_download_bps = download_bps;
+        probe_handle.abort();
+        if let Ok(samples) = probe_handle.await {
+            loaded_rtts = samples;
+        }
+        state.progress.loaded_ping_ms = mean_f64(&loaded_rtts);
     }
 
     // ---- Phase 3: Upload ----
@@ -474,6 +507,7 @@ async fn run_async(
         download_bps,
         upload_bps,
         ping_ms: state.progress.ping_ms,
+        loaded_ping_ms: state.progress.loaded_ping_ms,
         jitter_ms: state.progress.jitter_ms,
         packet_loss_pct: state.progress.packet_loss_pct,
         server_label,

@@ -26,4 +26,10 @@ Honest status tracker mapping [`product-spec.md`](product-spec.md) to the actual
 | Autostart (`HKCU\...\Run`, zero Admin) | - | Done | - | Wired | Done | Synced from `SaveSettings` in `runtime.rs` |
 | DPAPI `protect`/`unprotect` + `zeroize` `SecretString` | Done | Done | - | - | Pending | Ready for sensitive local storage |
 | Screen Capture (PNG/JPEG/BMP, multi-monitor) | - | - | - | - | Pending | Planned after core desktop shell lands |
+| Active Connections (TCP/UDP Netstat) | Done | Done | Wired | Wired | Done | `GetExtendedTcpTable`/`GetExtendedUdpTable`, no Admin, mapped to PID name + filters |
+| Native Traceroute & DNS Benchmark | Done | Done | - | Wired | Done | `IcmpSendEcho2` TTL 1..20 + RFC 1035 UDP/53 timer across Cloudflare/Google/Quad9/ISP |
+| Router-vs-ISP Health Check & Outage Log | Done | Done | Done | Wired | Done | Parallel gateway vs `1.1.1.1` probe + persistent `outages.json` |
+| Wi-Fi Channel Analyzer & LAN Device Scanner | Done | Done | - | Wired | Done | `WlanGetNetworkBssList` + `GetIpNetTable2` + offline OUI lookup + `New` tagging |
+| Click-Through, Fullscreen Auto-Hide, Mini CPU/RAM, Hotkey | Done | - | Wired | Wired | Done | `WS_EX_TRANSPARENT`, `SHQueryUserNotificationState`, `Ctrl+Alt+W`, `5 s` Battery Saver |
+| Usage Stats (Hourly, Per-Connection, Windows Total, CSV Export) | Done | - | Done | Wired | Done | `2×2` KPI grid, 30-day estimate, formula-safe RFC 4180 CSV export |
 | NSIS installer + portable ZIP | - | - | - | - | Done | Per-user `scripts/installer.nsi` (NSIS 3.13) + portable ZIP + `SHA256SUMS.txt` |

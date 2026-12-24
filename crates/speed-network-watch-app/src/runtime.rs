@@ -12,14 +12,21 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, Receiver, Sender};
 use parking_lot::Mutex;
+use speed_network_watch_core::connections::SocketEntry;
+use speed_network_watch_core::csv::{format_test_history_csv, format_usage_csv};
 use speed_network_watch_core::dataplan::{CivilDate, DataPlanUsage};
+use speed_network_watch_core::diagnostics::{
+    evaluate_router_vs_isp, DnsBenchResult, HealthStatus, HealthVerdict, OutageRecord, TraceHop,
+};
+use speed_network_watch_core::lan::{mark_new_devices, LanDevice};
 use speed_network_watch_core::selection::AdapterMode;
 use speed_network_watch_core::settings::AppSettings;
 use speed_network_watch_core::speedtest::{SpeedTestConfig, SpeedTestProgress, SpeedTestResult};
-use speed_network_watch_core::units::format_bytes_iec;
+use speed_network_watch_core::units::format_bytes_decimal;
+use speed_network_watch_core::wifi_analyzer::NearbyWifi;
 use speed_network_watch_core::wifi_qr::{wifi_qr_payload, WifiSecurity};
 use speed_network_watch_services::config::ConfigOverrides;
-use speed_network_watch_services::history::{TestHistory, UsageTracker};
+use speed_network_watch_services::history::{OutageLog, TestHistory, UsageTracker};
 use speed_network_watch_services::processes::{ProcessEntry, ProcessMonitor};
 use speed_network_watch_services::sampler::{SamplerService, SystemClock, TickOutcome};
 use speed_network_watch_services::settings_store;
@@ -31,6 +38,7 @@ use speed_network_watch_ui::state::{
 
 const USAGE_FILE: &str = "usage.json";
 const TEST_HISTORY_FILE: &str = "test-history.json";
+const OUTAGES_FILE: &str = "outages.json";
 const USAGE_PERSIST_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Events pushed from background workers to the GPUI UI pump.
@@ -45,6 +53,8 @@ pub enum RuntimeEvent {
         fell_back: bool,
         adapters: Vec<AdapterRow>,
         usage_days: Vec<(String, u64, u64)>,
+        usage_hourly: Vec<(String, u64, u64)>,
+        usage_per_adapter: Vec<(String, u64, u64)>,
         usage_total_down: u64,
         usage_total_up: u64,
         quota_alert_percent: Option<u32>,
@@ -55,6 +65,19 @@ pub enum RuntimeEvent {
         wifi_note: Option<String>,
     },
     PingFinished(PingView),
+    TracerouteFinished(Result<Vec<TraceHop>, String>),
+    DnsBenchFinished(Vec<DnsBenchResult>),
+    HealthCheckFinished {
+        verdict: HealthVerdict,
+        outages: Vec<OutageRecord>,
+    },
+    ConnectionsUpdated(Vec<SocketEntry>),
+    LanDevicesUpdated(Vec<LanDevice>),
+    NearbyWifiUpdated(Vec<NearbyWifi>),
+    SysMetricsUpdated {
+        cpu_percent: f32,
+        ram_percent: f32,
+    },
     ProcessesUpdated {
         rows: Vec<ProcessRow>,
         total_mem: u64,
@@ -79,6 +102,8 @@ pub struct AppRuntime {
     events_tx: Sender<RuntimeEvent>,
     settings: Arc<Mutex<AppSettings>>,
     test_history: Arc<Mutex<TestHistory>>,
+    outage_log: Arc<Mutex<OutageLog>>,
+    known_lan_macs: Arc<Mutex<std::collections::HashSet<String>>>,
     active_cancel: Arc<Mutex<Option<CancellationToken>>>,
     watching_processes: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
@@ -89,6 +114,14 @@ pub struct AppRuntime {
     last_autostart: Arc<Mutex<bool>>,
 }
 
+pub struct UsageSnapshot {
+    pub days: Vec<(String, u64, u64)>,
+    pub hourly: Vec<(String, u64, u64)>,
+    pub per_adapter: Vec<(String, u64, u64)>,
+    pub total_down: u64,
+    pub total_up: u64,
+}
+
 impl AppRuntime {
     pub fn start(config_dir: PathBuf, initial_settings: AppSettings) -> Self {
         let overrides = ConfigOverrides::from_process_env();
@@ -96,6 +129,10 @@ impl AppRuntime {
         let settings = Arc::new(Mutex::new(initial_settings.clone()));
         let history_path = config_dir.join(TEST_HISTORY_FILE);
         let test_history = Arc::new(Mutex::new(TestHistory::load_from_file(&history_path)));
+        let outage_log = Arc::new(Mutex::new(OutageLog::load_from_file(
+            &config_dir.join(OUTAGES_FILE),
+        )));
+        let known_lan_macs = Arc::new(Mutex::new(std::collections::HashSet::new()));
         let active_cancel = Arc::new(Mutex::new(None));
         let watching_processes = Arc::new(AtomicBool::new(false));
         let paused = Arc::new(AtomicBool::new(false));
@@ -114,6 +151,7 @@ impl AppRuntime {
             ),
             spawn_process_worker(
                 Arc::clone(&watching_processes),
+                Arc::clone(&settings),
                 events_tx.clone(),
                 Arc::clone(&stop),
             ),
@@ -125,6 +163,8 @@ impl AppRuntime {
             events_tx,
             settings,
             test_history,
+            outage_log,
+            known_lan_macs,
             active_cancel,
             watching_processes,
             paused,
@@ -145,7 +185,11 @@ impl AppRuntime {
         self.test_history.lock().entries.clone()
     }
 
-    pub fn initial_usage_days(&self) -> (Vec<(String, u64, u64)>, u64, u64) {
+    pub fn initial_outages(&self) -> Vec<OutageRecord> {
+        self.outage_log.lock().entries.clone()
+    }
+
+    pub fn initial_usage_data(&self) -> UsageSnapshot {
         let tracker = UsageTracker::load_from_file(&self.config_dir.join(USAGE_FILE));
         let days = tracker
             .history
@@ -153,11 +197,25 @@ impl AppRuntime {
             .iter()
             .map(|d| (d.date.clone(), d.download_bytes, d.upload_bytes))
             .collect();
-        (
+        let hourly = tracker
+            .history
+            .hourly
+            .iter()
+            .map(|d| (d.date.clone(), d.download_bytes, d.upload_bytes))
+            .collect();
+        let per_adapter = tracker
+            .history
+            .per_adapter
+            .iter()
+            .map(|(k, (d, u))| (k.clone(), *d, *u))
+            .collect();
+        UsageSnapshot {
             days,
-            tracker.total_download_bytes(),
-            tracker.total_upload_bytes(),
-        )
+            hourly,
+            per_adapter,
+            total_down: tracker.total_download_bytes(),
+            total_up: tracker.total_upload_bytes(),
+        }
     }
 
     pub fn handle_command(&self, cmd: UiCommand) {
@@ -232,6 +290,195 @@ impl AppRuntime {
                         })
                         .collect();
                     let _ = tx.try_send(RuntimeEvent::LogsUpdated(entries));
+                });
+            }
+            UiCommand::RefreshConnections => {
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let mut rows =
+                        speed_network_watch_platform::active_connections().unwrap_or_default();
+                    let mut mon = ProcessMonitor::new();
+                    let names = mon.pid_name_map();
+                    for r in &mut rows {
+                        r.process_name = names
+                            .get(&r.pid)
+                            .cloned()
+                            .unwrap_or_else(|| format!("PID {}", r.pid));
+                    }
+                    rows.sort_by(|a, b| {
+                        a.process_name
+                            .cmp(&b.process_name)
+                            .then_with(|| a.local_port.cmp(&b.local_port))
+                    });
+                    rows.truncate(250);
+                    let _ = tx.try_send(RuntimeEvent::ConnectionsUpdated(rows));
+                });
+            }
+            UiCommand::RunTraceroute(target) => {
+                let tx = self.events_tx.clone();
+                tracing::info!(target = %target, "running traceroute");
+                thread::spawn(move || {
+                    let res = speed_network_watch_platform::traceroute_host(&target, 20, 1_000)
+                        .map_err(|e| e.to_string());
+                    let _ = tx.try_send(RuntimeEvent::TracerouteFinished(res));
+                });
+            }
+            UiCommand::RunDnsBenchmark => {
+                let tx = self.events_tx.clone();
+                tracing::info!("running DNS benchmark");
+                thread::spawn(move || {
+                    let mut servers = vec![
+                        ("Cloudflare".to_owned(), "1.1.1.1".to_owned()),
+                        ("Google".to_owned(), "8.8.8.8".to_owned()),
+                        ("Quad9".to_owned(), "9.9.9.9".to_owned()),
+                    ];
+                    if let Ok(info) = speed_network_watch_platform::network_info() {
+                        for dns in info.dns_servers.into_iter().take(2) {
+                            if dns.parse::<std::net::Ipv4Addr>().is_ok()
+                                && !servers.iter().any(|(_, ip)| ip == &dns)
+                            {
+                                servers.push(("DNS Lokal/ISP".to_owned(), dns));
+                            }
+                        }
+                    }
+                    let out =
+                        speed_network_watch_platform::dns_benchmark(&servers, "example.com", 1_500);
+                    let _ = tx.try_send(RuntimeEvent::DnsBenchFinished(out));
+                });
+            }
+            UiCommand::RunHealthCheck => {
+                let tx = self.events_tx.clone();
+                let outages = Arc::clone(&self.outage_log);
+                let out_path = self.config_dir.join(OUTAGES_FILE);
+                tracing::info!("running router vs ISP health check");
+                thread::spawn(move || {
+                    let gw = speed_network_watch_platform::network_info()
+                        .ok()
+                        .and_then(|n| n.default_gateway);
+                    let r_res = gw.as_deref().map(execute_ping);
+                    let i_res = execute_ping("1.1.1.1");
+                    let verdict = evaluate_router_vs_isp(
+                        gw,
+                        r_res.as_ref().and_then(|r| r.avg_ms),
+                        r_res.as_ref().map(|r| r.loss_percent),
+                        i_res.target.clone(),
+                        i_res.avg_ms,
+                        Some(i_res.loss_percent),
+                    );
+                    let list = {
+                        let mut guard = outages.lock();
+                        if verdict.status != HealthStatus::Healthy {
+                            guard.push(OutageRecord {
+                                started_at: jiff::Timestamp::now().to_string(),
+                                target: i_res.target.clone(),
+                                note: verdict
+                                    .summary(speed_network_watch_core::settings::Language::Id),
+                            });
+                            let _ = guard.save_to_file(&out_path);
+                        }
+                        guard.entries.clone()
+                    };
+                    let _ = tx.try_send(RuntimeEvent::HealthCheckFinished {
+                        verdict,
+                        outages: list,
+                    });
+                });
+            }
+            UiCommand::ScanLanDevices => {
+                let tx = self.events_tx.clone();
+                let known = Arc::clone(&self.known_lan_macs);
+                thread::spawn(move || {
+                    let mut list =
+                        speed_network_watch_platform::scan_lan_devices().unwrap_or_default();
+                    let mut guard = known.lock();
+                    mark_new_devices(&mut list, &guard);
+                    for d in &list {
+                        guard.insert(d.mac.to_ascii_uppercase());
+                    }
+                    let _ = tx.try_send(RuntimeEvent::LanDevicesUpdated(list));
+                });
+            }
+            UiCommand::ScanNearbyWifi => {
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let list = speed_network_watch_platform::nearby_wifi().unwrap_or_default();
+                    let _ = tx.try_send(RuntimeEvent::NearbyWifiUpdated(list));
+                });
+            }
+            UiCommand::ExportUsageCsv => {
+                let dir = self.config_dir.clone();
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let res = (|| -> Result<PathBuf, std::io::Error> {
+                        let exports = dir.join("exports");
+                        fs::create_dir_all(&exports)?;
+                        let tracker = UsageTracker::load_from_file(&dir.join(USAGE_FILE));
+                        let days: Vec<_> = tracker
+                            .history
+                            .days
+                            .iter()
+                            .map(|d| (d.date.clone(), d.download_bytes, d.upload_bytes))
+                            .collect();
+                        let hourly: Vec<_> = tracker
+                            .history
+                            .hourly
+                            .iter()
+                            .map(|d| (d.date.clone(), d.download_bytes, d.upload_bytes))
+                            .collect();
+                        let per_adapter: Vec<_> = tracker
+                            .history
+                            .per_adapter
+                            .iter()
+                            .map(|(k, (d, u))| (k.clone(), *d, *u))
+                            .collect();
+                        let stamp = jiff::Timestamp::now().as_second();
+                        let path = exports.join(format!("usage-{stamp}.csv"));
+                        fs::write(&path, format_usage_csv(&days, &hourly, &per_adapter))?;
+                        Ok(path)
+                    })();
+                    match res {
+                        Ok(p) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("CSV pemakaian tersimpan: {}", p.display()),
+                                is_error: false,
+                            });
+                        }
+                        Err(err) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Gagal ekspor CSV: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    }
+                });
+            }
+            UiCommand::ExportHistoryCsv => {
+                let dir = self.config_dir.clone();
+                let history = self.test_history.lock().entries.clone();
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let res = (|| -> Result<PathBuf, std::io::Error> {
+                        let exports = dir.join("exports");
+                        fs::create_dir_all(&exports)?;
+                        let stamp = jiff::Timestamp::now().as_second();
+                        let path = exports.join(format!("speedtest-{stamp}.csv"));
+                        fs::write(&path, format_test_history_csv(&history))?;
+                        Ok(path)
+                    })();
+                    match res {
+                        Ok(p) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("CSV riwayat tes tersimpan: {}", p.display()),
+                                is_error: false,
+                            });
+                        }
+                        Err(err) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Gagal ekspor CSV: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    }
                 });
             }
             UiCommand::SetWatchingProcesses(watching) => {
@@ -508,7 +755,7 @@ fn spawn_sampler(
                 let interval_ms = current_settings
                     .widget
                     .refresh_interval_ms
-                    .clamp(500, 2_000);
+                    .clamp(500, 5_000);
 
                 if paused.load(Ordering::Acquire) {
                     thread::sleep(Duration::from_millis(120));
@@ -532,8 +779,20 @@ fn spawn_sampler(
                         .map(|d| d.total_bytes())
                         .unwrap_or(0);
                     if current_settings.monitoring.history_enabled {
-                        tracker.observe(
+                        let now_sec = jiff::Timestamp::now().as_second();
+                        let hour_of_day = (now_sec.div_euclid(3_600)).rem_euclid(24);
+                        let hour_key = format!("{}T{hour_of_day:02}", today.key());
+                        let profile = outcome
+                            .adapters
+                            .iter()
+                            .filter(|a| outcome.selection.selected_ids.contains(&a.id))
+                            .map(|a| a.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" + ");
+                        tracker.observe_extended(
                             &today.key(),
+                            &hour_key,
+                            &profile,
                             rx_sum,
                             tx_sum,
                             current_settings.monitoring.history_retention_days,
@@ -593,6 +852,7 @@ fn spawn_sampler(
 
 fn spawn_process_worker(
     watching: Arc<AtomicBool>,
+    settings: Arc<Mutex<AppSettings>>,
     tx: Sender<RuntimeEvent>,
     stop: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
@@ -600,11 +860,19 @@ fn spawn_process_worker(
         .name("snw-processes".to_owned())
         .spawn(move || {
             let mut monitor: Option<ProcessMonitor> = None;
+            let mut last_sys_tick = Instant::now() - Duration::from_secs(5);
             while !stop.load(Ordering::Relaxed) {
-                if watching.load(Ordering::Relaxed) {
+                let want_proc = watching.load(Ordering::Relaxed);
+                let want_widget_sys = settings.lock().widget.show_sys_metrics;
+                if want_proc {
                     let mon = monitor.get_or_insert_with(ProcessMonitor::new);
                     let entries: Vec<ProcessEntry> = mon.refresh(40);
                     let (total_mem, used_mem) = mon.memory_totals();
+                    let (cpu_pct, ram_pct) = mon.system_usage_pct();
+                    let _ = tx.try_send(RuntimeEvent::SysMetricsUpdated {
+                        cpu_percent: cpu_pct,
+                        ram_percent: ram_pct,
+                    });
                     let rows = entries
                         .into_iter()
                         .map(|p| ProcessRow {
@@ -625,8 +893,17 @@ fn spawn_process_worker(
                         }
                         thread::sleep(Duration::from_millis(50));
                     }
+                } else if want_widget_sys && last_sys_tick.elapsed() >= Duration::from_secs(2) {
+                    let mon = monitor.get_or_insert_with(ProcessMonitor::new);
+                    let (cpu_pct, ram_pct) = mon.system_usage_pct();
+                    let _ = tx.try_send(RuntimeEvent::SysMetricsUpdated {
+                        cpu_percent: cpu_pct,
+                        ram_percent: ram_pct,
+                    });
+                    last_sys_tick = Instant::now();
+                    thread::sleep(Duration::from_millis(120));
                 } else {
-                    thread::sleep(Duration::from_millis(100));
+                    thread::sleep(Duration::from_millis(120));
                 }
             }
         })
@@ -688,6 +965,18 @@ fn build_tick_event(
         .iter()
         .map(|d| (d.date.clone(), d.download_bytes, d.upload_bytes))
         .collect();
+    let usage_hourly = tracker
+        .history
+        .hourly
+        .iter()
+        .map(|d| (d.date.clone(), d.download_bytes, d.upload_bytes))
+        .collect();
+    let usage_per_adapter = tracker
+        .history
+        .per_adapter
+        .iter()
+        .map(|(k, (d, u))| (k.clone(), *d, *u))
+        .collect();
 
     RuntimeEvent::Tick {
         download_bps: outcome.sample.download_bps,
@@ -698,6 +987,8 @@ fn build_tick_event(
         fell_back: outcome.selection.fell_back,
         adapters,
         usage_days,
+        usage_hourly,
+        usage_per_adapter,
         usage_total_down: tracker.total_download_bytes(),
         usage_total_up: tracker.total_upload_bytes(),
         quota_alert_percent,
@@ -831,8 +1122,8 @@ fn write_export_report(dir: &Path, history: &[SpeedTestResult]) -> Result<PathBu
     out.push_str(&format!(
         "Generated: {}\nTotal Download Tracked: {}\nTotal Upload Tracked: {}\n\n",
         jiff::Timestamp::now(),
-        format_bytes_iec(tracker.total_download_bytes()),
-        format_bytes_iec(tracker.total_upload_bytes()),
+        format_bytes_decimal(tracker.total_download_bytes()),
+        format_bytes_decimal(tracker.total_upload_bytes()),
     ));
     out.push_str("Speed Test History:\n");
     if history.is_empty() {

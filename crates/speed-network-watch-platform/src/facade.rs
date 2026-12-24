@@ -3,9 +3,13 @@
 use thiserror::Error;
 
 use crate::{NetworkInfoSnapshot, PingOutcome, WifiInterfaceStatus};
+use speed_network_watch_core::connections::SocketEntry;
+use speed_network_watch_core::diagnostics::{DnsBenchResult, TraceHop};
+use speed_network_watch_core::lan::LanDevice;
 use speed_network_watch_core::nic_source::NicSource;
 #[cfg(not(windows))]
 use speed_network_watch_core::nic_source::NicSourceError;
+use speed_network_watch_core::wifi_analyzer::NearbyWifi;
 
 #[derive(Debug, Error)]
 pub enum PlatformError {
@@ -114,6 +118,71 @@ pub fn unprotect_bytes(ciphertext: &[u8]) -> Result<Vec<u8>, PlatformError> {
     #[cfg(not(windows))]
     {
         let _ = ciphertext;
+        Err(PlatformError::UnsupportedOs)
+    }
+}
+
+pub fn active_connections() -> Result<Vec<SocketEntry>, PlatformError> {
+    #[cfg(windows)]
+    {
+        crate::sockets::query_active_connections()
+    }
+    #[cfg(not(windows))]
+    {
+        Err(PlatformError::UnsupportedOs)
+    }
+}
+
+pub fn scan_lan_devices() -> Result<Vec<LanDevice>, PlatformError> {
+    #[cfg(windows)]
+    {
+        crate::lan::scan_lan_devices()
+    }
+    #[cfg(not(windows))]
+    {
+        Err(PlatformError::UnsupportedOs)
+    }
+}
+
+pub fn traceroute_host(
+    target: &str,
+    max_hops: u8,
+    timeout_ms: u32,
+) -> Result<Vec<TraceHop>, PlatformError> {
+    #[cfg(windows)]
+    {
+        crate::ping::traceroute_host(target, max_hops, timeout_ms)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (target, max_hops, timeout_ms);
+        Err(PlatformError::UnsupportedOs)
+    }
+}
+
+pub fn dns_benchmark(
+    servers: &[(String, String)],
+    domain: &str,
+    timeout_ms: u32,
+) -> Vec<DnsBenchResult> {
+    #[cfg(windows)]
+    {
+        crate::ping::dns_benchmark(servers, domain, timeout_ms)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (servers, domain, timeout_ms);
+        Vec::new()
+    }
+}
+
+pub fn nearby_wifi() -> Result<Vec<NearbyWifi>, PlatformError> {
+    #[cfg(windows)]
+    {
+        crate::wlan::scan_nearby_wifi()
+    }
+    #[cfg(not(windows))]
+    {
         Err(PlatformError::UnsupportedOs)
     }
 }

@@ -8,6 +8,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+### Added
+- **Active Connections (TCP/UDP Netstat)** via Win32 `GetExtendedTcpTable` / `GetExtendedUdpTable` (zero Admin, zero `netstat.exe` popup), mapped to running process names with `All` / `TCP` / `UDP` / `Established` filters in **Active Process**.
+- **Native Traceroute** (`IcmpSendEcho2` TTL `1..20`), **DNS Latency Benchmark** (RFC 1035 UDP/53 queries against Cloudflare, Google, Quad9, and active ISP DNS), **Router-vs-ISP Health Check**, and persistent **Outage Log** inside **Network Tools**.
+- **Wi-Fi Channel Analyzer** (`WlanGetAvailableNetworkList` / `WlanGetNetworkBssList`, 2.4 / 5 / 6 GHz congestion bars + quietest `1/6/11` channel recommendation) and passive **LAN Device Scanner** (`GetIpNetTable2` + compact offline IEEE OUI vendor table + `New` device tagging) inside **Wi-Fi**.
+- **Speed Test Bufferbloat (Loaded Latency)**: measures ping under load (`loaded_ping_ms`) and grades A+ to F.
+- **Usage Stats v2**: live **Windows Adapter Total** (`GetIfTable2` cumulative since boot), **24-hour Hourly**, **Daily**, and **Per-Connection** tabs, 30-day usage forecast, decimal `KB`/`MB`/`GB` bar labels, and RFC 4180 **CSV Export** with formula-injection neutralization (for both Usage Stats and Test History).
+- **Smart Widget Upgrades**: **Click-Through mode** (`WS_EX_TRANSPARENT | WS_EX_LAYERED` when locked), shell fullscreen detection (`SHQueryUserNotificationState`), optional **mini CPU % / RAM % strip**, global **`Ctrl+Alt+W`** toggle hotkey, **`5 s` Battery Saver** polling preset, live status dot on `Mini Pill`, and Nano Banana side-by-side sparkline on `Two Row`.
+
+### Changed
+- Redesigned **Beranda** (Dashboard) inspired by Nano Banana UI/UX references and verified HTML prototype v2: top Router-vs-Internet health strip, side-by-side Download/Upload 48-slot hero cards, balanced 3-column bento (`Ping & Kelancaran`, `Pemakaian & Kuota` with Windows Total + 30-day estimate, `Alat Cepat` jumping directly to Sockets/Trace/DNS/LAN), and bottom widget shortcut bar.
+- Changed **Pemakaian Data** KPI layout to a clean `2×2` grid (`min_w_0` + `w_full`) to prevent right-edge clipping, and displayed `-` on `Beranda` until initial scan/metrics complete.
+
+### Fixed
+- **Widget dragging fixed**: replaced the 80 ms queued `WM_NCLBUTTONDOWN/HTCAPTION` call with an immediate synchronous `GetCursorPos` + `GetAsyncKeyState(VK_LBUTTON)` pointer tracker (4 px deadzone, work-area clamping) invoked directly from `sink`, verified live on Windows (`delta=(+180,-60) MOVED=True`).
+- Fixed `sockets.rs` `windows-0.62` `TCP_TABLE_CLASS`/`UDP_TABLE_CLASS` types, `wlan.rs` `sort_by_key` lint, and factored `UsageSnapshot` out of a 5-tuple in `runtime.rs`.
+
 ### Added
 - **6 customizable floating widget shapes** (`Two Row`, `One Row`, `Mini`, `Split Card`, `Taskbar Strip`, `Graph Card`), **6 color themes** (`Graphite`, `Paper`, `Ocean`, `Amber`, `Emerald`, `Mono`), **3 corner styles** (`Sharp`, `Rounded`, `Pill`), opacity slider presets (`60–100%`), **6 position presets** (including `Near Taskbar`), optional top header bar, live preview inside **Settings**, fullscreen auto-hide, and drag-from-anywhere persistence.
 - **Shared bilingual (`id`/`en`) Win32 right-click context menu** for both the system tray icon and the floating widget (`tray.rs`): Show/Hide, Home, Settings, Activity Log, Refresh, Pause/Resume monitoring, Always On Top, Lock Position, Widget Shape / Move To / Update Speed / Connection Mode submenus, Reset Widget, Speed Test, Data Usage, Wi-Fi Details, Running Apps, Stopwatch, About, and Exit. Zero promotional links.

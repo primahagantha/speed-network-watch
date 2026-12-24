@@ -3,9 +3,15 @@
 use std::collections::VecDeque;
 
 use gpui_kit::Context;
+use speed_network_watch_core::connections::SocketEntry;
+use speed_network_watch_core::diagnostics::{
+    DnsBenchResult, HealthVerdict, OutageRecord, TraceHop,
+};
+use speed_network_watch_core::lan::LanDevice;
 use speed_network_watch_core::selection::AdapterMode;
 use speed_network_watch_core::settings::AppSettings;
 use speed_network_watch_core::speedtest::{SpeedTestPhase, SpeedTestProgress, SpeedTestResult};
+use speed_network_watch_core::wifi_analyzer::NearbyWifi;
 
 use crate::events::{CommandSink, UiCommand};
 
@@ -134,16 +140,33 @@ pub struct AppState {
     pub last_result: Option<SpeedTestResult>,
     pub test_history: Vec<SpeedTestResult>,
     pub usage_days: Vec<(String, u64, u64)>,
+    pub usage_hourly: Vec<(String, u64, u64)>,
+    pub usage_per_adapter: Vec<(String, u64, u64)>,
     pub usage_total_down: u64,
     pub usage_total_up: u64,
     pub wifi: Vec<WifiRow>,
     pub wifi_note: Option<String>,
+    pub nearby_wifi: Vec<NearbyWifi>,
+    pub lan_devices: Vec<LanDevice>,
+    pub lan_scanning: bool,
+    pub wifi_scanning: bool,
     pub network_info: Option<NetworkInfoView>,
     pub processes: Vec<ProcessRow>,
+    pub connections: Vec<SocketEntry>,
+    pub connections_loading: bool,
     pub process_mem: (u64, u64),
+    pub cpu_percent: f32,
+    pub ram_percent: f32,
     pub ping_result: Option<PingView>,
     pub ping_running: bool,
     pub ping_target: String,
+    pub trace_hops: Vec<TraceHop>,
+    pub trace_running: bool,
+    pub dns_results: Vec<DnsBenchResult>,
+    pub dns_running: bool,
+    pub health_verdict: Option<HealthVerdict>,
+    pub health_running: bool,
+    pub outage_log: Vec<OutageRecord>,
     pub banner: Option<BannerMessage>,
     pub last_crash: Option<CrashReportView>,
     pub log_entries: Vec<LogEntryView>,
@@ -171,16 +194,33 @@ impl AppState {
             last_result: None,
             test_history: Vec::new(),
             usage_days: Vec::new(),
+            usage_hourly: Vec::new(),
+            usage_per_adapter: Vec::new(),
             usage_total_down: 0,
             usage_total_up: 0,
             wifi: Vec::new(),
             wifi_note: None,
+            nearby_wifi: Vec::new(),
+            lan_devices: Vec::new(),
+            lan_scanning: false,
+            wifi_scanning: false,
             network_info: None,
             processes: Vec::new(),
+            connections: Vec::new(),
+            connections_loading: false,
             process_mem: (0, 0),
+            cpu_percent: 0.0,
+            ram_percent: 0.0,
             ping_result: None,
             ping_running: false,
             ping_target: "1.1.1.1".to_owned(),
+            trace_hops: Vec::new(),
+            trace_running: false,
+            dns_results: Vec::new(),
+            dns_running: false,
+            health_verdict: None,
+            health_running: false,
+            outage_log: Vec::new(),
             banner: None,
             last_crash: None,
             log_entries: Vec::new(),
