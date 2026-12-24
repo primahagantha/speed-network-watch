@@ -1,6 +1,6 @@
 # Contributing to Speed Network Watch
 
-Thank you for contributing to **Speed Network Watch**! This guide covers local setup, Conventional Commits, coding standards, testing gates, and the PR/release workflow.
+Thank you for contributing to **Speed Network Watch**. This guide covers local setup, Conventional Commits, coding standards, custom themes and shapes, testing gates, and the PR/release workflow.
 
 ---
 
@@ -10,7 +10,19 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Be resp
 
 ---
 
-## 2. Development Setup
+## 2. Quickest Way to Contribute: Themes & Shapes
+
+You do not need Rust installed to share a custom floating widget layout or app skin:
+
+1. Build and check your JSON in the browser at [primahagantha.github.io/speed-network-watch/#builder](https://primahagantha.github.io/speed-network-watch/#builder).
+2. Read [`docs/customization/custom-shapes.md`](docs/customization/custom-shapes.md) or [`docs/customization/custom-themes.md`](docs/customization/custom-themes.md).
+3. Place your file under `examples/shapes/<id>.json` or `examples/themes/<id>.json` (<= 64 KB, valid UTF-8, matching `id` slug, zero external URLs or personal paths).
+4. Validate locally with `python -m json.tool <file>` and `python scripts/check-policy.py`.
+5. Open a Pull Request or use the **Submit Theme or Shape** issue template.
+
+---
+
+## 3. Rust Development Setup
 
 1. **Rust Toolchain** (`1.85+`, stable MSVC on Windows):
    ```powershell
@@ -28,7 +40,7 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Be resp
 
 ---
 
-## 3. Conventional Commits
+## 4. Conventional Commits
 
 Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/) and are validated by `.githooks/commit-msg`, `.commitlintrc.json`, and CI:
 
@@ -48,7 +60,7 @@ Commits and PR titles follow [Conventional Commits](https://www.conventionalcomm
 | `perf` | Measurable performance or allocation win | `PATCH` |
 | `security` | Security or privacy hardening | `PATCH` (or `MINOR`/`MAJOR`) |
 | `refactor` | Structural change without behavior change | none |
-| `docs` | Documentation, ADRs, specs, skills | none |
+| `docs` | Documentation, ADRs, specs, skills, examples, website | none |
 | `style` | Formatting only (`rustfmt`) | none |
 | `test` | Unit or integration tests | none |
 | `build` | Cargo/build scripts/packaging changes | none |
@@ -68,13 +80,13 @@ Commits and PR titles follow [Conventional Commits](https://www.conventionalcomm
 - `feat(widget): add idle dim fade timer with hover restore`
 - `fix(platform): guard empty WLAN interface list pointer`
 - `security(services): reject embedded credentials in speedtest base URL`
-- `docs(adr): document stable strip_prefix patch for gpui-macros`
+- `docs(repo): add custom theme and shape examples`
 
 ---
 
-## 4. Coding & Architecture Standards
+## 5. Coding & Architecture Standards
 
-1. **Respect the 5-Crate DAG**: `core` ← `{platform, services, ui}` ← `app`. No reverse or cross-layer edges.
+1. **Respect the 5-Crate DAG**: `core` <- `{platform, services, ui}` <- `app`. No reverse or cross-layer edges.
 2. **Unsafe Discipline**:
    - `core`, `services`, and `ui` keep `#![forbid(unsafe_code)]`.
    - Every `unsafe` block in `platform` (and Win32 shell files in `app`) requires a `// SAFETY:` comment explaining pointer validity, lifetime, alignment, and deallocation pairing.
@@ -85,7 +97,7 @@ Commits and PR titles follow [Conventional Commits](https://www.conventionalcomm
 4. **No Blocking on UI Thread**:
    - Never run HTTP requests, ICMP pings, WLAN queries, process scans, or disk writes inside GPUI `Render` or click handlers. Dispatch commands to worker threads and return owned snapshots via `crossbeam-channel`.
 5. **Privacy & Path Neutrality**:
-   - Never commit personal paths, usernames, drive letters, `raw/`, `LAPORAN-*.md`, `.env`, Wi-Fi keys, IP/MAC dumps, or AI session paths.
+   - Never commit personal paths, usernames (other than repo owner `primahagantha`), drive letters, `raw/`, `LAPORAN-*.md`, `.env`, Wi-Fi keys, IP/MAC dumps, or AI session paths.
    - All environment overrides live in `speed-network-watch-services/src/config.rs`.
 6. **Clean-Room & Honest Features**:
    - Implement solely from behavioral specs in `docs/spec/`. Never copy proprietary source code or decompiled output.
@@ -95,7 +107,7 @@ Commits and PR titles follow [Conventional Commits](https://www.conventionalcomm
 
 ---
 
-## 5. Verification Before Every PR
+## 6. Verification Before Every PR
 
 ```powershell
 cargo fmt --all -- --check
@@ -107,10 +119,10 @@ cargo test --workspace
 
 ---
 
-## 6. Pull Request & Release Workflow
+## 7. Pull Request & Release Workflow
 
-1. Branch from `master` (e.g., `feat/widget-fade`, `fix/ping-timeout`).
+1. Branch from `master` (e.g., `feat/widget-fade`, `fix/ping-timeout`, `docs/theme-preset`).
 2. Keep commits atomic and Conventional-Commit compliant.
-3. Run all verification commands above.
+3. Run all verification commands above (or JSON validation for example-only PRs).
 4. Fill out [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
 5. Releases are gated exclusively by `release-gate.json`. Do **not** flip `release_enabled` to `true` in routine feature PRs. See [`docs/releasing.md`](docs/releasing.md).

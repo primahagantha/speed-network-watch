@@ -1,0 +1,37 @@
+{
+    "version": "0.3.0",
+    "description": "Free, open-source native Rust + GPUI Windows network speed meter, floating widget, and diagnostics toolkit. Zero telemetry, zero paywalls.",
+    "homepage": "https://primahagantha.github.io/speed-network-watch/",
+    "license": "MIT|Apache-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/primahagantha/speed-network-watch/releases/download/v0.3.0/SpeedNetworkWatch-v0.3.0-windows-x64.zip",
+            "hash": "REPLACE_WITH_REAL_ZIP_SHA256"
+        }
+    },
+    "bin": "speed-network-watch.exe",
+    "shortcuts": [
+        [
+            "speed-network-watch.exe",
+            "Speed Network Watch"
+        ]
+    ],
+    "persist": "speed-network-watch-data",
+    "checkver": {
+        "github": "https://github.com/primahagantha/speed-network-watch"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/primahagantha/speed-network-watch/releases/download/v$version/SpeedNetworkWatch-v$version-windows-x64.zip"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS.txt"
+        }
+    },
+    "notes": [
+        "Template manifest: replace REPLACE_WITH_REAL_ZIP_SHA256 after publishing the v0.3.0 GitHub Release.",
+        "Pre-1.0 builds ship unsigned until SignPath Foundation Authenticode signing is configured. Verify SHA256SUMS.txt before running."
+    ]
+}

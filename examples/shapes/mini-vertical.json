@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "mini-vertical",
+  "name": "Mini Vertical",
+  "author": "primahagantha",
+  "description": "Compact vertical stack sized for narrow side margins and secondary portrait monitors.",
+  "width": 124,
+  "height": 94,
+  "corner_radius": 12,
+  "show_sparkline": true,
+  "show_units": true,
+  "show_cpu_ram": true,
+  "orientation": "vertical",
+  "padding_x": 10,
+  "padding_y": 8,
+  "border_width": 1,
+  "bg_opacity_percent": 94,
+  "slots": ["download", "upload", "sparkline", "cpu_ram"]
+}

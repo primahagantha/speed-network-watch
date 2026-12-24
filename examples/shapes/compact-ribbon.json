@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "compact-ribbon",
+  "name": "Compact Ribbon",
+  "author": "primahagantha",
+  "description": "Slim horizontal pill bar showing live download and upload rates without extra chrome.",
+  "width": 210,
+  "height": 30,
+  "corner_radius": 15,
+  "show_sparkline": false,
+  "show_units": true,
+  "show_cpu_ram": false,
+  "orientation": "horizontal",
+  "padding_x": 10,
+  "padding_y": 4,
+  "border_width": 1,
+  "bg_opacity_percent": 92,
+  "slots": ["download", "upload"]
+}

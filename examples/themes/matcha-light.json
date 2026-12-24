@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "matcha-light",
+  "name": "Matcha Light",
+  "author": "primahagantha",
+  "is_dark": false,
+  "background": "#F4F6F0",
+  "sidebar_bg": "#FAFCF8",
+  "card_bg": "#FFFFFF",
+  "card_alt": "#E9EFE3",
+  "active_bg": "#DCEBD9",
+  "active_fg": "#1E5631",
+  "border": "#C5D1BF",
+  "border_soft": "#DCE4D7",
+  "text": "#18211A",
+  "text_muted": "#4B594D",
+  "accent": "#2E6F40",
+  "download": "#2E6F40",
+  "upload": "#9A5B06",
+  "success": "#1E6B3A",
+  "warning": "#8A4F08",
+  "danger": "#B42318"
+}

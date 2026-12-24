@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Speed Network Watch">
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#1B1F24" stroke="#303842" stroke-width="10"/>
+  <polygon points="74,48 110,48 110,130 136,130 92,208 48,130 74,130" fill="#2DD4BF"/>
+  <polygon points="164,48 208,126 182,126 182,208 146,208 146,126 120,126" fill="#F59E0B"/>
+</svg>

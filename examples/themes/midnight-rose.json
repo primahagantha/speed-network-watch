@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "midnight-rose",
+  "name": "Midnight Rose",
+  "author": "primahagantha",
+  "is_dark": true,
+  "background": "#12101A",
+  "sidebar_bg": "#181523",
+  "card_bg": "#1E1B2B",
+  "card_alt": "#282439",
+  "active_bg": "#3B1A2E",
+  "active_fg": "#FDA4AF",
+  "border": "#36304B",
+  "border_soft": "#2A253C",
+  "text": "#F5F2FA",
+  "text_muted": "#ABA4BE",
+  "accent": "#FB7185",
+  "download": "#7DD3FC",
+  "upload": "#FCD34D",
+  "success": "#6EE7B7",
+  "warning": "#FDBA74",
+  "danger": "#FDA4AF"
+}

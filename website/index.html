@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Speed Network Watch: Native Rust Network Speed Meter for Windows</title>
+  <meta name="description" content="Free, open-source Windows network speed monitor, floating bandwidth widget, and diagnostics toolkit written in Rust and GPUI. Zero telemetry, zero paywalls, zero WebView2." />
+  <meta name="theme-color" content="#0F1216" />
+  <link rel="canonical" href="https://primahagantha.github.io/speed-network-watch/" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Speed Network Watch: Native Rust Network Speed Meter for Windows" />
+  <meta property="og:description" content="19.85 MB single Windows executable built with Rust and GPUI. Live floating speed widget, full speed test with bufferbloat, Wi-Fi channel analyzer, and custom JSON themes and shapes." />
+  <meta property="og:url" content="https://primahagantha.github.io/speed-network-watch/" />
+  <meta property="og:image" content="https://primahagantha.github.io/speed-network-watch/assets/dashboard-dark.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Speed Network Watch" />
+  <meta name="twitter:description" content="Free, open-source native Rust + GPUI Windows network speed meter and diagnostics toolkit. Zero telemetry, zero ads, no mandatory Admin." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-bar">
+      <a class="brand" href="#top">
+        <img src="assets/logo.svg" alt="" width="28" height="28" />
+        <span>Speed Network Watch</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#preview">Preview</a>
+        <a href="#features">Features</a>
+        <a href="#builder">JSON Builder</a>
+        <a href="#compare">Compare</a>
+        <a href="#community">Community</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="theme-toggle" class="btn btn-icon" type="button" aria-label="Switch to light theme" title="Switch to light theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/primahagantha/speed-network-watch/releases/latest">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <span class="eyebrow">Rust + GPUI (Direct3D 11) &middot; Windows 10 / 11 x64</span>
+            <h1>See real network speed without ads, bloat, or paywalls.</h1>
+            <p class="hero-copy">
+              Speed Network Watch is a native Windows bandwidth meter, customizable floating widget, and diagnostics toolkit in one 19.85 MB executable. No browser engine, no telemetry, no mandatory Administrator prompt.
+            </p>
+            <div class="hero-cta">
+              <a class="btn btn-primary" href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.3.0/SpeedNetworkWatch-Setup-0.3.0-windows-x64.exe">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Download Setup EXE
+              </a>
+              <a class="btn" href="https://github.com/primahagantha/speed-network-watch/releases/download/v0.3.0/SpeedNetworkWatch-v0.3.0-windows-x64.zip">Portable ZIP</a>
+              <a class="btn" href="https://github.com/primahagantha/speed-network-watch">View Source</a>
+            </div>
+            <p class="hero-note">
+              Dual-licensed MIT / Apache-2.0. Pre-1.0 builds ship unsigned until SignPath signing is live; verify checksums with <code>SHA256SUMS.txt</code> on GitHub Releases.
+            </p>
+          </div>
+
+          <aside class="hero-panel" aria-label="Sample live readout mockup">
+            <div class="panel-head">
+              <span class="mono">Ethernet &middot; Auto (VPN excluded)</span>
+              <span class="status-pill"><span class="status-dot"></span>Sample View</span>
+            </div>
+            <div class="metric-pair">
+              <div class="metric-box">
+                <div class="metric-label">Download</div>
+                <div class="metric-value dl">84.2 <span style="font-size:.82rem;opacity:.75">Mbps</span></div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-label">Upload</div>
+                <div class="metric-value ul">22.6 <span style="font-size:.82rem;opacity:.75">Mbps</span></div>
+              </div>
+            </div>
+            <svg class="mini-chart" viewBox="0 0 360 62" preserveAspectRatio="none" aria-hidden="true">
+              <polyline fill="none" stroke="#2DD4BF" stroke-width="2" points="0,46 18,40 36,42 54,32 72,36 90,22 108,26 126,18 144,24 162,20 180,14 198,21 216,16 234,25 252,19 270,13 288,18 306,15 324,20 342,14 360,16" />
+              <polyline fill="none" stroke="#F59E0B" stroke-width="1.8" points="0,55 18,52 36,53 54,48 72,50 90,45 108,47 126,42 144,44 162,43 180,39 198,42 216,40 234,44 252,41 270,38 288,41 306,39 324,42 342,40 360,39" />
+            </svg>
+            <div class="widget-strip-label">
+              <span>Floating widget preview</span>
+              <span class="mono">Ctrl + Alt + W</span>
+            </div>
+            <div class="widget-demo-stage">
+              <div id="hero-widget-preview" class="hero-widget shape-twoRow">
+                <div><span class="dl">&#9660;</span> <strong>84.2</strong> <span style="opacity:.7">Mbps</span></div>
+                <div><span class="ul">&#9650;</span> <strong>22.6</strong> <span style="opacity:.7">Mbps</span></div>
+              </div>
+            </div>
+            <div class="chip-row" role="group" aria-label="Sample widget layouts">
+              <button class="chip is-active" type="button" data-hero-shape="twoRow">Two Row</button>
+              <button class="chip" type="button" data-hero-shape="pill">Mini Pill</button>
+              <button class="chip" type="button" data-hero-shape="taskbar">Taskbar Strip</button>
+            </div>
+          </aside>
+        </div>
+
+        <div class="spec-strip">
+          <div class="spec-card">
+            <div class="spec-label">Release Executable</div>
+            <div class="spec-val">19.85 MB</div>
+          </div>
+          <div class="spec-card">
+            <div class="spec-label">Live WorkingSet RAM (3 s)</div>
+            <div class="spec-val dl">68.39 MB</div>
+          </div>
+          <div class="spec-card">
+            <div class="spec-label">Third-Party Runtime DLLs</div>
+            <div class="spec-val good">0</div>
+          </div>
+          <div class="spec-card">
+            <div class="spec-label">Live GetIfTable2 Snapshot</div>
+            <div class="spec-val ul">1.42 ms</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="preview" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Interface preview</h2>
+          <p>Graphite Carbon (dark) and Calibrated Paper (light) palettes are unit-tested to WCAG AA contrast (&ge; 4.5:1) with tabular Consolas numbers so counters never jitter.</p>
+        </div>
+
+        <div class="tab-bar" role="tablist" aria-label="App preview views">
+          <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-preview-tab="dark">Dashboard (Dark)</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-preview-tab="light">Dashboard (Light)</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-preview-tab="widget">Floating Widget</button>
+        </div>
+
+        <figure class="preview-panel is-active" data-preview-panel="dark">
+          <img class="preview-img" src="assets/dashboard-dark.png" alt="Speed Network Watch dashboard in Graphite Carbon dark theme" loading="lazy" />
+          <div class="preview-fallback">
+            <div class="mock-window">
+              <div class="mock-titlebar"><span>Speed Network Watch &middot; Graphite Carbon</span><span class="mono">v0.3.0 &middot; No Admin</span></div>
+              <div class="mock-shell">
+                <div class="mock-sidebar">
+                  <div class="mock-nav-item active">Dashboard</div>
+                  <div class="mock-nav-item">Speed Test</div>
+                  <div class="mock-nav-item">Adapter Config</div>
+                  <div class="mock-nav-item">Usage Stats</div>
+                  <div class="mock-nav-item">Wi-Fi &amp; LAN</div>
+                  <div class="mock-nav-item">Active Process</div>
+                  <div class="mock-nav-item">Network Tools</div>
+                </div>
+                <div class="mock-body">
+                  <div class="mock-card"><div class="metric-label">Download</div><div class="metric-value dl">84.2 Mbps</div></div>
+                  <div class="mock-card"><div class="metric-label">Upload</div><div class="metric-value ul">22.6 Mbps</div></div>
+                  <div class="mock-card mock-card-wide"><div class="metric-label">Health &amp; Quota</div><div style="font-size:.9rem;margin-top:.25rem">Gateway 1 ms &middot; Internet 14 ms &middot; Bufferbloat A &middot; Monthly 112 / 500 GB</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption class="mock-caption">Graphite Carbon dark dashboard layout (structured fallback shown when <code>assets/dashboard-dark.png</code> is not yet uploaded).</figcaption>
+        </figure>
+
+        <figure class="preview-panel" data-preview-panel="light">
+          <img class="preview-img" src="assets/dashboard-light.png" alt="Speed Network Watch dashboard in Calibrated Paper light theme" loading="lazy" />
+          <div class="preview-fallback">
+            <div class="mock-window light">
+              <div class="mock-titlebar"><span>Speed Network Watch &middot; Calibrated Paper</span><span class="mono">v0.3.0 &middot; WCAG AA</span></div>
+              <div class="mock-shell">
+                <div class="mock-sidebar">
+                  <div class="mock-nav-item active">Dashboard</div>
+                  <div class="mock-nav-item">Speed Test</div>
+                  <div class="mock-nav-item">Adapter Config</div>
+                  <div class="mock-nav-item">Usage Stats</div>
+                  <div class="mock-nav-item">Wi-Fi &amp; LAN</div>
+                  <div class="mock-nav-item">Active Process</div>
+                  <div class="mock-nav-item">Network Tools</div>
+                </div>
+                <div class="mock-body">
+                  <div class="mock-card"><div class="metric-label">Download</div><div class="metric-value" style="color:#0F766E">84.2 Mbps</div></div>
+                  <div class="mock-card"><div class="metric-label">Upload</div><div class="metric-value" style="color:#B45309">22.6 Mbps</div></div>
+                  <div class="mock-card mock-card-wide"><div class="metric-label">Active Connections</div><div style="font-size:.9rem;margin-top:.25rem">TCP / UDP table mapped to PID names with zero Admin and zero <code>netstat.exe</code> popups.</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption class="mock-caption">Calibrated Paper light dashboard layout (structured fallback shown when <code>assets/dashboard-light.png</code> is not yet uploaded).</figcaption>
+        </figure>
+
+        <figure class="preview-panel" data-preview-panel="widget">
+          <img class="preview-img" src="assets/widget-demo.gif" alt="Floating widget resizing, dragging, and switching layouts on Windows" loading="lazy" />
+          <div class="preview-fallback">
+            <div class="widget-demo-stage" style="min-height:190px;flex-wrap:wrap;gap:1rem">
+              <div class="hero-widget shape-twoRow">
+                <div><span class="dl">&#9660;</span> <strong>84.2</strong> <span style="opacity:.7">Mbps</span></div>
+                <div><span class="ul">&#9650;</span> <strong>22.6</strong> <span style="opacity:.7">Mbps</span></div>
+              </div>
+              <div class="hero-widget shape-pill">
+                <span style="width:7px;height:7px;border-radius:999px;background:#34d399;display:inline-block"></span>
+                <span class="dl">&#9660; 84.2</span>
+                <span class="ul">&#9650; 22.6</span>
+                <span style="opacity:.65">Mbps</span>
+              </div>
+              <div class="hero-widget shape-taskbar">
+                <span class="dl">&#9660; 84.2M</span>
+                <span style="opacity:.35">|</span>
+                <span class="ul">&#9650; 22.6M</span>
+                <span style="opacity:.35">|</span>
+                <span style="opacity:.75">CPU 8%</span>
+              </div>
+            </div>
+          </div>
+          <figcaption class="mock-caption">Frameless <code>WS_POPUP</code> widget with drag-anywhere, corner resize grip, <code>Ctrl + Wheel</code> scaling, click-through lock, and fullscreen auto-hide.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Every monitoring tool unlocked in one binary</h2>
+          <p>Zero tiers, zero subscriptions. Features marked for v0.4 are in active development and documented honestly in the feature matrix.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="13" y="14" width="8" height="6" rx="2"/></svg></div>
+            <h3>12+ Widget Shapes</h3>
+            <p>Drag, resize (<code>Ctrl + Wheel</code>), click-through when locked, auto-hide in fullscreen, or load custom JSON layouts from <code>shapes/*.json</code>.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2v-1a2 2 0 0 1 2-2h1a5 5 0 0 0 0-10A10 10 0 0 0 12 2z"/></svg></div>
+            <h3>12+ App Skins</h3>
+            <p>Switch built-in dark and light themes instantly or drop WCAG-checked custom palettes into <code>themes/*.json</code> with zero restarts.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></div>
+            <h3>Full Speed Test</h3>
+            <p>Measures DNS, TTFB, ping min/avg/max/p95, jitter, packet loss, and download plus upload bufferbloat grades (A to F) with CSV export.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+            <h3>Active Connections Table</h3>
+            <p>Reads live TCP and UDP sockets via Win32 IP Helper (no Admin, no <code>netstat.exe</code> popups), mapped to PID names with instant filters.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg></div>
+            <h3>Wi-Fi Analyzer &amp; QR</h3>
+            <p>2.4, 5, and 6 GHz channel congestion bars, quietest channel hints, and SSID-only QR export by default so credentials stay private.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg></div>
+            <h3>Custom Ping &amp; Traceroute</h3>
+            <p>Native Win32 <code>IcmpSendEcho2</code> ping with dynamic default gateway detection, hop-by-hop traceroute, DNS benchmark, and outage log.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 20h8M12 18v2"/></svg></div>
+            <h3>Passive LAN Scanner</h3>
+            <p>Lists neighbor devices via <code>GetIpNetTable2</code> with offline IEEE OUI vendor lookup and highlights newly seen devices locally.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/></svg></div>
+            <h3>Data Usage &amp; CSV Export</h3>
+            <p>Tracks hourly, daily, and cumulative Windows adapter totals with monthly quota alerts and formula-safe RFC 4180 CSV export.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/><path d="M7 12h4"/></svg></div>
+            <h3>Battery Saver</h3>
+            <p>Low-overhead polling presets (500 ms up to 5 s) plus automatic battery-aware throttling via <code>GetSystemPowerStatus</code> (v0.4).</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="builder" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Custom Theme &amp; Shape JSON Builder</h2>
+          <p>Design a starter theme or widget layout in your browser, check WCAG AA contrast live, and download a ready-to-drop <code>.json</code> file. Everything runs locally on this page.</p>
+        </div>
+
+        <div class="builder-shell">
+          <div class="tab-bar" role="tablist" aria-label="Builder mode">
+            <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-builder-tab="theme">Theme JSON Builder</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-builder-tab="shape">Shape JSON Builder</button>
+          </div>
+
+          <div class="builder-pane is-active" data-builder-pane="theme">
+            <div>
+              <div class="chip-row" style="margin:0 0 .9rem">
+                <button class="chip" type="button" data-theme-preset="cyber-slate">Cyber Slate</button>
+                <button class="chip" type="button" data-theme-preset="matcha-light">Matcha Light</button>
+                <button class="chip" type="button" data-theme-preset="midnight-rose">Midnight Rose</button>
+              </div>
+              <div class="field-grid" style="margin-bottom:.85rem">
+                <div class="field">
+                  <label for="theme-id">Theme ID (slug)</label>
+                  <input id="theme-id" type="text" value="cyber-slate" />
+                </div>
+                <div class="field">
+                  <label for="theme-name">Display Name</label>
+                  <input id="theme-name" type="text" value="Cyber Slate" />
+                </div>
+                <div class="field">
+                  <label for="theme-author">Author</label>
+                  <input id="theme-author" type="text" value="primahagantha" />
+                </div>
+                <div class="field" style="justify-content:end">
+                  <label style="display:flex;align-items:center;gap:.45rem;min-height:36px;cursor:pointer">
+                    <input id="theme-is-dark" type="checkbox" checked /> Dark theme (<code>is_dark</code>)
+                  </label>
+                </div>
+              </div>
+              <div id="theme-color-fields" class="field-grid"></div>
+            </div>
+
+            <div class="builder-preview-col">
+              <div id="theme-live-card" class="theme-live-card"></div>
+              <div id="theme-contrast-list" class="contrast-list"></div>
+              <pre id="theme-json-out" class="json-out"></pre>
+              <div class="builder-actions">
+                <button id="download-theme-json" class="btn btn-primary btn-sm" type="button">Download .json</button>
+                <button id="copy-theme-json" class="btn btn-sm" type="button">Copy JSON</button>
+                <span id="theme-status" class="builder-status" role="status"></span>
+              </div>
+              <p class="hero-note">Drop into <code>%APPDATA%\SpeedNetworkWatch\themes\</code> or see <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/customization/custom-themes.md">custom-themes.md</a>.</p>
+            </div>
+          </div>
+
+          <div class="builder-pane" data-builder-pane="shape">
+            <div>
+              <div class="chip-row" style="margin:0 0 .9rem">
+                <button class="chip" type="button" data-shape-preset="compact-ribbon">Compact Ribbon</button>
+                <button class="chip" type="button" data-shape-preset="streamer-bar">Streamer Bar</button>
+                <button class="chip" type="button" data-shape-preset="mini-vertical">Mini Vertical</button>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="shape-id">Shape ID (slug)</label>
+                  <input id="shape-id" type="text" value="streamer-bar" />
+                </div>
+                <div class="field">
+                  <label for="shape-name">Display Name</label>
+                  <input id="shape-name" type="text" value="Streamer Bar" />
+                </div>
+                <div class="field">
+                  <label for="shape-author">Author</label>
+                  <input id="shape-author" type="text" value="primahagantha" />
+                </div>
+                <div class="field">
+                  <label for="shape-orient">Orientation</label>
+                  <select id="shape-orient">
+                    <option value="horizontal">horizontal</option>
+                    <option value="vertical">vertical</option>
+                  </select>
+                </div>
+                <div class="field field-full">
+                  <label for="shape-desc">Description</label>
+                  <input id="shape-desc" type="text" value="Wide horizontal overlay with live throughput, inline sparkline, and compact CPU/RAM strip." />
+                </div>
+                <div class="field">
+                  <label for="shape-width">Width (90-600 px)</label>
+                  <input id="shape-width" type="number" min="90" max="600" value="310" />
+                </div>
+                <div class="field">
+                  <label for="shape-height">Height (24-320 px)</label>
+                  <input id="shape-height" type="number" min="24" max="320" value="42" />
+                </div>
+                <div class="field">
+                  <label for="shape-radius">Corner Radius (0-48)</label>
+                  <input id="shape-radius" type="number" min="0" max="48" value="8" />
+                </div>
+                <div class="field">
+                  <label for="shape-opacity">Opacity (40-100%)</label>
+                  <input id="shape-opacity" type="number" min="40" max="100" value="88" />
+                </div>
+                <div class="field">
+                  <label for="shape-padx">Padding X (0-32)</label>
+                  <input id="shape-padx" type="number" min="0" max="32" value="12" />
+                </div>
+                <div class="field">
+                  <label for="shape-pady">Padding Y (0-24)</label>
+                  <input id="shape-pady" type="number" min="0" max="24" value="6" />
+                </div>
+                <div class="field">
+                  <label for="shape-border">Border Width (0-4)</label>
+                  <input id="shape-border" type="number" min="0" max="4" value="1" />
+                </div>
+              </div>
+
+              <div class="toggle-grid">
+                <label><input id="shape-sparkline" type="checkbox" checked /> Show Sparkline</label>
+                <label><input id="shape-units" type="checkbox" checked /> Show Units</label>
+                <label><input id="shape-cpuram" type="checkbox" checked /> Show CPU/RAM</label>
+              </div>
+              <div class="toggle-grid" aria-label="Visible slots">
+                <strong style="width:100%;font-size:.82rem;color:var(--text-muted)">Visible slots</strong>
+                <label><input type="checkbox" data-shape-slot="download" checked /> download</label>
+                <label><input type="checkbox" data-shape-slot="upload" checked /> upload</label>
+                <label><input type="checkbox" data-shape-slot="combined" /> combined</label>
+                <label><input type="checkbox" data-shape-slot="sparkline" checked /> sparkline</label>
+                <label><input type="checkbox" data-shape-slot="cpu_ram" checked /> cpu_ram</label>
+              </div>
+            </div>
+
+            <div class="builder-preview-col">
+              <div class="shape-live-stage">
+                <div id="shape-live-box" class="shape-live-box"></div>
+              </div>
+              <pre id="shape-json-out" class="json-out"></pre>
+              <div class="builder-actions">
+                <button id="download-shape-json" class="btn btn-primary btn-sm" type="button">Download .json</button>
+                <button id="copy-shape-json" class="btn btn-sm" type="button">Copy JSON</button>
+                <span id="shape-status" class="builder-status" role="status"></span>
+              </div>
+              <p class="hero-note">Drop into <code>%APPDATA%\SpeedNetworkWatch\shapes\</code> or see <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/customization/custom-shapes.md">custom-shapes.md</a>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>How it compares to typical paid meters</h2>
+          <p>Built to stay light, auditable, and honest about what Windows allows without Administrator privileges.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Speed Network Watch</th>
+                <th>Typical Freemium / Electron Meters</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>UI &amp; Runtime</td>
+                <td class="good">Native Rust + GPUI (Direct3D 11)</td>
+                <td>Electron, WebView2, or bundled .NET</td>
+              </tr>
+              <tr>
+                <td>TLS Stack</td>
+                <td class="good">Windows Schannel (OS trust store)</td>
+                <td>Often bundled OpenSSL DLLs</td>
+              </tr>
+              <tr>
+                <td>Widget layouts, 500 ms tick, alerts</td>
+                <td class="good">All unlocked in the single free build</td>
+                <td>Often split behind subscriptions</td>
+              </tr>
+              <tr>
+                <td>Custom JSON themes &amp; shapes</td>
+                <td class="good">Local files, live builder, community PRs</td>
+                <td>Rare or paid skin packs</td>
+              </tr>
+              <tr>
+                <td>VPN &amp; filter double-count protection</td>
+                <td class="good">On by default (excludes VPN/WFP/virtual)</td>
+                <td>Often manual or missing</td>
+              </tr>
+              <tr>
+                <td>Telemetry &amp; bandwidth-sharing SDKs</td>
+                <td class="good">None (zero silent outbound calls)</td>
+                <td>Often analytics or proxy SDKs</td>
+              </tr>
+              <tr>
+                <td>Admin privileges required</td>
+                <td class="good">No (per-user install, HKCU startup)</td>
+                <td>Sometimes required</td>
+              </tr>
+              <tr>
+                <td>Per-app historical bytes / live B/s</td>
+                <td>Discloses Windows Admin lock (<code>SRUDB.dat</code> / ETW)</td>
+                <td>Often needs Admin driver or guesses</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="community" class="section" style="border-bottom:0">
+      <div class="container">
+        <div class="section-head">
+          <h2>Community &amp; contribute</h2>
+          <p>Share custom themes and shapes, report bugs with redacted logs, or inspect every line of source code.</p>
+        </div>
+
+        <div class="community-grid">
+          <article class="community-card">
+            <h3>Submit a Theme or Shape</h3>
+            <p>Share your JSON palette or widget layout with other Windows users via GitHub.</p>
+            <a href="https://github.com/primahagantha/speed-network-watch/issues/new?template=submit_theme_or_shape.yml">Open submission form &rarr;</a>
+          </article>
+          <article class="community-card">
+            <h3>Issues &amp; Bug Reports</h3>
+            <p>Report glitches, hardware quirks, or request new diagnostics tools.</p>
+            <a href="https://github.com/primahagantha/speed-network-watch/issues">Browse issues &rarr;</a>
+          </article>
+          <article class="community-card">
+            <h3>Discussions</h3>
+            <p>Ask setup questions, trade widget configs, and vote on roadmap ideas.</p>
+            <a href="https://github.com/primahagantha/speed-network-watch/discussions">Join discussions &rarr;</a>
+          </article>
+          <article class="community-card">
+            <h3>Pull Requests &amp; License</h3>
+            <p>Read the contributor checklist and dual MIT OR Apache-2.0 license terms.</p>
+            <a href="https://github.com/primahagantha/speed-network-watch/blob/master/CONTRIBUTING.md">Contributing guide &rarr;</a>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <span>Speed Network Watch &middot; MIT OR Apache-2.0 &middot; Built with Rust + GPUI</span>
+      <div class="footer-links">
+        <a href="https://github.com/primahagantha/speed-network-watch">GitHub</a>
+        <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/spec/features-matrix.md">Feature Matrix</a>
+        <a href="https://github.com/primahagantha/speed-network-watch/blob/master/docs/distribution.md">Distribution</a>
+        <a href="https://github.com/primahagantha/speed-network-watch/blob/master/SECURITY.md">Security</a>
+        <a href="https://github.com/primahagantha/speed-network-watch/blob/master/LICENSE">License</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
