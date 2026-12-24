@@ -273,6 +273,7 @@ mod tests {
             packet_loss_pct: Some(0.0),
             server_label: "unit-test".to_owned(),
             cancelled: false,
+            ..Default::default()
         };
         for _ in 0..250 {
             h.push(r.clone());

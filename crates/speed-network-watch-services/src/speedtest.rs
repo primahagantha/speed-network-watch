@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use speed_network_watch_core::speedtest::{
-    endpoint_urls, steady_state_bps, SlidingRate, SpeedTestConfig, SpeedTestPhase,
+    endpoint_urls, percentile_f64, steady_state_bps, SlidingRate, SpeedTestConfig, SpeedTestPhase,
     SpeedTestProgress, SpeedTestResult,
 };
 use speed_network_watch_core::stats::{jitter, loss_percent};
@@ -54,6 +54,73 @@ fn server_label_from_base(base: &str) -> String {
         .trim_start_matches("https://")
         .trim_start_matches("http://");
     no_scheme.split('/').next().unwrap_or("custom").to_owned()
+}
+
+fn host_and_port_from_base(base: &str) -> (String, u16) {
+    let is_https = base.trim().starts_with("https://");
+    let authority = server_label_from_base(base);
+    if let Some((h, p)) = authority.rsplit_once(':') {
+        if let Ok(port) = p.parse::<u16>() {
+            return (h.trim_matches(['[', ']']).to_owned(), port);
+        }
+    }
+    (
+        authority.trim_matches(['[', ']']).to_owned(),
+        if is_https { 443 } else { 80 },
+    )
+}
+
+fn resolve_target_ip_and_ms(base: &str) -> (Option<String>, Option<f64>) {
+    use std::net::ToSocketAddrs;
+    let (host, port) = host_and_port_from_base(base);
+    let t0 = Instant::now();
+    let res = (host.as_str(), port).to_socket_addrs();
+    let ms = t0.elapsed().as_secs_f64() * 1_000.0;
+    match res {
+        Ok(mut iter) => {
+            let ip = iter.next().map(|a| a.ip().to_string());
+            (ip, Some(ms))
+        }
+        Err(_) => (None, None),
+    }
+}
+
+fn extract_pop_from_headers(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    if let Some(city) = headers
+        .get("cf-meta-city")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(city.to_owned());
+    }
+    if let Some(ray) = headers.get("cf-ray").and_then(|v| v.to_str().ok()) {
+        if let Some((_, colo)) = ray.rsplit_once('-') {
+            let c = colo.trim();
+            if !c.is_empty() && c.len() <= 8 {
+                return Some(c.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn format_http_version(v: reqwest::Version) -> String {
+    match v {
+        reqwest::Version::HTTP_09 => "HTTP/0.9".to_owned(),
+        reqwest::Version::HTTP_10 => "HTTP/1.0".to_owned(),
+        reqwest::Version::HTTP_11 => "HTTP/1.1".to_owned(),
+        reqwest::Version::HTTP_2 => "HTTP/2".to_owned(),
+        reqwest::Version::HTTP_3 => "HTTP/3".to_owned(),
+        _ => format!("{v:?}"),
+    }
+}
+
+fn push_capped_sample(buf: &mut Vec<u64>, val: u64) {
+    if buf.len() >= 40 {
+        buf.remove(0);
+    }
+    buf.push(val);
 }
 
 fn new_client(cfg: &SpeedTestConfig) -> Result<reqwest::Client, SpeedTestError> {
@@ -106,8 +173,19 @@ async fn run_async(
     let (down_base, up_base) = endpoint_urls(&base);
 
     let mut state = ProgressState::default();
+    state.progress.server_label = server_label.clone();
 
-    // ---- Phase 1: Latency / jitter / loss ----
+    // Real DNS resolution timing + target IP lookup (runs off the UI thread).
+    if !cancel.is_cancelled() {
+        let base_dns = base.clone();
+        let (ip, dns_ms) = tokio::task::spawn_blocking(move || resolve_target_ip_and_ms(&base_dns))
+            .await
+            .unwrap_or((None, None));
+        state.progress.server_ip = ip;
+        state.progress.dns_lookup_ms = dns_ms;
+    }
+
+    // ---- Phase 1: Latency / jitter / min / max / p95 / packet loss / TTFB ----
     let mut rtts: Vec<f64> = Vec::new();
     let mut sent: u64 = 0;
     let mut received: u64 = 0;
@@ -137,8 +215,20 @@ async fn run_async(
         match outcome {
             None => break,
             Some(Ok(Ok(resp))) if resp.status().is_success() => {
-                // Response headers arrived -> round-trip complete. Dropping body releases connection.
-                rtts.push(t0.elapsed().as_secs_f64() * 1_000.0);
+                let elapsed_ms = t0.elapsed().as_secs_f64() * 1_000.0;
+                if state.progress.ttfb_ms.is_none() {
+                    state.progress.ttfb_ms = Some(elapsed_ms);
+                }
+                if state.progress.protocol.is_none() {
+                    state.progress.protocol = Some(format_http_version(resp.version()));
+                }
+                if state.progress.server_pop.is_none() {
+                    state.progress.server_pop = extract_pop_from_headers(resp.headers());
+                }
+                if state.progress.server_ip.is_none() {
+                    state.progress.server_ip = resp.remote_addr().map(|a| a.ip().to_string());
+                }
+                rtts.push(elapsed_ms);
                 received += 1;
                 drop(resp);
             }
@@ -155,6 +245,11 @@ async fn run_async(
 
         state.progress.phase = SpeedTestPhase::Ping;
         state.progress.ping_ms = mean_f64(&rtts);
+        state.progress.ping_min_ms = rtts.iter().copied().reduce(f64::min);
+        state.progress.ping_max_ms = rtts.iter().copied().reduce(f64::max);
+        state.progress.ping_p95_ms = percentile_f64(&rtts, 0.95);
+        state.progress.ping_sent = sent as u32;
+        state.progress.ping_received = received as u32;
         state.progress.jitter_ms = jitter(&rtts);
         state.progress.packet_loss_pct = loss_percent(sent, received);
         state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
@@ -175,13 +270,16 @@ async fn run_async(
     }
 
     if rtts.is_empty() && !state.cancelled {
-        // Latency failure does not abort throughput phases (some firewalls block ICMP-like endpoints),
+        // Latency failure does not abort throughput phases (some firewalls block probe endpoints),
         // but keep `ping_ms = None` so UI reports unavailable honestly rather than 0 ms.
         state.progress.ping_ms = None;
     }
 
     // ---- Phase 2: Download (with concurrent loaded-latency / bufferbloat probe) ----
     let mut download_bps = 0u64;
+    let mut download_peak_bps = 0u64;
+    let mut download_bytes = 0u64;
+    let mut download_elapsed_ms = 0u64;
     let mut loaded_rtts: Vec<f64> = Vec::new();
     if !state.cancelled {
         let probe_client = client.clone();
@@ -318,6 +416,7 @@ async fn run_async(
                             state.progress.average_bps = avg;
                             state.progress.best_bps = last_best;
                             state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
+                            push_capped_sample(&mut state.progress.download_samples, cur);
                             on_progress(state.progress.clone());
                         }
 
@@ -334,23 +433,58 @@ async fn run_async(
             }
         }
 
+        download_elapsed_ms = phase_start.elapsed().as_millis() as u64;
+        download_bytes = total_bytes;
         download_bps = steady_state_bps(
             total_bytes,
             phase_start.elapsed(),
             after_bytes,
             after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
         );
-        state.best_download_bps = download_bps;
+        download_peak_bps = last_best.max(download_bps);
+        state.best_download_bps = download_peak_bps;
         probe_handle.abort();
         if let Ok(samples) = probe_handle.await {
             loaded_rtts = samples;
         }
-        state.progress.loaded_ping_ms = mean_f64(&loaded_rtts);
+        state.progress.download_loaded_ping_ms = mean_f64(&loaded_rtts);
+        state.progress.loaded_ping_ms = state.progress.download_loaded_ping_ms;
     }
 
-    // ---- Phase 3: Upload ----
+    // ---- Phase 3: Upload (with concurrent loaded-latency probe) ----
     let mut upload_bps = 0u64;
+    let mut upload_peak_bps = 0u64;
+    let mut upload_bytes = 0u64;
+    let mut upload_elapsed_ms = 0u64;
+    let mut ul_loaded_rtts: Vec<f64> = Vec::new();
     if !state.cancelled {
+        let probe_client = client.clone();
+        let probe_url = down_base.clone();
+        let probe_cancel = cancel.clone();
+        let ul_probe_handle = tokio::spawn(async move {
+            let mut samples = Vec::new();
+            for _ in 0..6 {
+                tokio::select! {
+                    _ = probe_cancel.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_millis(650)) => {}
+                }
+                let t0 = Instant::now();
+                let u = format!("{probe_url}?bytes=1&nc={}", next_nonce());
+                let req = probe_client
+                    .get(&u)
+                    .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                    .header(reqwest::header::ACCEPT_ENCODING, "identity")
+                    .send();
+                if let Ok(Ok(resp)) = tokio::time::timeout(Duration::from_millis(2_500), req).await
+                {
+                    if resp.status().is_success() {
+                        samples.push(t0.elapsed().as_secs_f64() * 1_000.0);
+                    }
+                }
+            }
+            samples
+        });
+
         let phase_start = Instant::now();
         let mut total_bytes: u64 = 0;
         let mut after_bytes: u64 = 0;
@@ -453,6 +587,7 @@ async fn run_async(
                         state.progress.average_bps = avg;
                         state.progress.best_bps = best_cur;
                         state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
+                        push_capped_sample(&mut state.progress.upload_samples, cur);
                         on_progress(state.progress.clone());
                     }
 
@@ -478,12 +613,20 @@ async fn run_async(
             }
         }
 
+        upload_elapsed_ms = phase_start.elapsed().as_millis() as u64;
+        upload_bytes = total_bytes;
         upload_bps = steady_state_bps(
             total_bytes,
             phase_start.elapsed(),
             after_bytes,
             after_start.map(|s| s.elapsed()).unwrap_or(Duration::ZERO),
         );
+        upload_peak_bps = best_cur.max(upload_bps);
+        ul_probe_handle.abort();
+        if let Ok(samples) = ul_probe_handle.await {
+            ul_loaded_rtts = samples;
+        }
+        state.progress.upload_loaded_ping_ms = mean_f64(&ul_loaded_rtts);
         let _ = last_cur;
     }
 
@@ -501,16 +644,46 @@ async fn run_async(
     state.progress.elapsed_ms = started.elapsed().as_millis() as u64;
     on_progress(state.progress.clone());
 
+    let worst_loaded = match (
+        state.progress.download_loaded_ping_ms,
+        state.progress.upload_loaded_ping_ms,
+    ) {
+        (Some(d), Some(u)) => Some(d.max(u)),
+        (Some(d), None) => Some(d),
+        (None, Some(u)) => Some(u),
+        (None, None) => None,
+    };
+
     Ok(SpeedTestResult {
         started_at,
         duration_ms: started.elapsed().as_millis() as u64,
         download_bps,
+        download_peak_bps,
+        download_bytes,
+        download_duration_ms: download_elapsed_ms,
         upload_bps,
+        upload_peak_bps,
+        upload_bytes,
+        upload_duration_ms: upload_elapsed_ms,
         ping_ms: state.progress.ping_ms,
-        loaded_ping_ms: state.progress.loaded_ping_ms,
+        ping_min_ms: state.progress.ping_min_ms,
+        ping_max_ms: state.progress.ping_max_ms,
+        ping_p95_ms: state.progress.ping_p95_ms,
+        ping_sent: state.progress.ping_sent,
+        ping_received: state.progress.ping_received,
+        loaded_ping_ms: worst_loaded,
+        download_loaded_ping_ms: state.progress.download_loaded_ping_ms,
+        upload_loaded_ping_ms: state.progress.upload_loaded_ping_ms,
         jitter_ms: state.progress.jitter_ms,
         packet_loss_pct: state.progress.packet_loss_pct,
+        dns_lookup_ms: state.progress.dns_lookup_ms,
+        ttfb_ms: state.progress.ttfb_ms,
         server_label,
+        server_ip: state.progress.server_ip.clone(),
+        server_pop: state.progress.server_pop.clone(),
+        protocol: state.progress.protocol.clone(),
+        download_samples: state.progress.download_samples.clone(),
+        upload_samples: state.progress.upload_samples.clone(),
         cancelled: state.cancelled,
     })
 }
@@ -689,7 +862,20 @@ mod tests {
             "download throughput measured: {res:?}"
         );
         assert!(res.upload_bps > 0, "upload throughput measured: {res:?}");
+        assert!(res.download_bytes > 0 && res.upload_bytes > 0);
+        assert!(res.download_peak_bps >= res.download_bps);
+        assert!(res.upload_peak_bps >= res.upload_bps);
         assert!(res.ping_ms.is_some(), "HTTP ping measured");
+        assert!(
+            res.ping_min_ms.is_some() && res.ping_max_ms.is_some() && res.ping_p95_ms.is_some()
+        );
+        assert_eq!(res.ping_sent, 3);
+        assert_eq!(res.ping_received, 3);
+        assert_eq!(res.packet_loss_pct, Some(0.0));
+        assert!(res.server_ip.is_some());
+        assert!(res.dns_lookup_ms.is_some());
+        assert!(res.ttfb_ms.is_some());
+        assert_eq!(res.protocol.as_deref(), Some("HTTP/1.1"));
         assert!(progress_count.get() >= 3, "emits phase transitions");
         assert!(res.duration_ms < 5_000);
     }

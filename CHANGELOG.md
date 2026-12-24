@@ -8,6 +8,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Added
+- **Compact & Resizable Floating Widget**: tighter default footprint (`scale_percent: 70–150%`, default `90%`), single-source-of-truth `WidgetLayout::window_size_scaled`, bottom-right hover-only drag-to-resize grip, **`Ctrl + Mouse Wheel`** live scaling, quick `XS / S / M / L / XL` size presets, and **Widget Theme** / **App Theme** submenus right in the shared Win32 right-click tray/widget menu.
+- **Full Speed Test Telemetry**: target server host, resolved IP, Cloudflare edge PoP (`cf-ray` / `cf-meta-city`), HTTP protocol version, real DNS lookup time, TTFB, ping `min / avg / max / p95`, jitter, packet loss (`received/sent`), **both** download & upload loaded latency (Bufferbloat A–F), peak throughput, transferred bytes, live stability sparklines, and service readiness cards (zero env-var names exposed in UI). All new metrics exported to CSV (`format_test_history_csv`).
+- **4-Tab Calm Settings Workbench**: reorganized Settings into `Widget Mini`, `Tampilan & Teks`, `Perilaku & Mulai`, and `Data & Log` with live scaled preview dimensions and instant theme/size controls.
+
+### Changed
+- **Adapter Header & Filter Classification**: expanded `classify_adapter` to filter Windows WFP, QoS Packet Scheduler, MAC Layer, and Npcap pseudo-filter layers (`AdapterKind::FilterDriver`), eliminating double-counting and replacing concatenated adapter lists in the header with concise labels (`Ethernet 3` or `Primary (+N)`).
+- **Responsive Narrow-Viewport Layout & Scrollbars**: bounded `overflow_y_scrollbar()` containers with `.min_h_0()` wrappers (restoring the sticky `v0.3.0` sidebar footer and reliable scrolling), wrapped `Beranda` hero/bento grids cleanly at `900×680` with zero card-title overlap or value truncation, removed duplicate H2 on `Detail Jaringan`, and cleaned `Catatan Aktivitas` rows with filter counts, wrapped lines, and a `0 Error · Sehat` status pill.
+
+### Fixed
+- **Eliminated `RefCell already borrowed` error storms**: moved pointer drag and corner resize onto dedicated worker threads (`AtomicBool`-guarded) and deferred every Win32 HWND call (`SetWindowPos`, `ShowWindow`, `SetWindowRgn`, `SetClickThrough`, etc.) outside `cx.update(...)` so synchronous Win32 messages never re-enter GPUI's `RefCell<App>`.
+- **Eliminated concurrent `settings.json.tmp` save errors during rapid resize**: serialized settings persistence via `save_lock` in `AppRuntime` and switched `atomic_io::atomic_write_json` to unique PID+sequence temp filenames (`RefCell=0 FontWarn=0 Errors=0` verified across all 8 live desktop test runs).
+- Suppressed noisy upstream `gpui::text_system` probe warning (`gpui-kit-font-that-is-not-installed`) via `EnvFilter` while keeping full `info`/`warn`/`error` logging for the app.
+- Fixed Two-Row sparkline container to expand across resized widget width (`flex_1().min_w(...)`).
+- Fixed `Activity Log` row formatter to strip duplicate level labels even with double-space `tracing_subscriber` padding, and localized Speed Test elapsed unit (`dtk`/`s`).
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

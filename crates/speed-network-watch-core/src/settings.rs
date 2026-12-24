@@ -59,41 +59,54 @@ impl WidgetLayout {
         WidgetLayout::GraphCard,
     ];
 
-    /// Ideal window dimensions `(width, height)` in logical pixels for each widget shape.
+    /// Compact ideal window dimensions `(width, height)` in logical pixels before scaling.
     pub fn window_size(self) -> (f32, f32) {
         match self {
-            WidgetLayout::TwoRow => (212.0, 70.0),
-            WidgetLayout::OneRow => (264.0, 44.0),
-            WidgetLayout::Mini => (152.0, 44.0),
-            WidgetLayout::SplitCard => (256.0, 78.0),
-            WidgetLayout::TaskbarStrip => (256.0, 34.0),
-            WidgetLayout::GraphCard => (272.0, 108.0),
+            WidgetLayout::TwoRow => (172.0, 54.0),
+            WidgetLayout::OneRow => (212.0, 34.0),
+            WidgetLayout::Mini => (122.0, 32.0),
+            WidgetLayout::SplitCard => (206.0, 62.0),
+            WidgetLayout::TaskbarStrip => (206.0, 28.0),
+            WidgetLayout::GraphCard => (224.0, 84.0),
         }
     }
 
-    /// Window dimensions including optional top header bar and bottom CPU/RAM strip.
+    /// Window dimensions including optional top header bar and bottom CPU/RAM strip (at 100% scale).
     pub fn window_size_with_header(self, show_header: bool) -> (f32, f32) {
         self.window_size_with_options(show_header, false)
     }
 
     pub fn window_size_with_options(self, show_header: bool, show_sys_metrics: bool) -> (f32, f32) {
+        self.window_size_scaled(show_header, show_sys_metrics, false, 100)
+    }
+
+    /// Single source of truth for widget logical window dimensions across GPUI and Win32.
+    pub fn window_size_scaled(
+        self,
+        show_header: bool,
+        show_sys_metrics: bool,
+        sparkline: bool,
+        scale_percent: u8,
+    ) -> (f32, f32) {
         let (mut w, mut h) = self.window_size();
+        if matches!(self, WidgetLayout::TwoRow) && sparkline {
+            w += 54.0;
+        }
         if show_header && !matches!(self, WidgetLayout::TaskbarStrip) {
-            h += 22.0;
+            h += 18.0;
         }
         if show_sys_metrics {
             if matches!(self, WidgetLayout::TaskbarStrip) {
-                w += 108.0;
+                w += 94.0;
             } else {
-                h += 20.0;
+                h += 18.0;
             }
         }
-        let min_w = if show_header || show_sys_metrics {
-            w.max(182.0)
-        } else {
-            w
-        };
-        (min_w, h)
+        if show_header || show_sys_metrics {
+            w = w.max(158.0);
+        }
+        let scale = f32::from(scale_percent.clamp(70, 150)) / 100.0;
+        ((w * scale).round().max(90.0), (h * scale).round().max(24.0))
     }
 }
 
@@ -303,6 +316,7 @@ pub struct WidgetSettings {
     pub corner: WidgetCorner,
     pub show_header: bool,
     pub opacity_percent: u8,
+    pub scale_percent: u8,
     pub download_first: bool,
     pub indicator: IndicatorStyle,
     pub show_units: bool,
@@ -334,6 +348,7 @@ impl Default for WidgetSettings {
             corner: WidgetCorner::Rounded,
             show_header: false,
             opacity_percent: 96,
+            scale_percent: 90,
             download_first: true,
             indicator: IndicatorStyle::Arrows,
             show_units: true,
@@ -480,6 +495,10 @@ impl AppSettings {
         w.refresh_interval_ms = snap_refresh(w.refresh_interval_ms);
         w.font_size_pt = w.font_size_pt.clamp(7, 48);
         w.opacity_percent = w.opacity_percent.clamp(45, 100);
+        if w.scale_percent == 0 {
+            w.scale_percent = 90;
+        }
+        w.scale_percent = w.scale_percent.clamp(70, 150);
         w.decimals = w.decimals.min(3);
         w.sparkline_points = w.sparkline_points.clamp(10, 300);
         w.fade.delay_seconds = w.fade.delay_seconds.clamp(5, 600);
@@ -662,5 +681,22 @@ mod tests {
         assert_eq!(snap_refresh(10_000), 5_000);
         assert_eq!(snap_refresh(3_000), 2_000);
         assert_eq!(snap_refresh(4_000), 5_000);
+    }
+
+    #[test]
+    fn widget_scale_and_compact_sizing_stay_consistent() {
+        let mut s = AppSettings::default();
+        s.widget.scale_percent = 20;
+        s.validate();
+        assert_eq!(s.widget.scale_percent, 70);
+        s.widget.scale_percent = 250;
+        s.validate();
+        assert_eq!(s.widget.scale_percent, 150);
+        let (w_sm, h_sm) = WidgetLayout::TwoRow.window_size_scaled(false, false, false, 75);
+        let (w_lg, h_lg) = WidgetLayout::TwoRow.window_size_scaled(false, false, false, 140);
+        assert!(w_sm < w_lg && h_sm < h_lg);
+        let (w_sp, _) = WidgetLayout::TwoRow.window_size_scaled(false, false, true, 100);
+        let (w_no, _) = WidgetLayout::TwoRow.window_size_scaled(false, false, false, 100);
+        assert!(w_sp > w_no);
     }
 }

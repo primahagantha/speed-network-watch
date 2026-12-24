@@ -2,7 +2,7 @@
 //!
 //! Zero promotional links, zero ads: includes only real Speed Network Watch actions and submenus.
 
-use speed_network_watch_core::settings::Language;
+use speed_network_watch_core::settings::{Language, ThemeMode};
 
 #[derive(Debug, Clone, Copy)]
 pub struct TrayMenuState {
@@ -13,6 +13,9 @@ pub struct TrayMenuState {
     pub auto_adapter: bool,
     pub all_adapters: bool,
     pub widget_layout_idx: u8,
+    pub widget_scale_pct: u8,
+    pub widget_preset_idx: u8,
+    pub app_theme: ThemeMode,
     pub language: Language,
 }
 
@@ -26,6 +29,9 @@ impl Default for TrayMenuState {
             auto_adapter: true,
             all_adapters: false,
             widget_layout_idx: 0,
+            widget_scale_pct: 90,
+            widget_preset_idx: 0,
+            app_theme: ThemeMode::Dark,
             language: Language::Id,
         }
     }
@@ -41,7 +47,9 @@ mod imp {
     use crossbeam_channel::Sender;
     use parking_lot::Mutex;
     use speed_network_watch_core::selection::AdapterMode;
-    use speed_network_watch_core::settings::{PositionPreset, WidgetLayout};
+    use speed_network_watch_core::settings::{
+        PositionPreset, ThemeMode, WidgetLayout, WIDGET_COLOR_PRESETS,
+    };
     use speed_network_watch_ui::events::{NavTarget, UiCommand};
     use windows::core::w;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -107,6 +115,17 @@ mod imp {
     const CMD_POS_BR: usize = 2304;
     const CMD_POS_TASKBAR: usize = 2305;
     const CMD_POS_CENTER: usize = 2306;
+
+    const CMD_SCALE_75: usize = 2401;
+    const CMD_SCALE_85: usize = 2402;
+    const CMD_SCALE_100: usize = 2403;
+    const CMD_SCALE_120: usize = 2404;
+    const CMD_SCALE_140: usize = 2405;
+
+    const CMD_PRESET_BASE: usize = 2500;
+    const CMD_THEME_DARK: usize = 2601;
+    const CMD_THEME_LIGHT: usize = 2602;
+    const CMD_THEME_SYS: usize = 2603;
 
     static TRAY_TX: OnceLock<Sender<UiCommand>> = OnceLock::new();
     static TRAY_HWND: AtomicUsize = AtomicUsize::new(0);
@@ -353,6 +372,73 @@ mod imp {
                 );
             }
 
+            if let Ok(sub_sz) = CreatePopupMenu() {
+                for (pct, cmd_id, id_lbl, en_lbl) in [
+                    (75u8, CMD_SCALE_75, "XS (75%)", "XS (75%)"),
+                    (85, CMD_SCALE_85, "S (85%)", "S (85%)"),
+                    (100, CMD_SCALE_100, "M (100%)", "M (100%)"),
+                    (120, CMD_SCALE_120, "L (120%)", "L (120%)"),
+                    (140, CMD_SCALE_140, "XL (140%)", "XL (140%)"),
+                ] {
+                    let _ = AppendMenuW(
+                        sub_sz,
+                        checked_flag(st.widget_scale_pct == pct),
+                        cmd_id,
+                        p(&tr(id_lbl, en_lbl)),
+                    );
+                }
+                let _ = AppendMenuW(
+                    menu,
+                    MF_POPUP,
+                    sub_sz.0 as usize,
+                    p(&tr("Ukuran Widget", "Widget Size")),
+                );
+            }
+
+            if let Ok(sub_wtheme) = CreatePopupMenu() {
+                for (idx, preset) in WIDGET_COLOR_PRESETS.iter().enumerate() {
+                    let _ = AppendMenuW(
+                        sub_wtheme,
+                        checked_flag(st.widget_preset_idx as usize == idx),
+                        CMD_PRESET_BASE + idx,
+                        p(&tr(preset.name, preset.name)),
+                    );
+                }
+                let _ = AppendMenuW(
+                    menu,
+                    MF_POPUP,
+                    sub_wtheme.0 as usize,
+                    p(&tr("Tema Widget", "Widget Theme")),
+                );
+            }
+
+            if let Ok(sub_atheme) = CreatePopupMenu() {
+                let _ = AppendMenuW(
+                    sub_atheme,
+                    checked_flag(st.app_theme == ThemeMode::Dark),
+                    CMD_THEME_DARK,
+                    p(&tr("Gelap", "Dark")),
+                );
+                let _ = AppendMenuW(
+                    sub_atheme,
+                    checked_flag(st.app_theme == ThemeMode::Light),
+                    CMD_THEME_LIGHT,
+                    p(&tr("Terang", "Light")),
+                );
+                let _ = AppendMenuW(
+                    sub_atheme,
+                    checked_flag(st.app_theme == ThemeMode::System),
+                    CMD_THEME_SYS,
+                    p(&tr("Ikuti Windows", "Match Windows")),
+                );
+                let _ = AppendMenuW(
+                    menu,
+                    MF_POPUP,
+                    sub_atheme.0 as usize,
+                    p(&tr("Tema Aplikasi", "App Theme")),
+                );
+            }
+
             if let Ok(sub_pos) = CreatePopupMenu() {
                 let _ = AppendMenuW(
                     sub_pos,
@@ -561,6 +647,18 @@ mod imp {
             CMD_POS_BR => UiCommand::MoveWidgetTo(PositionPreset::BottomRight),
             CMD_POS_TASKBAR => UiCommand::MoveWidgetTo(PositionPreset::NearTaskbar),
             CMD_POS_CENTER => UiCommand::MoveWidgetTo(PositionPreset::Center),
+            CMD_SCALE_75 => UiCommand::SetWidgetScale(75),
+            CMD_SCALE_85 => UiCommand::SetWidgetScale(85),
+            CMD_SCALE_100 => UiCommand::SetWidgetScale(100),
+            CMD_SCALE_120 => UiCommand::SetWidgetScale(120),
+            CMD_SCALE_140 => UiCommand::SetWidgetScale(140),
+            CMD_THEME_DARK => UiCommand::SetAppTheme(ThemeMode::Dark),
+            CMD_THEME_LIGHT => UiCommand::SetAppTheme(ThemeMode::Light),
+            CMD_THEME_SYS => UiCommand::SetAppTheme(ThemeMode::System),
+            id if (CMD_PRESET_BASE..CMD_PRESET_BASE + WIDGET_COLOR_PRESETS.len()).contains(&id) => {
+                let idx = id - CMD_PRESET_BASE;
+                UiCommand::SetWidgetColorPreset(WIDGET_COLOR_PRESETS[idx].name.to_owned())
+            }
             _ => return,
         };
         let _ = tx.try_send(cmd);

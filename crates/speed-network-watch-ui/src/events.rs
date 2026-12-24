@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use speed_network_watch_core::selection::AdapterMode;
-use speed_network_watch_core::settings::{AppSettings, PositionPreset, WidgetLayout};
+use speed_network_watch_core::settings::{AppSettings, PositionPreset, ThemeMode, WidgetLayout};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavTarget {
@@ -34,8 +34,13 @@ pub enum UiCommand {
     ToggleWidgetWindow,
     CloseWidgetWindow,
     BeginWidgetDrag,
+    PersistWidgetPos,
+    BeginWidgetResize,
     OpenWidgetContextMenu,
     ResizeWidgetForLayout(WidgetLayout),
+    SetWidgetScale(u8),
+    SetWidgetColorPreset(String),
+    SetAppTheme(ThemeMode),
     MoveWidgetTo(PositionPreset),
     ApplyAlwaysOnTop(bool),
     SaveSettings(Box<AppSettings>),

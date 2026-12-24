@@ -3,6 +3,7 @@
 #[cfg(windows)]
 pub mod imp {
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use speed_network_watch_core::settings::{PositionPreset, WidgetCorner};
     use windows::core::{w, PCWSTR};
@@ -21,13 +22,16 @@ pub mod imp {
         SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-        SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, SystemParametersInfoW,
-        GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SPI_GETWORKAREA, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW,
-        SW_SHOWNORMAL, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_LAYERED, WS_EX_TRANSPARENT,
-        WS_POPUP, WS_THICKFRAME,
+        FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongW,
+        GetWindowRect, SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow,
+        SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+        SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+        WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
     };
+
+    static DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static RESIZE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
     fn wide_nul(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -127,9 +131,20 @@ pub mod imp {
         }
     }
 
-    /// Synchronous pointer-tracking drag with a 4 px deadzone so double-click keeps working cleanly
-    /// and frameless `WS_POPUP` widgets move smoothly at ~120 Hz without relying on `HTCAPTION`.
+    /// Non-blocking pointer-tracking drag run strictly on a worker thread (zero GPUI `RefCell`
+    /// re-entrancy into `WindowProc`). Uses a 4 px deadzone so double-click keeps working cleanly.
     pub fn begin_drag(title: &str) {
+        if DRAG_ACTIVE.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        struct ResetGuard;
+        impl Drop for ResetGuard {
+            fn drop(&mut self) {
+                DRAG_ACTIVE.store(false, Ordering::Release);
+            }
+        }
+        let _guard = ResetGuard;
+
         let Some(hwnd) = find_window_by_title(title) else {
             return;
         };
@@ -181,6 +196,53 @@ pub mod imp {
             }
             std::thread::sleep(std::time::Duration::from_millis(8));
         }
+    }
+
+    /// Worker-thread drag-to-scale from the widget's bottom-right corner grip (`70..=150%`).
+    pub fn begin_resize_scale(
+        title: &str,
+        start_scale_pct: u8,
+        on_scale: impl Fn(u8),
+    ) -> Option<u8> {
+        if RESIZE_ACTIVE.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        struct ResetGuard;
+        impl Drop for ResetGuard {
+            fn drop(&mut self) {
+                RESIZE_ACTIVE.store(false, Ordering::Release);
+            }
+        }
+        let _guard = ResetGuard;
+
+        find_window_by_title(title)?;
+        let mut start = POINT::default();
+        // SAFETY: `start` is valid writable stack storage for `GetCursorPos`.
+        if unsafe { GetCursorPos(&mut start) }.is_err() {
+            return None;
+        }
+        let mut last = start_scale_pct.clamp(70, 150);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while std::time::Instant::now() < deadline {
+            // SAFETY: queries live physical left mouse button state.
+            let down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } as u16 & 0x8000 != 0;
+            if !down {
+                break;
+            }
+            let mut cur = POINT::default();
+            // SAFETY: `cur` is valid writable stack storage for `GetCursorPos`.
+            if unsafe { GetCursorPos(&mut cur) }.is_ok() {
+                let delta_px = (cur.x - start.x) + (cur.y - start.y);
+                let step = (delta_px as f32 / 3.0).round() as i32;
+                let next = (i32::from(start_scale_pct) + step).clamp(70, 150) as u8;
+                if next != last {
+                    last = next;
+                    on_scale(next);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        Some(last)
     }
 
     pub fn get_window_rect(title: &str) -> Option<(i32, i32, i32, i32)> {
@@ -251,15 +313,26 @@ pub mod imp {
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
         }
+        // Read actual client rect after `SWP_FRAMECHANGED` so region matches rendered pixels at every DPI.
+        let mut cr = RECT::default();
+        // SAFETY: `cr` is writable stack storage for `GetClientRect`.
+        let (rw, rh) = if unsafe { GetClientRect(hwnd, &mut cr) }.is_ok()
+            && cr.right > cr.left
+            && cr.bottom > cr.top
+        {
+            (cr.right - cr.left, cr.bottom - cr.top)
+        } else {
+            (w, h)
+        };
         let diam = match corner {
             WidgetCorner::Sharp => (4.0 * scale).round() as i32,
-            WidgetCorner::Rounded => (20.0 * scale).round() as i32,
-            WidgetCorner::Pill => h,
+            WidgetCorner::Rounded => (16.0 * scale).round().min(rh as f32) as i32,
+            WidgetCorner::Pill => rh,
         };
         // SAFETY: `CreateRoundRectRgn` allocates a valid GDI region; on nonzero `SetWindowRgn` Windows takes ownership
         // (we only delete the region if `SetWindowRgn` returns 0).
         unsafe {
-            let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, diam, diam);
+            let rgn = CreateRoundRectRgn(0, 0, rw + 1, rh + 1, diam, diam);
             if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
                 let _ = DeleteObject(HGDIOBJ(rgn.0));
             }
@@ -471,6 +544,13 @@ pub mod imp {
     pub fn hide_window(_title: &str) {}
     pub fn set_topmost(_title: &str, _topmost: bool) {}
     pub fn begin_drag(_title: &str) {}
+    pub fn begin_resize_scale(
+        _title: &str,
+        _start_scale_pct: u8,
+        _on_scale: impl Fn(u8),
+    ) -> Option<u8> {
+        None
+    }
     pub fn get_window_rect(_title: &str) -> Option<(i32, i32, i32, i32)> {
         None
     }

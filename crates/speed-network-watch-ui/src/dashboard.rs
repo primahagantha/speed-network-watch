@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::base::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, px, rgb, AnyElement, App, AsyncApp, ClickEvent, ClipboardItem, Context, Entity,
-    FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window,
+    FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled,
+    Subscription, Window,
 };
 
 use speed_network_watch_core::connections::ConnectionFilter;
@@ -173,6 +174,7 @@ pub struct DashboardView {
     tools_tab: u8,
     wifi_tab: u8,
     usage_tab: u8,
+    settings_tab: u8,
     sw_running: bool,
     sw_started: Option<Instant>,
     sw_accum: Duration,
@@ -226,6 +228,7 @@ impl DashboardView {
             tools_tab: 0,
             wifi_tab: 0,
             usage_tab: 0,
+            settings_tab: 0,
             sw_running: false,
             sw_started: None,
             sw_accum: Duration::ZERO,
@@ -470,7 +473,10 @@ impl Render for DashboardView {
         let sidebar = div()
             .w(px(208.))
             .h_full()
+            .flex_shrink_0()
+            .flex()
             .flex_col()
+            .overflow_hidden()
             .bg(rgb(p.sidebar_bg))
             .border_r_1()
             .border_color(rgb(p.border))
@@ -519,16 +525,18 @@ impl Render for DashboardView {
                     ),
             )
             .child(
-                div()
-                    .id("sidebar-nav-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_2()
-                    .py_2()
-                    .flex_col()
-                    .gap_1()
-                    .children(nav_sections),
+                div().flex_1().min_h_0().w_full().overflow_hidden().child(
+                    div()
+                        .w_full()
+                        .px_2()
+                        .py_2()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .children(nav_sections)
+                        .overflow_y_scrollbar()
+                        .id("sidebar-nav-scroll"),
+                ),
             )
             .child(
                 div()
@@ -601,12 +609,17 @@ impl Render for DashboardView {
             ThemeMode::System => t(lang, "◐ Sistem", "◐ System"),
         };
 
+        let header_narrow = f32::from(window.viewport_size().width) < 960.0;
         let header = div()
+            .flex_shrink_0()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_row()
+            .flex_wrap()
             .justify_between()
             .items_center()
-            .gap_4()
+            .gap_3()
             .px_6()
             .py_3()
             .bg(rgb(p.sidebar_bg))
@@ -614,6 +627,9 @@ impl Render for DashboardView {
             .border_color(rgb(p.border_soft))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
                     .flex_col()
                     .gap(px(2.))
                     .child(
@@ -621,44 +637,61 @@ impl Render for DashboardView {
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgb(p.text))
+                            .truncate()
                             .child(self.page.label(lang)),
                     )
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(div().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(rgb(
-                                if s.monitoring_paused {
-                                    p.warning
-                                } else if s.tick.selected_summary.is_empty() {
-                                    p.text_muted
-                                } else {
-                                    p.success
-                                },
-                            )))
-                            .child(div().text_xs().text_color(rgb(p.text_muted)).child(
-                                if s.tick.selected_summary.is_empty() {
-                                    t(
-                                        lang,
-                                        "Mencari koneksi aktif...",
-                                        "Finding active connection...",
-                                    )
-                                    .to_owned()
-                                } else {
-                                    s.tick.selected_summary.clone()
-                                },
-                            )),
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .w(px(7.))
+                                    .h(px(7.))
+                                    .rounded(px(4.))
+                                    .bg(rgb(if s.monitoring_paused {
+                                        p.warning
+                                    } else if s.tick.selected_summary.is_empty() {
+                                        p.text_muted
+                                    } else {
+                                        p.success
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_xs()
+                                    .text_color(rgb(p.text_muted))
+                                    .child(if s.tick.selected_summary.is_empty() {
+                                        t(
+                                            lang,
+                                            "Mencari koneksi aktif...",
+                                            "Finding active connection...",
+                                        )
+                                        .to_owned()
+                                    } else {
+                                        s.tick.selected_summary.clone()
+                                    }),
+                            ),
                     ),
             )
             .child(
                 div()
+                    .flex_shrink_0()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(live_readout)
+                    .when(!header_narrow, |d| d.child(live_readout))
                     .child(
                         Button::new("pause-resume-hdr")
                             .outline()
@@ -721,6 +754,8 @@ impl Render for DashboardView {
                     .border_color(rgb(tag.fg))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(tag.fg))
@@ -786,18 +821,26 @@ impl Render for DashboardView {
                     .min_w_0()
                     .h_full()
                     .overflow_hidden()
+                    .flex()
                     .flex_col()
                     .bg(rgb(p.background))
                     .child(header)
                     .child(
                         div()
-                            .id("dashboard-scroll-body")
                             .flex_1()
+                            .min_h_0()
                             .w_full()
                             .min_w_0()
-                            .overflow_y_scroll()
-                            .p_6()
-                            .child(body_col),
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .p_6()
+                                    .child(body_col)
+                                    .overflow_y_scrollbar()
+                                    .id(("dashboard-scroll-body", self.page as usize)),
+                            ),
                     ),
             )
     }
@@ -861,12 +904,20 @@ impl DashboardView {
                 ),
             };
             div()
+                .w_full()
+                .min_w_0()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .justify_between()
                 .items_center()
                 .gap_3()
-                .child(badge(format!("●  {label}"), tag))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_shrink(1.0)
+                        .child(badge(format!("●  {label}"), tag)),
+                )
                 .child(
                     div()
                         .flex()
@@ -910,12 +961,16 @@ impl DashboardView {
         };
 
         let hero_grid = div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_row()
+            .flex_wrap()
             .gap_4()
             .child(
                 card_shell(p)
                     .flex_1()
+                    .min_w(px(280.))
                     .flex_col()
                     .gap_3()
                     .child(metric_readout(
@@ -936,6 +991,7 @@ impl DashboardView {
             .child(
                 card_shell(p)
                     .flex_1()
+                    .min_w(px(280.))
                     .flex_col()
                     .gap_3()
                     .child(metric_readout(
@@ -969,29 +1025,40 @@ impl DashboardView {
             .unwrap_or_else(|| "-".to_owned());
 
         let bento3 = div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_row()
+            .flex_wrap()
             .gap_4()
             .items_stretch()
             .child(
                 card_shell(p)
                     .flex_1()
+                    .min_w(px(260.))
                     .flex_col()
                     .justify_between()
                     .gap_2()
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_row()
                             .justify_between()
                             .items_center()
-                            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
-                                lang,
-                                "Ping & Kelancaran",
-                                "Ping & Responsiveness",
-                            )))
+                            .gap_2()
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(t(lang, "Ping & Kelancaran", "Ping & Responsiveness")),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
                                     .font_family(NUMERIC_FONT)
                                     .text_xs()
                                     .text_color(rgb(p.text_muted))
@@ -1037,25 +1104,34 @@ impl DashboardView {
             .child(
                 card_shell(p)
                     .flex_1()
+                    .min_w(px(260.))
                     .flex_col()
                     .justify_between()
                     .gap_2()
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_row()
                             .justify_between()
                             .items_center()
-                            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
-                                lang,
-                                "Pemakaian & Kuota",
-                                "Usage & Quota",
-                            )))
-                            .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
-                                lang,
-                                "Data Windows",
-                                "Windows Adapter",
-                            ))),
+                            .gap_2()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(t(lang, "Pemakaian & Kuota", "Usage & Quota")),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(rgb(p.text_muted))
+                                    .child(t(lang, "Data Windows", "Windows Adapter")),
+                            ),
                     )
                     .child(
                         div()
@@ -1119,25 +1195,34 @@ impl DashboardView {
             .child(
                 card_shell(p)
                     .flex_1()
+                    .min_w(px(260.))
                     .flex_col()
                     .justify_between()
                     .gap_2()
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_row()
                             .justify_between()
                             .items_center()
-                            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
-                                lang,
-                                "Alat Cepat",
-                                "Quick Tools",
-                            )))
-                            .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
-                                lang,
-                                "Tanpa Admin",
-                                "No Admin",
-                            ))),
+                            .gap_2()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(t(lang, "Alat Cepat", "Quick Tools")),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(rgb(p.text_muted))
+                                    .child(t(lang, "Tanpa Admin", "No Admin")),
+                            ),
                     )
                     .child(
                         div()
@@ -1225,24 +1310,70 @@ impl DashboardView {
             );
 
         let widget_strip = card_shell(p)
-            .py_2()
+            .w_full()
+            .min_w_0()
+            .py_3()
             .flex()
             .flex_row()
+            .flex_wrap()
             .justify_between()
             .items_center()
-            .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
+            .gap_2()
+            .child(div().min_w_0().text_xs().text_color(rgb(p.text_muted)).child(t(
                 lang,
-                "6 bentuk widget · 6 tema warna · Seret bebas · Pintasan Ctrl+Alt+W untuk tampil/sembunyi",
-                "6 widget shapes · 6 color themes · Drag anywhere · Ctrl+Alt+W toggles widget",
+                "Widget mini siap pakai · Seret bebas · Ctrl+Scroll ubah ukuran · Ctrl+Alt+W tampil/sembunyi",
+                "Compact floating widget · Drag freely · Ctrl+Scroll resizes · Ctrl+Alt+W toggles",
             )))
             .child(
-                Button::new("open-widget-custom")
-                    .outline()
-                    .compact()
-                    .label(t(lang, "Atur Widget", "Customize Widget"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.on_nav_clicked(Page::Settings, cx);
-                    })),
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(
+                        Button::new("dash-w-sm")
+                            .outline()
+                            .compact()
+                            .when(s.settings.widget.scale_percent <= 80, |b| b.primary())
+                            .label("XS")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.read(cx).send(UiCommand::SetWidgetScale(75));
+                            })),
+                    )
+                    .child(
+                        Button::new("dash-w-md")
+                            .outline()
+                            .compact()
+                            .when(
+                                (81..=95).contains(&s.settings.widget.scale_percent),
+                                |b| b.primary(),
+                            )
+                            .label("S")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.read(cx).send(UiCommand::SetWidgetScale(85));
+                            })),
+                    )
+                    .child(
+                        Button::new("dash-w-lg")
+                            .outline()
+                            .compact()
+                            .when(s.settings.widget.scale_percent > 95, |b| b.primary())
+                            .label("M")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.read(cx).send(UiCommand::SetWidgetScale(100));
+                            })),
+                    )
+                    .child(
+                        Button::new("open-widget-custom")
+                            .outline()
+                            .compact()
+                            .label(t(lang, "Atur Widget", "Customize"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_tab = 0;
+                                this.on_nav_clicked(Page::Settings, cx);
+                            })),
+                    ),
             );
 
         div()
@@ -1282,6 +1413,123 @@ impl DashboardView {
                 .map(|r| format_mbps(r.upload_bps))
                 .unwrap_or_else(|| "-".to_owned()),
         };
+        let dl_peak = if pr.phase == SpeedTestPhase::Download {
+            pr.best_bps
+        } else {
+            s.last_result
+                .as_ref()
+                .map(|r| r.download_peak_bps)
+                .unwrap_or(0)
+        };
+        let ul_peak = if pr.phase == SpeedTestPhase::Upload {
+            pr.best_bps
+        } else {
+            s.last_result
+                .as_ref()
+                .map(|r| r.upload_peak_bps)
+                .unwrap_or(0)
+        };
+        let dl_trace: Vec<u64> = if !pr.download_samples.is_empty() && s.speedtest_running {
+            pr.download_samples.clone()
+        } else {
+            s.last_result
+                .as_ref()
+                .map(|r| r.download_samples.clone())
+                .unwrap_or_default()
+        };
+        let ul_trace: Vec<u64> = if !pr.upload_samples.is_empty() && s.speedtest_running {
+            pr.upload_samples.clone()
+        } else {
+            s.last_result
+                .as_ref()
+                .map(|r| r.upload_samples.clone())
+                .unwrap_or_default()
+        };
+        let ping_avg = if s.speedtest_running {
+            pr.ping_ms
+        } else {
+            s.last_result.as_ref().and_then(|r| r.ping_ms)
+        };
+        let ping_min = if s.speedtest_running {
+            pr.ping_min_ms
+        } else {
+            s.last_result.as_ref().and_then(|r| r.ping_min_ms)
+        };
+        let ping_max = if s.speedtest_running {
+            pr.ping_max_ms
+        } else {
+            s.last_result.as_ref().and_then(|r| r.ping_max_ms)
+        };
+        let ping_p95 = if s.speedtest_running {
+            pr.ping_p95_ms
+        } else {
+            s.last_result.as_ref().and_then(|r| r.ping_p95_ms)
+        };
+        let ping_sent = if s.speedtest_running {
+            pr.ping_sent
+        } else {
+            s.last_result.as_ref().map(|r| r.ping_sent).unwrap_or(0)
+        };
+        let ping_recv = if s.speedtest_running {
+            pr.ping_received
+        } else {
+            s.last_result.as_ref().map(|r| r.ping_received).unwrap_or(0)
+        };
+        let jit = if s.speedtest_running {
+            pr.jitter_ms
+        } else {
+            s.last_result.as_ref().and_then(|r| r.jitter_ms)
+        };
+        let loss = if s.speedtest_running {
+            pr.packet_loss_pct
+        } else {
+            s.last_result.as_ref().and_then(|r| r.packet_loss_pct)
+        };
+        let dl_loaded = if s.speedtest_running {
+            pr.download_loaded_ping_ms.or(pr.loaded_ping_ms)
+        } else {
+            s.last_result
+                .as_ref()
+                .and_then(|r| r.download_loaded_ping_ms.or(r.loaded_ping_ms))
+        };
+        let ul_loaded = if s.speedtest_running {
+            pr.upload_loaded_ping_ms
+        } else {
+            s.last_result.as_ref().and_then(|r| r.upload_loaded_ping_ms)
+        };
+        let dns_ms = if s.speedtest_running {
+            pr.dns_lookup_ms
+        } else {
+            s.last_result.as_ref().and_then(|r| r.dns_lookup_ms)
+        };
+        let ttfb_ms = if s.speedtest_running {
+            pr.ttfb_ms
+        } else {
+            s.last_result.as_ref().and_then(|r| r.ttfb_ms)
+        };
+        let srv_label = if !pr.server_label.is_empty() {
+            pr.server_label.clone()
+        } else {
+            s.last_result
+                .as_ref()
+                .map(|r| r.server_label.clone())
+                .unwrap_or_else(|| "speed.cloudflare.com".to_owned())
+        };
+        let srv_ip = if s.speedtest_running {
+            pr.server_ip.clone()
+        } else {
+            s.last_result.as_ref().and_then(|r| r.server_ip.clone())
+        };
+        let srv_pop = if s.speedtest_running {
+            pr.server_pop.clone()
+        } else {
+            s.last_result.as_ref().and_then(|r| r.server_pop.clone())
+        };
+        let srv_proto = if s.speedtest_running {
+            pr.protocol.clone()
+        } else {
+            s.last_result.as_ref().and_then(|r| r.protocol.clone())
+        };
 
         let status_tag = if pr.phase == SpeedTestPhase::Failed {
             p.tag_err
@@ -1296,6 +1544,7 @@ impl DashboardView {
         let action_buttons = div()
             .flex()
             .flex_row()
+            .flex_wrap()
             .gap_3()
             .items_center()
             .child(
@@ -1304,7 +1553,7 @@ impl DashboardView {
                     .label(if s.speedtest_running {
                         t(lang, "Sedang menguji...", "Testing...")
                     } else {
-                        t(lang, "Mulai Tes", "Start Test")
+                        t(lang, "Mulai Tes Lengkap", "Start Full Test")
                     })
                     .disabled(s.speedtest_running)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1328,6 +1577,8 @@ impl DashboardView {
 
         let error_el = s.speedtest_error.clone().map(|e| {
             div()
+                .w_full()
+                .min_w_0()
                 .p_3()
                 .rounded_sm()
                 .bg(rgb(p.tag_err.bg))
@@ -1345,165 +1596,301 @@ impl DashboardView {
                 ))
         });
 
-        let last = s.last_result.as_ref().map(|r| {
-            card_shell(p)
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_between()
-                        .items_center()
-                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
-                            lang,
-                            "Hasil terakhir",
-                            "Latest result",
-                        )))
-                        .child(badge(r.server_label.clone(), p.tag_neutral)),
+        let bloat_display = |loaded: Option<f64>| match (ping_avg, loaded) {
+            (Some(idle), Some(ld)) => {
+                let delta = (ld - idle).max(0.0);
+                format!(
+                    "{:.1} ms (+{delta:.0} ms · {})",
+                    ld,
+                    bloat_label(lang, bufferbloat_grade(idle, ld))
                 )
-                .child(kv_row(
-                    p,
-                    t(lang, "Diukur pada", "Measured at"),
-                    r.started_at.clone(),
-                ))
-                .child(kv_row(
-                    p,
-                    text(lang, StrKey::Download),
-                    format_mbps(r.download_bps),
-                ))
-                .child(kv_row(
-                    p,
-                    text(lang, StrKey::Upload),
-                    format_mbps(r.upload_bps),
-                ))
-                .child(kv_row(
-                    p,
-                    t(lang, "Jeda respon", "Response delay"),
-                    format_ms(r.ping_ms),
-                ))
-                .child(kv_row(
-                    p,
-                    t(lang, "Jeda saat sibuk (Bufferbloat)", "Loaded latency"),
-                    match (r.ping_ms, r.loaded_ping_ms) {
-                        (Some(idle), Some(loaded)) => format!(
-                            "{:.0} ms ({})",
-                            loaded,
-                            bloat_label(lang, bufferbloat_grade(idle, loaded))
-                        ),
-                        _ => "-".to_owned(),
-                    },
-                ))
-                .child(kv_row(
-                    p,
-                    t(lang, "Variasi jeda", "Delay variation"),
-                    format_ms(r.jitter_ms),
-                ))
-                .child(kv_row(
-                    p,
-                    t(lang, "Data hilang", "Lost packets"),
-                    r.packet_loss_pct
-                        .map(|x| format!("{x:.1}%"))
-                        .unwrap_or_else(|| "-".to_owned()),
-                ))
+            }
+            (None, Some(ld)) => format!("{ld:.1} ms"),
+            _ => "-".to_owned(),
+        };
+
+        let readiness_el = s.last_result.as_ref().map(|r| {
+            let input = QualityInputs {
+                ping_ms: r.ping_ms.unwrap_or(0.0),
+                jitter_ms: r.jitter_ms.unwrap_or(0.0),
+                loss_percent: r.packet_loss_pct.unwrap_or(0.0),
+                download_mbps: r.download_mbps(),
+                upload_mbps: r.upload_mbps(),
+            };
+            let verdicts = evaluate_services(input);
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_3()
+                .children(verdicts.into_iter().map(|v| {
+                    let (rating_text, colors) = rating_label_and_colors(lang, v.rating, p);
+                    let reasons_text = v
+                        .reasons
+                        .iter()
+                        .map(|c| reason_label(lang, *c))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    card_shell(p)
+                        .flex_1()
+                        .min_w(px(170.))
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .justify_between()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(service_label(lang, v.service)),
+                                )
+                                .child(badge(rating_text, colors)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(p.text_muted))
+                                .child(reasons_text),
+                        )
+                }))
         });
 
-        div()
-            .flex_col()
+        let detail_grid = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .flex_wrap()
             .gap_4()
             .child(
                 card_shell(p)
+                    .flex_1()
+                    .min_w(px(260.))
                     .flex_col()
+                    .gap_1()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+                        lang,
+                        "Jeda, Jitter & Packet Loss",
+                        "Latency, Jitter & Packet Loss",
+                    )))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Ping rata-rata", "Ping average"),
+                        format_ms(ping_avg),
+                    ))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Min / Maks / P95", "Min / Max / P95"),
+                        format!(
+                            "{} / {} / {}",
+                            format_ms(ping_min),
+                            format_ms(ping_max),
+                            format_ms(ping_p95)
+                        ),
+                    ))
+                    .child(kv_row(p, t(lang, "Jitter", "Jitter"), format_ms(jit)))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Packet loss", "Packet loss"),
+                        match (loss, ping_sent) {
+                            (Some(pct), n) if n > 0 => {
+                                format!("{pct:.1}% ({ping_recv}/{n} ok)")
+                            }
+                            (Some(pct), _) => format!("{pct:.1}%"),
+                            _ => "-".to_owned(),
+                        },
+                    ))
+                    .child(kv_row(
+                        p,
+                        t(
+                            lang,
+                            "Jeda saat unduh (Bufferbloat)",
+                            "Download loaded ping",
+                        ),
+                        bloat_display(dl_loaded),
+                    ))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Jeda saat unggah (Bufferbloat)", "Upload loaded ping"),
+                        bloat_display(ul_loaded),
+                    )),
+            )
+            .child(
+                card_shell(p)
+                    .flex_1()
+                    .min_w(px(260.))
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+                        lang,
+                        "Server Target & Jalur Tes",
+                        "Target Server & Test Path",
+                    )))
+                    .child(kv_row(p, t(lang, "Host server", "Server host"), srv_label))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Alamat IP server", "Server IP"),
+                        srv_ip.unwrap_or_else(|| "-".to_owned()),
+                    ))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Lokasi / PoP edge", "Edge PoP"),
+                        srv_pop.unwrap_or_else(|| "-".to_owned()),
+                    ))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Protokol HTTP", "HTTP protocol"),
+                        srv_proto.unwrap_or_else(|| "-".to_owned()),
+                    ))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Waktu cari DNS", "DNS lookup"),
+                        format_ms(dns_ms),
+                    ))
+                    .child(kv_row(
+                        p,
+                        t(lang, "Respon awal (TTFB)", "First byte (TTFB)"),
+                        format_ms(ttfb_ms),
+                    )),
+            );
+
+        div()
+            .w_full()
+            .min_w_0()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .child(page_intro(
+                        p,
+                        t(
+                            lang,
+                            "Mengukur kecepatan unduh, unggah, ping, jitter, packet loss, DNS, dan kestabilan di bawah beban ke server publik Cloudflare.",
+                            "Measures download, upload, ping, jitter, packet loss, DNS, and loaded latency against Cloudflare public endpoints.",
+                        ),
+                    ))
+                    .child(badge(phase_label_friendly(lang, pr.phase), status_tag)),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
                     .gap_4()
                     .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_between()
-                            .items_start()
-                            .child(section_header(
-                                p,
-                                text(lang, StrKey::NavSpeedTest),
-                                t(
-                                    lang,
-                                    "Ukur kecepatan unduh, unggah, dan kelancaran internet Anda.",
-                                    "Measure your download speed, upload speed, and responsiveness.",
-                                ),
-                            ))
-                            .child(badge(phase_label_friendly(lang, pr.phase), status_tag)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_6()
-                            .py_2()
-                            .border_y_1()
-                            .border_color(rgb(p.border))
-                            .child(div().flex_1().child(metric_readout(
+                        card_shell(p)
+                            .flex_1()
+                            .min_w(px(260.))
+                            .flex_col()
+                            .gap_2()
+                            .child(metric_readout(
                                 p,
                                 text(lang, StrKey::Download),
                                 dl_display,
-                                if pr.phase == SpeedTestPhase::Download {
-                                    format_speed(pr.current_bps, unit, dec)
-                                } else {
-                                    t(lang, "Kecepatan rata-rata", "Average speed").to_owned()
-                                },
+                                format!(
+                                    "{}: {}  ·  {}: {}",
+                                    t(lang, "Puncak", "Peak"),
+                                    if dl_peak > 0 {
+                                        format_mbps(dl_peak)
+                                    } else {
+                                        "-".to_owned()
+                                    },
+                                    t(lang, "Data", "Data"),
+                                    s.last_result
+                                        .as_ref()
+                                        .filter(|_| !s.speedtest_running)
+                                        .map(|r| format_bytes_iec(r.download_bytes))
+                                        .unwrap_or_else(|| format_bytes_iec(pr.bytes_transferred)),
+                                ),
                                 p.download,
-                            )))
-                            .child(div().flex_1().child(metric_readout(
+                            ))
+                            .child(sparkline(p, &dl_trace, p.download, 68.0)),
+                    )
+                    .child(
+                        card_shell(p)
+                            .flex_1()
+                            .min_w(px(260.))
+                            .flex_col()
+                            .gap_2()
+                            .child(metric_readout(
                                 p,
                                 text(lang, StrKey::Upload),
                                 ul_display,
-                                if pr.phase == SpeedTestPhase::Upload {
-                                    format_speed(pr.current_bps, unit, dec)
-                                } else {
-                                    t(lang, "Kecepatan rata-rata", "Average speed").to_owned()
-                                },
-                                p.upload,
-                            )))
-                            .child(div().flex_1().child(metric_readout(
-                                p,
-                                t(lang, "Respon", "Response"),
-                                format_ms(pr.ping_ms.or_else(|| {
-                                    s.last_result.as_ref().and_then(|r| r.ping_ms)
-                                })),
                                 format!(
-                                    "{} {}",
-                                    t(lang, "Variasi", "Jitter"),
-                                    format_ms(pr.jitter_ms.or_else(|| {
-                                        s.last_result.as_ref().and_then(|r| r.jitter_ms)
-                                    }))
+                                    "{}: {}  ·  {}: {}",
+                                    t(lang, "Puncak", "Peak"),
+                                    if ul_peak > 0 {
+                                        format_mbps(ul_peak)
+                                    } else {
+                                        "-".to_owned()
+                                    },
+                                    t(lang, "Data", "Data"),
+                                    s.last_result
+                                        .as_ref()
+                                        .filter(|_| !s.speedtest_running)
+                                        .map(|r| format_bytes_iec(r.upload_bytes))
+                                        .unwrap_or_else(|| {
+                                            if pr.phase == SpeedTestPhase::Upload {
+                                                format_bytes_iec(pr.bytes_transferred)
+                                            } else {
+                                                "-".to_owned()
+                                            }
+                                        }),
                                 ),
-                                p.text,
-                            ))),
-                    )
+                                p.upload,
+                            ))
+                            .child(sparkline(p, &ul_trace, p.upload, 68.0)),
+                    ),
+            )
+            .child(
+                card_shell(p)
+                    .w_full()
+                    .min_w_0()
+                    .py_3()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap_3()
+                    .child(action_buttons)
                     .child(
                         div()
-                            .flex()
-                            .flex_row()
-                            .justify_between()
-                            .items_center()
-                            .child(action_buttons)
-                            .child(
-                                div()
-                                    .font_family(NUMERIC_FONT)
-                                    .text_xs()
-                                    .text_color(rgb(p.text_muted))
-                                    .child(format!(
-                                        "{}: {}  |  {}: {}  |  {}: {:.1} dtk",
-                                        t(lang, "Saat ini", "Now"),
-                                        format_speed(live_speed, unit, dec),
-                                        t(lang, "Terpakai", "Data used"),
-                                        format_bytes_iec(pr.bytes_transferred),
-                                        t(lang, "Durasi", "Time"),
-                                        pr.elapsed_ms as f64 / 1000.0
-                                    )),
-                            ),
+                            .font_family(NUMERIC_FONT)
+                            .text_xs()
+                            .text_color(rgb(p.text_muted))
+                            .child(format!(
+                                "{}: {}  ·  {}: {:.1} {}  ·  {}: {}",
+                                t(lang, "Saat ini", "Now"),
+                                format_speed(live_speed, unit, dec),
+                                t(lang, "Durasi", "Elapsed"),
+                                pr.elapsed_ms as f64 / 1000.0,
+                                t(lang, "dtk", "s"),
+                                t(lang, "Terpakai", "Transferred"),
+                                format_bytes_iec(pr.bytes_transferred),
+                            )),
                     ),
             )
             .children(error_el)
-            .children(last)
+            .child(detail_grid)
+            .children(readiness_el)
     }
 
     fn render_adapter_config(
@@ -2594,12 +2981,18 @@ impl DashboardView {
                             .font_family(NUMERIC_FONT)
                             .text_color(rgb(p.text_muted))
                             .child(format!(
-                                "{}  |  {}  |  {} {}  |  {} {}%",
+                                "{}  ·  {}{}  ·  {} {}  ·  {} {}  ·  {} {}%",
                                 format_duration_hms(Duration::from_millis(r.duration_ms)),
                                 r.server_label,
-                                t(lang, "Respon", "Ping"),
+                                r.server_pop
+                                    .as_deref()
+                                    .map(|c| format!(" ({c})"))
+                                    .unwrap_or_default(),
+                                t(lang, "Ping", "Ping"),
                                 format_ms(r.ping_ms),
-                                t(lang, "Hilang", "Lost"),
+                                t(lang, "Beban", "Loaded"),
+                                format_ms(r.download_loaded_ping_ms.or(r.loaded_ping_ms)),
+                                t(lang, "Hilang", "Loss"),
                                 r.packet_loss_pct
                                     .map(|x| format!("{x:.1}"))
                                     .unwrap_or_else(|| "-".to_owned()),
@@ -3244,11 +3637,12 @@ impl DashboardView {
         };
 
         div()
+            .w_full()
+            .min_w_0()
             .flex_col()
             .gap_4()
-            .child(section_header(
+            .child(page_intro(
                 p,
-                text(lang, StrKey::NavNetworkInfo),
                 t(
                     lang,
                     "Informasi lengkap koneksi di komputer Anda. Tidak ada data dikirim keluar.",
@@ -4233,6 +4627,23 @@ impl DashboardView {
         s: &AppState,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let total_all = s.log_entries.len();
+        let total_info = s
+            .log_entries
+            .iter()
+            .filter(|e| e.level == LogFilter::Info)
+            .count();
+        let total_warn = s
+            .log_entries
+            .iter()
+            .filter(|e| e.level == LogFilter::Warn)
+            .count();
+        let total_err = s
+            .log_entries
+            .iter()
+            .filter(|e| e.level == LogFilter::Error)
+            .count();
+
         let filtered: Vec<_> = s
             .log_entries
             .iter()
@@ -4244,11 +4655,33 @@ impl DashboardView {
             .collect::<Vec<_>>()
             .join("\n");
 
+        let clean_log_line = |raw: &str| -> String {
+            // Strip redundant level keyword after RFC3339 timestamp since the badge already shows it.
+            let mut it = raw.split_whitespace();
+            let ts = it.next().unwrap_or("");
+            let second = it.next().unwrap_or("");
+            if matches!(second, "INFO" | "WARN" | "ERROR" | "DEBUG" | "TRACE") {
+                let short_ts = ts.split('T').nth(1).unwrap_or(ts).trim_end_matches('Z');
+                let short_ts = short_ts.split('.').next().unwrap_or(short_ts);
+                let rest: Vec<&str> = it.collect();
+                if !rest.is_empty() {
+                    return format!("{short_ts}  {}", rest.join(" "));
+                }
+            }
+            raw.to_owned()
+        };
+
         let filter_btns: Vec<AnyElement> = [
-            (LogFilter::All, t(lang, "Semua", "All")),
-            (LogFilter::Info, "Info"),
-            (LogFilter::Warn, t(lang, "Peringatan", "Warning")),
-            (LogFilter::Error, "Error"),
+            (
+                LogFilter::All,
+                format!("{} ({total_all})", t(lang, "Semua", "All")),
+            ),
+            (LogFilter::Info, format!("Info ({total_info})")),
+            (
+                LogFilter::Warn,
+                format!("{} ({total_warn})", t(lang, "Peringatan", "Warning")),
+            ),
+            (LogFilter::Error, format!("Error ({total_err})")),
         ]
         .into_iter()
         .enumerate()
@@ -4281,63 +4714,101 @@ impl DashboardView {
                 };
                 div()
                     .id(("log-row", idx))
+                    .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_row()
                     .items_start()
                     .gap_2()
-                    .py_1()
+                    .py_2()
                     .border_b_1()
-                    .border_color(rgb(p.border))
+                    .border_color(rgb(p.border_soft))
                     .child(badge(tag_label, tag_col))
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
                             .font_family(NUMERIC_FONT)
                             .text_xs()
                             .text_color(rgb(p.text))
-                            .child(entry.line.clone()),
+                            .child(clean_log_line(&entry.line)),
                     )
                     .into_any_element()
             })
             .collect();
 
         div()
+            .w_full()
+            .min_w_0()
             .flex_col()
             .gap_4()
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .items_center()
-                    .child(page_intro(
-                        p,
-                        t(
-                            lang,
-                            "Riwayat aktivitas aplikasi di komputer Anda. Kata sandi dan data pribadi otomatis disembunyikan.",
-                            "Local activity history. Passwords and personal info are automatically hidden.",
-                        ),
-                    ))
-                    .child(
-                        Button::new("refresh-logs-btn")
-                            .primary()
-                            .compact()
-                            .label(text(lang, StrKey::Refresh))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let st = this.state.clone();
-                                st.update(cx, |s, _| s.send(UiCommand::RefreshLogs));
-                            })),
-                    ),
-            )
-            .child(
-                card_shell(p)
+                    .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_row()
                     .flex_wrap()
                     .justify_between()
                     .items_center()
                     .gap_2()
-                    .child(div().flex().flex_row().gap_2().children(filter_btns))
+                    .child(page_intro(
+                        p,
+                        t(
+                            lang,
+                            "Riwayat aktivitas lokal. Kata sandi dan data pribadi otomatis disembunyikan.",
+                            "Local activity history. Passwords and personal info are automatically hidden.",
+                        ),
+                    ))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(if total_err == 0 {
+                                badge(t(lang, "0 Error · Sehat", "0 Errors · Healthy"), p.tag_ok)
+                            } else {
+                                badge(
+                                    format!(
+                                        "{total_err} {}",
+                                        t(lang, "Error tercatat", "Errors logged")
+                                    ),
+                                    p.tag_err,
+                                )
+                            })
+                            .child(
+                                Button::new("refresh-logs-btn")
+                                    .primary()
+                                    .compact()
+                                    .label(text(lang, StrKey::Refresh))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let st = this.state.clone();
+                                        st.update(cx, |s, _| s.send(UiCommand::RefreshLogs));
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                card_shell(p)
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(filter_btns),
+                    )
                     .child(
                         div()
                             .flex()
@@ -4391,6 +4862,8 @@ impl DashboardView {
             )
             .child(
                 card_shell(p)
+                    .w_full()
+                    .min_w_0()
                     .flex_col()
                     .when(rows.is_empty(), |d| {
                         d.child(div().py_4().text_sm().text_color(rgb(p.text_muted)).child(
@@ -4733,7 +5206,440 @@ impl DashboardView {
             })
             .collect();
 
+        let cur_scale = st.widget.scale_percent.clamp(70, 150);
+        let scale_buttons: Vec<AnyElement> = [
+            (75u8, "XS (75%)"),
+            (85, "S (85%)"),
+            (100, "M (100%)"),
+            (120, "L (120%)"),
+            (140, "XL (140%)"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(idx, (pct, lbl))| {
+            div()
+                .child(
+                    Button::new(("scale-btn", idx))
+                        .outline()
+                        .compact()
+                        .label(lbl)
+                        .when(cur_scale == pct, |b| b.primary())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.state.read(cx).send(UiCommand::SetWidgetScale(pct));
+                        })),
+                )
+                .into_any_element()
+        })
+        .collect();
+
+        let set_row = |label: &'static str, controls: Vec<AnyElement>| {
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .py_1()
+                .child(
+                    div()
+                        .w(px(132.))
+                        .flex_shrink_0()
+                        .text_sm()
+                        .text_color(rgb(p.text_muted))
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .children(controls),
+                )
+        };
+
+        let tabs = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap_2()
+            .children(
+                [
+                    (0u8, t(lang, "Widget Mini", "Mini Widget")),
+                    (1, t(lang, "Tampilan & Teks", "Theme & Text")),
+                    (2, t(lang, "Perilaku & Mulai", "Behavior & Startup")),
+                    (3, t(lang, "Data & Log", "Data & Logs")),
+                ]
+                .into_iter()
+                .map(|(tab_id, lbl)| {
+                    Button::new(("settings-tab", tab_id as usize))
+                        .outline()
+                        .compact()
+                        .label(lbl)
+                        .when(self.settings_tab == tab_id, |b| b.primary())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings_tab = tab_id;
+                            cx.notify();
+                        }))
+                }),
+            );
+
+        let tab_body: AnyElement = match self.settings_tab {
+            0 => card_shell(p)
+                .w_full()
+                .min_w_0()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .justify_between()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_col()
+                                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+                                    lang,
+                                    "Pratinjau Langsung",
+                                    "Live Preview",
+                                )))
+                                .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
+                                    lang,
+                                    "Seret widget bebas · Tarik pojok kanan bawah / Ctrl+Scroll untuk ukuran · Klik kanan menu cepat",
+                                    "Drag anywhere · Drag bottom-right corner or Ctrl+Scroll to resize · Right-click quick menu",
+                                ))),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .flex()
+                                .flex_row()
+                                .gap_2()
+                                .child(
+                                    Button::new("toggle-widget-settings")
+                                        .primary()
+                                        .compact()
+                                        .label(t(lang, "Tampilkan / Sembunyikan", "Show / Hide"))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.state
+                                                .read(cx)
+                                                .send(UiCommand::ToggleWidgetWindow);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("reset-widget-settings")
+                                        .outline()
+                                        .compact()
+                                        .label(t(lang, "Reset", "Reset"))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.state
+                                                .read(cx)
+                                                .send(UiCommand::ResetWidgetDefaults);
+                                        })),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .py_5()
+                        .rounded_md()
+                        .bg(rgb(p.background))
+                        .border_1()
+                        .border_color(rgb(p.border_soft))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .child(render_widget_surface(s, p, true))
+                        .child(
+                            div()
+                                .font_family(NUMERIC_FONT)
+                                .text_xs()
+                                .text_color(rgb(p.text_muted))
+                                .child({
+                                    let (ww, wh) = st.widget.layout.window_size_scaled(
+                                        st.widget.show_header,
+                                        st.widget.show_sys_metrics,
+                                        st.widget.sparkline,
+                                        cur_scale,
+                                    );
+                                    format!("{cur_scale}%  ·  {ww:.0} × {wh:.0} px")
+                                }),
+                        ),
+                )
+                .child(set_row(t(lang, "Bentuk", "Shape"), layout_buttons))
+                .child(set_row(
+                    t(lang, "Ukuran", "Size"),
+                    [
+                        Button::new("scale-minus")
+                            .outline()
+                            .compact()
+                            .label("−")
+                            .disabled(cur_scale <= 70)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let next = cur_scale.saturating_sub(5).max(70);
+                                this.state.read(cx).send(UiCommand::SetWidgetScale(next));
+                            }))
+                            .into_any_element(),
+                    ]
+                    .into_iter()
+                    .chain(scale_buttons)
+                    .chain([Button::new("scale-plus")
+                        .outline()
+                        .compact()
+                        .label("+")
+                        .disabled(cur_scale >= 150)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let next = cur_scale.saturating_add(5).min(150);
+                            this.state.read(cx).send(UiCommand::SetWidgetScale(next));
+                        }))
+                        .into_any_element()])
+                    .collect(),
+                ))
+                .child(set_row(
+                    t(lang, "Tema warna", "Color theme"),
+                    preset_buttons,
+                ))
+                .child(set_row(t(lang, "Sudut", "Corners"), corner_buttons))
+                .child(set_row(t(lang, "Kejelasan", "Opacity"), opacity_buttons))
+                .child(set_row(t(lang, "Pindahkan ke", "Move to"), pos_buttons))
+                .into_any_element(),
+            1 => card_shell(p)
+                .w_full()
+                .min_w_0()
+                .flex_col()
+                .gap_3()
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+                    lang,
+                    "Tema Cepat, Bahasa & Format Angka",
+                    "Quick Theme, Language & Number Format",
+                )))
+                .child(set_row(t(lang, "Tema aplikasi", "App theme"), theme_buttons))
+                .child(set_row(
+                    t(lang, "Bahasa", "Language"),
+                    vec![
+                        Button::new("lang-id")
+                            .outline()
+                            .compact()
+                            .label("Indonesia")
+                            .when(st.language == Language::Id, |b| b.primary())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let state = this.state.clone();
+                                state.update(cx, |s, cx| {
+                                    s.update_settings(cx, |st| st.language = Language::Id)
+                                });
+                            }))
+                            .into_any_element(),
+                        Button::new("lang-en")
+                            .outline()
+                            .compact()
+                            .label("English")
+                            .when(st.language == Language::En, |b| b.primary())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let state = this.state.clone();
+                                state.update(cx, |s, cx| {
+                                    s.update_settings(cx, |st| st.language = Language::En)
+                                });
+                            }))
+                            .into_any_element(),
+                    ],
+                ))
+                .child(set_row(t(lang, "Satuan", "Unit"), unit_buttons))
+                .child(set_row(
+                    t(lang, "Desimal", "Decimals"),
+                    decimals_buttons,
+                ))
+                .child(set_row(
+                    t(lang, "Ukuran teks", "Text size"),
+                    font_size_buttons,
+                ))
+                .child(set_row(
+                    t(lang, "Tanda panah", "Arrows"),
+                    indicator_buttons,
+                ))
+                .child(set_row(
+                    t(lang, "Kecepatan perbarui", "Update speed"),
+                    refresh_buttons,
+                ))
+                .child(
+                    div().pt_2().flex_col().gap_1().children([
+                        switch_row("set-download-first", t(lang, "Unduh tampil terlebih dahulu", "Show download first"), st.widget.download_first, "download_first", cx),
+                        switch_row("set-show-units", t(lang, "Tampilkan satuan (Mbps/KB)", "Show unit labels"), st.widget.show_units, "show_units", cx),
+                        switch_row("set-font-bold", t(lang, "Tebalkan angka", "Bold numbers"), st.widget.font_bold, "font_bold", cx),
+                        switch_row("set-sparkline", t(lang, "Grafik mini pada mode Dua Baris", "Mini graph in Two Row mode"), st.widget.sparkline, "sparkline", cx),
+                        switch_row("set-show-header", t(lang, "Bilah judul kecil di widget", "Small title bar on widget"), st.widget.show_header, "show_header", cx),
+                        switch_row("set-transparent", t(lang, "Latar belakang bening", "See-through background"), st.widget.colors.transparent_background, "transparent_background", cx),
+                    ]),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .py_1()
+                        .child(
+                            Switch::new("mini-combined")
+                                .checked(matches!(st.widget.mini_value, MiniValue::Combined))
+                                .on_change(cx.listener(|this, val: &bool, _, cx| {
+                                    let v = *val;
+                                    let state = this.state.clone();
+                                    state.update(cx, |s, cx| {
+                                        s.update_settings(cx, |st| {
+                                            st.widget.mini_value = if v {
+                                                MiniValue::Combined
+                                            } else {
+                                                MiniValue::Download
+                                            }
+                                        })
+                                    });
+                                })),
+                        )
+                        .child(div().text_sm().child(t(
+                            lang,
+                            "Mode Kapsul Mini gabungkan unduh + unggah",
+                            "Mini Pill combines download + upload",
+                        ))),
+                )
+                .into_any_element(),
+            2 => card_shell(p)
+                .w_full()
+                .min_w_0()
+                .flex_col()
+                .gap_2()
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+                    lang,
+                    "Perilaku Widget & Awal Windows",
+                    "Widget Behavior & Windows Startup",
+                )))
+                .children([
+                    switch_row("set-on-launch", t(lang, "Munculkan widget saat aplikasi dibuka", "Show widget when app starts"), st.widget.show_on_launch, "show_on_launch", cx),
+                    switch_row("set-always-on-top", t(lang, "Selalu tampil di atas aplikasi lain", "Always stay on top"), st.widget.always_on_top, "always_on_top", cx),
+                    switch_row("set-lock-pos", t(lang, "Kunci posisi agar tidak terseret", "Lock widget position"), st.widget.lock_position, "lock_position", cx),
+                    switch_row("set-click-through", t(lang, "Tembus klik saat posisi terkunci (Ctrl+Alt+W tampil/sembunyi)", "Click-through when locked (Ctrl+Alt+W toggles widget)"), st.widget.click_through_when_locked, "click_through_when_locked", cx),
+                    switch_row("set-sys-metrics", t(lang, "Tampilkan CPU & RAM mini di widget", "Show mini CPU & RAM on widget"), st.widget.show_sys_metrics, "show_sys_metrics", cx),
+                    switch_row("set-hide-fs", t(lang, "Sembunyikan saat game atau video layar penuh", "Hide during fullscreen games or videos"), st.widget.hide_in_fullscreen, "hide_in_fullscreen", cx),
+                ])
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .py_1()
+                        .child(
+                            Switch::new("autostart-switch")
+                                .checked(st.launch_on_startup)
+                                .on_change(cx.listener(|this, val: &bool, _, cx| {
+                                    let v = *val;
+                                    let state = this.state.clone();
+                                    state.update(cx, |s, cx| {
+                                        s.update_settings(cx, |st| st.launch_on_startup = v)
+                                    });
+                                })),
+                        )
+                        .child(div().text_sm().child(t(
+                            lang,
+                            "Jalankan otomatis saat Windows menyala",
+                            "Start automatically when Windows turns on",
+                        ))),
+                )
+                .child(
+                    div().pt_2().flex().flex_row().flex_wrap().gap_2().child(
+                        Button::new("reset-monitor-settings")
+                            .outline()
+                            .compact()
+                            .label(t(lang, "Reset Pilihan Koneksi", "Reset Connections"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let state = this.state.clone();
+                                state.update(cx, |s, cx| {
+                                    s.update_settings(cx, |st| {
+                                        st.reset_section(SettingsSection::Monitoring)
+                                    })
+                                });
+                            })),
+                    ),
+                )
+                .into_any_element(),
+            _ => card_shell(p)
+                .w_full()
+                .min_w_0()
+                .flex_col()
+                .gap_3()
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+                    lang,
+                    "Data Lokal, Privasi & Catatan",
+                    "Local Data, Privacy & Logs",
+                )))
+                .child(div().text_sm().text_color(rgb(p.text_muted)).child(t(
+                    lang,
+                    "Semua pengaturan, riwayat kecepatan, dan catatan aktivitas hanya disimpan di komputer ini. Tidak ada pelacakan, iklan, atau pengiriman data otomatis.",
+                    "All settings, speed history, and activity logs stay strictly on this PC. Zero tracking, zero ads, and no background uploads.",
+                )))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            Button::new("open-logs-from-set")
+                                .primary()
+                                .compact()
+                                .label(t(lang, "Lihat Catatan Aktivitas", "View Activity Log"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.on_nav_clicked(Page::Logs, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("open-config-dir")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Buka Folder Data", "Open Data Folder"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.read(cx).send(UiCommand::OpenConfigFolder);
+                                })),
+                        )
+                        .child(
+                            Button::new("open-logs-dir-set")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Buka Folder Log", "Open Logs Folder"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.read(cx).send(UiCommand::OpenLogsFolder);
+                                })),
+                        )
+                        .child(
+                            Button::new("open-crash-dir-set")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Laporan Kendala", "Crash Reports"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.read(cx).send(UiCommand::OpenCrashesFolder);
+                                })),
+                        ),
+                )
+                .into_any_element(),
+        };
+
         div()
+            .w_full()
+            .min_w_0()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -4744,369 +5650,8 @@ impl DashboardView {
                     "Every change applies immediately and saves automatically.",
                 ),
             ))
-            .child(
-                card_shell(p)
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_between()
-                            .items_center()
-                            .child(
-                                div()
-                                    .flex_col()
-                                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
-                                        t(lang, "Pratinjau Widget Mini", "Mini Widget Preview"),
-                                    ))
-                                    .child(div().text_xs().text_color(rgb(p.text_muted)).child(
-                                        t(
-                                            lang,
-                                            "Seret di mana saja pada widget untuk memindah, klik kanan untuk menu cepat, klik dua kali untuk membuka beranda.",
-                                            "Drag anywhere on the widget to move it, right-click for quick menu, double-click to open Home.",
-                                        ),
-                                    )),
-                            )
-                            .child(
-                                Button::new("toggle-widget-settings")
-                                    .primary()
-                                    .compact()
-                                    .label(t(lang, "Tampilkan / Sembunyikan", "Show / Hide"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let st = this.state.clone();
-                                        st.update(cx, |s, _| s.send(UiCommand::ToggleWidgetWindow));
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .py_5()
-                            .rounded_sm()
-                            .bg(rgb(p.background))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(render_widget_surface(s, p, true)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Bentuk", "Shape"),
-                            ))
-                            .children(layout_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Tema warna", "Color theme"),
-                            ))
-                            .children(preset_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Sudut", "Corners"),
-                            ))
-                            .children(corner_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Kejelasan", "Opacity"),
-                            ))
-                            .children(opacity_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Pindahkan ke", "Move to"),
-                            ))
-                            .children(pos_buttons),
-                    ),
-            )
-            .child(
-                card_shell(p)
-                    .flex_col()
-                    .gap_3()
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
-                        lang,
-                        "Teks & Perilaku Widget",
-                        "Widget Text & Behavior",
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Satuan", "Unit"),
-                            ))
-                            .children(unit_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Angka belakang koma", "Decimals"),
-                            ))
-                            .children(decimals_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Ukuran teks", "Text size"),
-                            ))
-                            .children(font_size_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Tanda panah", "Arrows"),
-                            ))
-                            .children(indicator_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Kecepatan perbarui", "Update speed"),
-                            ))
-                            .children(refresh_buttons),
-                    )
-                    .children([
-                        switch_row("set-on-launch", t(lang, "Munculkan widget saat aplikasi dibuka", "Show widget when app starts"), st.widget.show_on_launch, "show_on_launch", cx),
-                        switch_row("set-always-on-top", t(lang, "Selalu tampil di atas aplikasi lain", "Always stay on top"), st.widget.always_on_top, "always_on_top", cx),
-                        switch_row("set-lock-pos", t(lang, "Kunci posisi agar tidak terseret", "Lock widget position"), st.widget.lock_position, "lock_position", cx),
-                        switch_row("set-click-through", t(lang, "Tembus klik saat posisi terkunci (Ctrl+Alt+W tampil/sembunyi)", "Click-through when locked (Ctrl+Alt+W toggles widget)"), st.widget.click_through_when_locked, "click_through_when_locked", cx),
-                        switch_row("set-sys-metrics", t(lang, "Tampilkan CPU & RAM mini di widget", "Show mini CPU & RAM on widget"), st.widget.show_sys_metrics, "show_sys_metrics", cx),
-                        switch_row("set-hide-fs", t(lang, "Sembunyikan saat game atau video layar penuh", "Hide during fullscreen games or videos"), st.widget.hide_in_fullscreen, "hide_in_fullscreen", cx),
-                        switch_row("set-download-first", t(lang, "Unduh tampil terlebih dahulu", "Show download first"), st.widget.download_first, "download_first", cx),
-                        switch_row("set-show-units", t(lang, "Tampilkan tulisan satuan (Mbps/KB)", "Show unit labels"), st.widget.show_units, "show_units", cx),
-                        switch_row("set-show-header", t(lang, "Tampilkan bilah judul kecil di widget", "Show small header bar on widget"), st.widget.show_header, "show_header", cx),
-                        switch_row("set-font-bold", t(lang, "Tebalkan angka", "Bold numbers"), st.widget.font_bold, "font_bold", cx),
-                        switch_row("set-sparkline", t(lang, "Tampilkan grafik mini (mode Dua Baris)", "Show mini graph (Two Row mode)"), st.widget.sparkline, "sparkline", cx),
-                        switch_row("set-transparent", t(lang, "Latar belakang bening", "See-through background"), st.widget.colors.transparent_background, "transparent_background", cx),
-                    ])
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .py_1()
-                            .child(
-                                Switch::new("mini-combined")
-                                    .checked(matches!(st.widget.mini_value, MiniValue::Combined))
-                                    .on_change(cx.listener(|this, val: &bool, _, cx| {
-                                        let v = *val;
-                                        let state = this.state.clone();
-                                        state.update(cx, |s, cx| {
-                                            s.update_settings(cx, |st| {
-                                                st.widget.mini_value = if v {
-                                                    MiniValue::Combined
-                                                } else {
-                                                    MiniValue::Download
-                                                }
-                                            })
-                                        });
-                                    })),
-                            )
-                            .child(div().text_sm().child(t(
-                                lang,
-                                "Mode Kapsul Mini gabungkan unduh + unggah",
-                                "Mini Pill combines download + upload",
-                            ))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_2()
-                            .pt_2()
-                            .child(
-                                Button::new("reset-widget-settings")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Kembalikan Widget Default", "Reset Widget"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let state = this.state.clone();
-                                        state.update(cx, |s, _| {
-                                            s.send(UiCommand::ResetWidgetDefaults)
-                                        });
-                                    })),
-                            )
-                            .child(
-                                Button::new("reset-monitor-settings")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Reset Pilihan Koneksi", "Reset Connections"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let state = this.state.clone();
-                                        state.update(cx, |s, cx| {
-                                            s.update_settings(cx, |st| {
-                                                st.reset_section(SettingsSection::Monitoring)
-                                            })
-                                        });
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                card_shell(p)
-                    .flex_col()
-                    .gap_3()
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
-                        lang,
-                        "Tampilan Aplikasi & Bahasa",
-                        "App Theme & Language",
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Tema", "Theme"),
-                            ))
-                            .children(theme_buttons),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(140.)).text_sm().text_color(rgb(p.text_muted)).child(
-                                t(lang, "Bahasa", "Language"),
-                            ))
-                            .child(
-                                Button::new("lang-id")
-                                    .outline()
-                                    .compact()
-                                    .label("Indonesia")
-                                    .when(st.language == Language::Id, |b| b.primary())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let state = this.state.clone();
-                                        state.update(cx, |s, cx| {
-                                            s.update_settings(cx, |st| st.language = Language::Id)
-                                        });
-                                    })),
-                            )
-                            .child(
-                                Button::new("lang-en")
-                                    .outline()
-                                    .compact()
-                                    .label("English")
-                                    .when(st.language == Language::En, |b| b.primary())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let state = this.state.clone();
-                                        state.update(cx, |s, cx| {
-                                            s.update_settings(cx, |st| st.language = Language::En)
-                                        });
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .py_1()
-                            .child(
-                                Switch::new("autostart-switch")
-                                    .checked(st.launch_on_startup)
-                                    .on_change(cx.listener(|this, val: &bool, _, cx| {
-                                        let v = *val;
-                                        let state = this.state.clone();
-                                        state.update(cx, |s, cx| {
-                                            s.update_settings(cx, |st| st.launch_on_startup = v)
-                                        });
-                                    })),
-                            )
-                            .child(div().text_sm().child(t(
-                                lang,
-                                "Jalankan otomatis saat Windows menyala",
-                                "Start automatically when Windows turns on",
-                            ))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_2()
-                            .pt_1()
-                            .child(
-                                Button::new("open-logs-from-set")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Lihat Catatan Aktivitas", "View Activity Log"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.on_nav_clicked(Page::Logs, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("open-config-dir")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Buka Folder Data", "Open Data Folder"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let st = this.state.clone();
-                                        st.update(cx, |s, _| s.send(UiCommand::OpenConfigFolder));
-                                    })),
-                            ),
-                    ),
-            )
+            .child(tabs)
+            .child(tab_body)
     }
 
     fn render_about(

@@ -112,6 +112,7 @@ pub struct AppRuntime {
     workers: Vec<JoinHandle<()>>,
     speedtest_base_url: Option<String>,
     last_autostart: Arc<Mutex<bool>>,
+    save_lock: Arc<Mutex<()>>,
 }
 
 pub struct UsageSnapshot {
@@ -139,6 +140,7 @@ impl AppRuntime {
         let clear_usage_seq = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let last_autostart = Arc::new(Mutex::new(initial_settings.launch_on_startup));
+        let save_lock = Arc::new(Mutex::new(()));
 
         let workers = vec![
             spawn_sampler(
@@ -173,6 +175,7 @@ impl AppRuntime {
             workers,
             speedtest_base_url: overrides.speedtest_base_url,
             last_autostart,
+            save_lock,
         }
     }
 
@@ -232,7 +235,9 @@ impl AppRuntime {
                 *self.settings.lock() = clean.clone();
                 let dir = self.config_dir.clone();
                 let tx = self.events_tx.clone();
+                let save_lock = Arc::clone(&self.save_lock);
                 thread::spawn(move || {
+                    let _guard = save_lock.lock();
                     if let Err(err) = settings_store::save_to_dir(&dir, &clean) {
                         tracing::error!(error = %err, "failed to save settings");
                         let _ = tx.try_send(RuntimeEvent::Banner {
@@ -618,8 +623,13 @@ impl AppRuntime {
             | UiCommand::ToggleWidgetWindow
             | UiCommand::CloseWidgetWindow
             | UiCommand::BeginWidgetDrag
+            | UiCommand::PersistWidgetPos
+            | UiCommand::BeginWidgetResize
             | UiCommand::OpenWidgetContextMenu
             | UiCommand::ResizeWidgetForLayout(_)
+            | UiCommand::SetWidgetScale(_)
+            | UiCommand::SetWidgetColorPreset(_)
+            | UiCommand::SetAppTheme(_)
             | UiCommand::MoveWidgetTo(_)
             | UiCommand::ApplyAlwaysOnTop(_)
             | UiCommand::TogglePauseMonitoring
@@ -922,6 +932,17 @@ fn selected_totals(outcome: &TickOutcome) -> (u64, u64) {
     (rx, tx)
 }
 
+fn shorten_adapter_label(name: &str, max_chars: usize) -> String {
+    let trimmed = name.trim();
+    if trimmed.chars().count() <= max_chars {
+        trimmed.to_owned()
+    } else {
+        let mut out: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
 fn build_tick_event(
     outcome: &TickOutcome,
     interval_ms: u32,
@@ -953,10 +974,10 @@ fn build_tick_event(
         .filter(|a| outcome.selection.selected_ids.contains(&a.id))
         .map(|a| a.name.as_str())
         .collect();
-    let selected_summary = if selected_names.is_empty() {
-        "No eligible active adapter".to_owned()
-    } else {
-        selected_names.join(" + ")
+    let selected_summary = match selected_names.as_slice() {
+        [] => String::new(),
+        [only] => shorten_adapter_label(only, 32),
+        [first, rest @ ..] => format!("{} (+{})", shorten_adapter_label(first, 26), rest.len()),
     };
 
     let usage_days = tracker

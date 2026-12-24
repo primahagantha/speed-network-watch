@@ -16,6 +16,7 @@ pub fn card_shell(p: &Palette) -> Div {
 
 pub fn badge(label: impl Into<gpui_kit::SharedString>, colors: TagColors) -> Div {
     div()
+        .flex_shrink_0()
         .px_2()
         .py(px(2.))
         .rounded_sm()
@@ -34,6 +35,7 @@ pub fn metric_readout(
     value_color: u32,
 ) -> Div {
     div()
+        .min_w_0()
         .flex_col()
         .gap_1()
         .child(
@@ -169,22 +171,29 @@ pub fn kv_row(
     value: impl Into<gpui_kit::SharedString>,
 ) -> Div {
     div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_row()
         .justify_between()
         .items_center()
-        .gap_4()
+        .gap_3()
         .py_2()
         .border_b_1()
-        .border_color(rgb(p.border))
+        .border_color(rgb(p.border_soft))
         .child(
             div()
+                .flex_shrink_0()
                 .text_sm()
                 .text_color(rgb(p.text_muted))
                 .child(key.into()),
         )
         .child(
             div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
                 .font_family(NUMERIC_FONT)
                 .text_sm()
                 .text_color(rgb(p.text))
@@ -195,6 +204,7 @@ pub fn kv_row(
 /// Compact subtitle strip for pages whose title is already visible in the sticky header.
 pub fn page_intro(p: &Palette, subtitle: impl Into<gpui_kit::SharedString>) -> Div {
     div()
+        .min_w_0()
         .text_sm()
         .text_color(rgb(p.text_muted))
         .child(subtitle.into())

@@ -167,8 +167,24 @@ pub fn classify_adapter(if_type: u32, name: &str, description: &str) -> AdapterK
         return AdapterKind::Virtual;
     }
 
-    if text.contains("filter")
-        && (text.contains("driver") || text.contains("npcap") || text.contains("minifilter"))
+    if contains_any(
+        &text,
+        &[
+            "wfp ",
+            "-wfp",
+            "lightweight filter",
+            "qos packet scheduler",
+            "packet scheduler",
+            "npcap packet driver",
+            "npcap",
+            "winpcap",
+            "mac layer",
+            "802.3 mac",
+            "native mac",
+            "minifilter",
+            "filter-00",
+        ],
+    ) || (text.contains("filter") && text.contains("driver"))
     {
         return AdapterKind::FilterDriver;
     }
@@ -248,6 +264,30 @@ mod tests {
         );
         assert_eq!(
             classify_adapter(6, "Npcap", "Npcap Packet Driver (NPF) Filter"),
+            AdapterKind::FilterDriver
+        );
+        assert_eq!(
+            classify_adapter(
+                6,
+                "Ethernet 3-WFP Native MAC Layer LightWeight Filter-0000",
+                "Realtek PCIe GbE-WFP Native MAC Layer LightWeight Filter-0000"
+            ),
+            AdapterKind::FilterDriver
+        );
+        assert_eq!(
+            classify_adapter(
+                6,
+                "Ethernet 3-QoS Packet Scheduler-0000",
+                "Realtek PCIe GbE-QoS Packet Scheduler-0000"
+            ),
+            AdapterKind::FilterDriver
+        );
+        assert_eq!(
+            classify_adapter(
+                6,
+                "Ethernet 3-Npcap Packet Driver (NPCAP)-0000",
+                "Npcap Packet Driver (NPCAP)"
+            ),
             AdapterKind::FilterDriver
         );
         assert_eq!(

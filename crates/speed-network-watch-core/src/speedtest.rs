@@ -60,9 +60,39 @@ pub struct SpeedTestProgress {
     pub best_bps: u64,
     pub ping_ms: Option<f64>,
     #[serde(default)]
+    pub ping_min_ms: Option<f64>,
+    #[serde(default)]
+    pub ping_max_ms: Option<f64>,
+    #[serde(default)]
+    pub ping_p95_ms: Option<f64>,
+    #[serde(default)]
+    pub ping_sent: u32,
+    #[serde(default)]
+    pub ping_received: u32,
+    #[serde(default)]
     pub loaded_ping_ms: Option<f64>,
+    #[serde(default)]
+    pub download_loaded_ping_ms: Option<f64>,
+    #[serde(default)]
+    pub upload_loaded_ping_ms: Option<f64>,
     pub jitter_ms: Option<f64>,
     pub packet_loss_pct: Option<f64>,
+    #[serde(default)]
+    pub dns_lookup_ms: Option<f64>,
+    #[serde(default)]
+    pub ttfb_ms: Option<f64>,
+    #[serde(default)]
+    pub server_label: String,
+    #[serde(default)]
+    pub server_ip: Option<String>,
+    #[serde(default)]
+    pub server_pop: Option<String>,
+    #[serde(default)]
+    pub protocol: Option<String>,
+    #[serde(default)]
+    pub download_samples: Vec<u64>,
+    #[serde(default)]
+    pub upload_samples: Vec<u64>,
 }
 
 impl Default for SpeedTestProgress {
@@ -75,26 +105,81 @@ impl Default for SpeedTestProgress {
             average_bps: 0,
             best_bps: 0,
             ping_ms: None,
+            ping_min_ms: None,
+            ping_max_ms: None,
+            ping_p95_ms: None,
+            ping_sent: 0,
+            ping_received: 0,
             loaded_ping_ms: None,
+            download_loaded_ping_ms: None,
+            upload_loaded_ping_ms: None,
             jitter_ms: None,
             packet_loss_pct: None,
+            dns_lookup_ms: None,
+            ttfb_ms: None,
+            server_label: String::new(),
+            server_ip: None,
+            server_pop: None,
+            protocol: None,
+            download_samples: Vec::new(),
+            upload_samples: Vec::new(),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SpeedTestResult {
     /// RFC 3339 UTC timestamp string (from `jiff::Timestamp::now()`), never a local ambiguous clock.
     pub started_at: String,
     pub duration_ms: u64,
     pub download_bps: u64,
+    #[serde(default)]
+    pub download_peak_bps: u64,
+    #[serde(default)]
+    pub download_bytes: u64,
+    #[serde(default)]
+    pub download_duration_ms: u64,
     pub upload_bps: u64,
+    #[serde(default)]
+    pub upload_peak_bps: u64,
+    #[serde(default)]
+    pub upload_bytes: u64,
+    #[serde(default)]
+    pub upload_duration_ms: u64,
     pub ping_ms: Option<f64>,
     #[serde(default)]
+    pub ping_min_ms: Option<f64>,
+    #[serde(default)]
+    pub ping_max_ms: Option<f64>,
+    #[serde(default)]
+    pub ping_p95_ms: Option<f64>,
+    #[serde(default)]
+    pub ping_sent: u32,
+    #[serde(default)]
+    pub ping_received: u32,
+    #[serde(default)]
     pub loaded_ping_ms: Option<f64>,
+    #[serde(default)]
+    pub download_loaded_ping_ms: Option<f64>,
+    #[serde(default)]
+    pub upload_loaded_ping_ms: Option<f64>,
     pub jitter_ms: Option<f64>,
     pub packet_loss_pct: Option<f64>,
+    #[serde(default)]
+    pub dns_lookup_ms: Option<f64>,
+    #[serde(default)]
+    pub ttfb_ms: Option<f64>,
     pub server_label: String,
+    #[serde(default)]
+    pub server_ip: Option<String>,
+    #[serde(default)]
+    pub server_pop: Option<String>,
+    #[serde(default)]
+    pub protocol: Option<String>,
+    #[serde(default)]
+    pub download_samples: Vec<u64>,
+    #[serde(default)]
+    pub upload_samples: Vec<u64>,
     pub cancelled: bool,
 }
 
@@ -130,7 +215,7 @@ impl Default for SpeedTestConfig {
             download_byte_cap: 256 * 1024 * 1024,
             upload_byte_cap: 256 * 1024 * 1024,
             upload_chunk_bytes: 256 * 1024,
-            ping_count: 5,
+            ping_count: 10,
             request_timeout_ms: 10_000,
             warmup_ms: 1_500,
         }
@@ -142,7 +227,7 @@ impl SpeedTestConfig {
         self.download_duration_ms = self.download_duration_ms.clamp(500, 60_000);
         self.upload_duration_ms = self.upload_duration_ms.clamp(500, 60_000);
         self.upload_chunk_bytes = self.upload_chunk_bytes.clamp(64 * 1024, 1024 * 1024);
-        self.ping_count = self.ping_count.clamp(1, 20);
+        self.ping_count = self.ping_count.clamp(1, 30);
         self.request_timeout_ms = self.request_timeout_ms.clamp(1_000, 60_000);
         self.warmup_ms = self.warmup_ms.min(self.download_duration_ms / 2);
     }
@@ -219,6 +304,18 @@ pub fn steady_state_bps(
     }
     let nanos = total_elapsed.as_nanos().max(1);
     (u128::from(total_bytes).saturating_mul(1_000_000_000) / nanos).min(u128::from(u64::MAX)) as u64
+}
+
+/// Computes an interpolated percentile (`0.0..=1.0`, e.g. `0.95` for p95) over latency samples.
+pub fn percentile_f64(values: &[f64], p: f64) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let clamped = p.clamp(0.0, 1.0);
+    let idx = (clamped * (sorted.len() - 1) as f64).round() as usize;
+    sorted.get(idx).copied()
 }
 
 #[cfg(test)]

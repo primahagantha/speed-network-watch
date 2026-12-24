@@ -66,7 +66,7 @@ pub fn init_logging(logs_dir: &Path) -> Option<WorkerGuard> {
         .ok()?;
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
-    let default_level = "info";
+    let default_level = "info,gpui::text_system=error";
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_level));
 
