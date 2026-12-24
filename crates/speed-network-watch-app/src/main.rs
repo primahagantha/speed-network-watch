@@ -31,14 +31,16 @@ use speed_network_watch_core::wifi_qr::wifi_qr_payload;
 use speed_network_watch_services::config::{resolve_config_dir, resolve_logs_dir};
 use speed_network_watch_services::settings_store;
 use speed_network_watch_ui::dashboard::DashboardView;
-use speed_network_watch_ui::events::UiCommand;
+use speed_network_watch_ui::events::{IconTarget, UiCommand};
 use speed_network_watch_ui::state::{AppState, BannerKind, CrashReportView};
 use speed_network_watch_ui::widget::FloatingWidgetView;
 use speed_network_watch_ui::{apply_skin, apply_theme};
 use zeroize::Zeroize;
 
 use crate::cli::CliArgs;
-use crate::runtime::{run_self_test, wifi_security_from_auth, AppRuntime, RuntimeEvent};
+use crate::runtime::{
+    run_self_test, stream_status_json, wifi_security_from_auth, AppRuntime, RuntimeEvent,
+};
 
 const MAIN_TITLE: &str = "Speed Network Watch";
 const WIDGET_TITLE: &str = "Speed Network Watch Widget";
@@ -56,6 +58,11 @@ fn main() -> anyhow::Result<()> {
     if args.self_test {
         let report = run_self_test(&config_dir).map_err(anyhow::Error::msg)?;
         println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+
+    if args.status_json {
+        stream_status_json(&config_dir, args.interval_ms).map_err(anyhow::Error::msg)?;
         return Ok(());
     }
 
@@ -187,6 +194,8 @@ fn main() -> anyhow::Result<()> {
         | UiCommand::RunMultiPing(_)
         | UiCommand::CopyLocalIp
         | UiCommand::CheckForUpdates
+        | UiCommand::ClearCustomIcon(_)
+        | UiCommand::ApplyThemeIconPack(_)
         | UiCommand::QuitApplication => {
             let _ = shell_tx.try_send(cmd);
         }
@@ -395,9 +404,13 @@ fn main() -> anyhow::Result<()> {
                         if desired_topmost != last_topmost {
                             win_ops.push(Win32Op::Topmost(desired_topmost));
                             last_topmost = desired_topmost;
-                        } else if desired_topmost && check_fullscreen && !hidden_for_fullscreen {
-                            // Re-assert topmost periodically so clicking the taskbar or Start menu
-                            // cannot permanently bury the floating speed meter.
+                        } else if desired_topmost
+                            && tick_counter.is_multiple_of(6)
+                            && !hidden_for_fullscreen
+                            && widget_flag.get()
+                        {
+                            // Re-assert topmost ~every 480 ms so clicking the taskbar or Start menu
+                            // cannot permanently bury the floating speed meter (skipped during drag/resize).
                             win_ops.push(Win32Op::EnsureTopmost);
                         }
                         if desired_click_through != last_click_through {
@@ -469,7 +482,19 @@ fn main() -> anyhow::Result<()> {
                                 error: None
                             }
                         );
+                        let reapply_picked_theme = matches!(
+                            &evt,
+                            RuntimeEvent::CustomIconPicked {
+                                target: IconTarget::ThemeLogo
+                                    | IconTarget::ThemeDownload
+                                    | IconTarget::ThemeUpload,
+                                ..
+                            }
+                        );
                         state_pump.update(cx, |st, _| apply_event(st, evt));
+                        if reapply_picked_theme {
+                            reapply_custom_skin = true;
+                        }
                         if rescan_after_location {
                             runtime_shell.lock().handle_command(UiCommand::ScanNearbyWifi);
                         }
@@ -914,6 +939,109 @@ fn main() -> anyhow::Result<()> {
                                     cx.notify();
                                 });
                                 runtime_shell.lock().handle_command(UiCommand::CheckForUpdates);
+                            }
+                            UiCommand::ClearCustomIcon(target) => {
+                                let mut applied_theme = None;
+                                state_pump.update(cx, |st, cx| {
+                                    match target {
+                                        IconTarget::ThemeLogo => {
+                                            if let Some(id) = st.editor_theme().map(|t| t.id.clone())
+                                            {
+                                                if let Some(t) =
+                                                    st.custom_themes.iter_mut().find(|x| x.id == id)
+                                                {
+                                                    t.logo_image.clear();
+                                                    t.logo_svg.clear();
+                                                    applied_theme = Some(t.clone());
+                                                }
+                                            }
+                                        }
+                                        IconTarget::ThemeDownload => {
+                                            if let Some(id) = st.editor_theme().map(|t| t.id.clone())
+                                            {
+                                                if let Some(t) =
+                                                    st.custom_themes.iter_mut().find(|x| x.id == id)
+                                                {
+                                                    t.icon_download = "↓".to_owned();
+                                                    applied_theme = Some(t.clone());
+                                                }
+                                            }
+                                            if let Some(sh) = st.editor_shape_mut() {
+                                                sh.download_icon_image.clear();
+                                                sh.download_icon_svg.clear();
+                                            }
+                                        }
+                                        IconTarget::ThemeUpload => {
+                                            if let Some(id) = st.editor_theme().map(|t| t.id.clone())
+                                            {
+                                                if let Some(t) =
+                                                    st.custom_themes.iter_mut().find(|x| x.id == id)
+                                                {
+                                                    t.icon_upload = "↑".to_owned();
+                                                    applied_theme = Some(t.clone());
+                                                }
+                                            }
+                                            if let Some(sh) = st.editor_shape_mut() {
+                                                sh.upload_icon_image.clear();
+                                                sh.upload_icon_svg.clear();
+                                            }
+                                        }
+                                        IconTarget::ShapeElement(eid) => {
+                                            if let Some(sh) = st.editor_shape_mut() {
+                                                if let Some(el) =
+                                                    sh.elements.iter_mut().find(|x| x.id == eid)
+                                                {
+                                                    el.icon_image.clear();
+                                                    el.icon_svg.clear();
+                                                }
+                                            }
+                                        }
+                                    }
+                                    st.set_banner(BannerKind::Info, "Ikon kustom dihapus.");
+                                    cx.notify();
+                                });
+                                if let Some(t) = applied_theme {
+                                    apply_skin(AppSkin::Custom, Some(&t), None, cx);
+                                }
+                            }
+                            UiCommand::ApplyThemeIconPack(pack_id) => {
+                                let mut applied_theme = None;
+                                state_pump.update(cx, |st, cx| {
+                                    if let Some(pack) =
+                                        speed_network_watch_core::custom_assets::find_icon_pack(
+                                            &pack_id,
+                                        )
+                                    {
+                                        if let Some(id) = st.editor_theme().map(|t| t.id.clone()) {
+                                            if let Some(t) =
+                                                st.custom_themes.iter_mut().find(|x| x.id == id)
+                                            {
+                                                t.icon_download = pack.download_glyph.to_owned();
+                                                t.icon_upload = pack.upload_glyph.to_owned();
+                                                t.icon_cpu = pack.cpu_glyph.to_owned();
+                                                t.icon_ram = pack.ram_glyph.to_owned();
+                                                t.icon_gpu = pack.gpu_glyph.to_owned();
+                                                applied_theme = Some(t.clone());
+                                            }
+                                        }
+                                        if let Some(sh) = st.editor_shape_mut() {
+                                            sh.download_icon = pack.download_glyph.to_owned();
+                                            sh.upload_icon = pack.upload_glyph.to_owned();
+                                            sh.download_icon_svg = pack.download_svg.to_owned();
+                                            sh.upload_icon_svg = pack.upload_svg.to_owned();
+                                            sh.download_icon_image.clear();
+                                            sh.upload_icon_image.clear();
+                                        }
+                                        st.set_banner(
+                                            BannerKind::Info,
+                                            format!("Paket ikon diterapkan: {}", pack.label),
+                                        );
+                                    }
+                                    cx.notify();
+                                });
+                                if let Some(t) = applied_theme {
+                                    apply_skin(AppSkin::Custom, Some(&t), None, cx);
+                                }
                             }
                             UiCommand::QuitApplication => {
                                 state_pump.update(cx, |st, _| {
@@ -1395,6 +1523,67 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             st.set_banner(
                 BannerKind::Info,
                 format!("Log aktivitas diekspor ke {}", path.display()),
+            );
+        }
+        RuntimeEvent::CustomIconPicked {
+            target,
+            content,
+            is_svg,
+            summary,
+        } => {
+            match target {
+                IconTarget::ThemeLogo => {
+                    if let Some(id) = st.editor_theme().map(|t| t.id.clone()) {
+                        if let Some(t) = st.custom_themes.iter_mut().find(|x| x.id == id) {
+                            if is_svg {
+                                t.logo_svg = content;
+                                t.logo_image.clear();
+                            } else {
+                                t.logo_image = content;
+                                t.logo_svg.clear();
+                            }
+                        }
+                    }
+                }
+                IconTarget::ThemeDownload => {
+                    if let Some(sh) = st.editor_shape_mut() {
+                        if is_svg {
+                            sh.download_icon_svg = content;
+                            sh.download_icon_image.clear();
+                        } else {
+                            sh.download_icon_image = content;
+                            sh.download_icon_svg.clear();
+                        }
+                    }
+                }
+                IconTarget::ThemeUpload => {
+                    if let Some(sh) = st.editor_shape_mut() {
+                        if is_svg {
+                            sh.upload_icon_svg = content;
+                            sh.upload_icon_image.clear();
+                        } else {
+                            sh.upload_icon_image = content;
+                            sh.upload_icon_svg.clear();
+                        }
+                    }
+                }
+                IconTarget::ShapeElement(eid) => {
+                    if let Some(sh) = st.editor_shape_mut() {
+                        if let Some(el) = sh.elements.iter_mut().find(|x| x.id == eid) {
+                            if is_svg {
+                                el.icon_svg = content;
+                                el.icon_image.clear();
+                            } else {
+                                el.icon_image = content;
+                                el.icon_svg.clear();
+                            }
+                        }
+                    }
+                }
+            }
+            st.set_banner(
+                BannerKind::Info,
+                format!("Ikon kustom dimuat: {summary}. Klik Simpan untuk menyimpan ke disk."),
             );
         }
         RuntimeEvent::SysMetricsUpdated {

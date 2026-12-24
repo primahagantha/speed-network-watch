@@ -16,7 +16,7 @@ use speed_network_watch_core::settings::{AppSkin, Language, WidgetLayout};
 
 use crate::components::{badge, card_shell, page_intro};
 use crate::dashboard::DashboardView;
-use crate::events::UiCommand;
+use crate::events::{IconTarget, UiCommand};
 use crate::state::{AppState, BannerKind};
 use crate::theme::{hex_u32, skin_label, Palette, NUMERIC_FONT};
 use crate::{apply_skin, t};
@@ -927,6 +927,48 @@ impl DashboardView {
                             });
                         })),
                 )
+                .when(el.kind == "custom_icon", |d| {
+                    let eid_pick = el.id.clone();
+                    let eid_clear = el.id.clone();
+                    let has_img = !el.icon_image.trim().is_empty();
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .pt_1()
+                            .child(
+                                Button::new("studio-pick-el-icon")
+                                    .outline()
+                                    .compact()
+                                    .label(t(
+                                        lang,
+                                        "Pilih Gambar Ikon (PNG/WebP/SVG)...",
+                                        "Pick Icon Image (PNG/WebP/SVG)...",
+                                    ))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.state.read(cx).send(UiCommand::PickCustomIcon(
+                                            IconTarget::ShapeElement(eid_pick.clone()),
+                                        ));
+                                    })),
+                            )
+                            .when(has_img, |r| {
+                                r.child(
+                                    Button::new("studio-clear-el-icon")
+                                        .outline()
+                                        .compact()
+                                        .label(t(lang, "Hapus Ikon", "Clear Icon"))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.state.read(cx).send(UiCommand::ClearCustomIcon(
+                                                IconTarget::ShapeElement(eid_clear.clone()),
+                                            ));
+                                        })),
+                                )
+                            }),
+                    )
+                })
         });
 
         div()
@@ -1620,6 +1662,93 @@ impl DashboardView {
                                         }
                                     });
                                 })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
+                            lang,
+                            "Paket ikon:",
+                            "Icon pack:",
+                        )))
+                        .children(
+                            speed_network_watch_core::custom_assets::builtin_icon_packs()
+                                .iter()
+                                .enumerate()
+                                .map(|(i, pack)| {
+                                    let pid = pack.id;
+                                    Button::new(("studio-icon-pack", i))
+                                        .outline()
+                                        .compact()
+                                        .label(pack.label)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.state.read(cx).send(
+                                                UiCommand::ApplyThemeIconPack(pid.to_owned()),
+                                            );
+                                        }))
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("studio-pick-theme-logo")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Pilih Logo...", "Pick Logo..."))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state
+                                        .read(cx)
+                                        .send(UiCommand::PickCustomIcon(IconTarget::ThemeLogo));
+                                })),
+                        )
+                        .child(
+                            Button::new("studio-pick-theme-dl")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Pilih Ikon Unduh...", "Pick DL Icon..."))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state
+                                        .read(cx)
+                                        .send(UiCommand::PickCustomIcon(IconTarget::ThemeDownload));
+                                })),
+                        )
+                        .child(
+                            Button::new("studio-pick-theme-ul")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Pilih Ikon Unggah...", "Pick UL Icon..."))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state
+                                        .read(cx)
+                                        .send(UiCommand::PickCustomIcon(IconTarget::ThemeUpload));
+                                })),
+                        )
+                        .when(
+                            !th.logo_image.trim().is_empty() || !th.logo_svg.trim().is_empty(),
+                            |r| {
+                                r.child(
+                                    Button::new("studio-clear-theme-logo")
+                                        .outline()
+                                        .compact()
+                                        .label(t(lang, "Reset Logo", "Clear Logo"))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.state.read(cx).send(UiCommand::ClearCustomIcon(
+                                                IconTarget::ThemeLogo,
+                                            ));
+                                        })),
+                                )
+                            },
                         ),
                 )
                 .child(

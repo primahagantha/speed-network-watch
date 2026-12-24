@@ -504,6 +504,146 @@ pub fn decode_icon_data_uri(raw: &str) -> Result<Option<(CustomIconMeta, Vec<u8>
     Ok(Some((meta, bytes)))
 }
 
+/// Pure-Rust RFC 4648 base64 encoder used by the desktop custom-icon file picker.
+pub fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    let mut i = 0;
+    while i < input.len() {
+        let b0 = input[i];
+        let b1 = if i + 1 < input.len() { input[i + 1] } else { 0 };
+        let b2 = if i + 2 < input.len() { input[i + 2] } else { 0 };
+        let n = (u32::from(b0) << 16) | (u32::from(b1) << 8) | u32::from(b2);
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if i + 1 < input.len() {
+            TABLE[((n >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if i + 2 < input.len() {
+            TABLE[(n & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    out
+}
+
+/// Validates raw PNG or WebP icon bytes (<= 64 KB, 16..=512 px, aspect <= 4:1) and returns a
+/// normalized `data:image/...;base64,...` URI plus parsed metadata.
+pub fn encode_icon_bytes_to_data_uri(
+    bytes: &[u8],
+    field: &'static str,
+) -> Result<(String, CustomIconMeta), AssetValidationError> {
+    if bytes.is_empty() {
+        return Err(AssetValidationError::InvalidIconImage {
+            field,
+            reason: "icon file is empty",
+        });
+    }
+    if bytes.len() > MAX_CUSTOM_ICON_BYTES {
+        return Err(AssetValidationError::InvalidIconImage {
+            field,
+            reason: "icon exceeds 64 KB decoded limit",
+        });
+    }
+    let meta = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        parse_png_info(bytes)
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        parse_webp_info(bytes)
+    } else {
+        Err("only PNG, WebP, or safe SVG icons are supported")
+    }
+    .map_err(|reason| AssetValidationError::InvalidIconImage { field, reason })?;
+
+    let uri = format!("data:{};base64,{}", meta.mime, encode_base64(bytes));
+    Ok((uri, meta))
+}
+
+/// Curated monochrome inline SVG icon pack applied across download/upload/system glyphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IconPack {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub download_glyph: &'static str,
+    pub upload_glyph: &'static str,
+    pub download_svg: &'static str,
+    pub upload_svg: &'static str,
+    pub cpu_glyph: &'static str,
+    pub ram_glyph: &'static str,
+    pub gpu_glyph: &'static str,
+}
+
+const BUILTIN_ICON_PACKS: &[IconPack] = &[
+    IconPack {
+        id: "arrows",
+        label: "Arrows",
+        download_glyph: "↓",
+        upload_glyph: "↑",
+        download_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15"/><path d="M6 13l6 6 6-6"/></svg>"#,
+        upload_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5"/><path d="M6 11l6-6 6 6"/></svg>"#,
+        cpu_glyph: "◈",
+        ram_glyph: "▤",
+        gpu_glyph: "✦",
+    },
+    IconPack {
+        id: "chevrons",
+        label: "Chevrons",
+        download_glyph: "▾",
+        upload_glyph: "▴",
+        download_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l7 7 7-7"/><path d="M5 13l7 7 7-7"/></svg>"#,
+        upload_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17l7-7 7 7"/><path d="M5 11l7-7 7 7"/></svg>"#,
+        cpu_glyph: "◇",
+        ram_glyph: "▥",
+        gpu_glyph: "◆",
+    },
+    IconPack {
+        id: "minimal",
+        label: "Minimal",
+        download_glyph: "D",
+        upload_glyph: "U",
+        download_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 9l5 6 5-6"/></svg>"#,
+        upload_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 15l5-6 5 6"/></svg>"#,
+        cpu_glyph: "C",
+        ram_glyph: "R",
+        gpu_glyph: "G",
+    },
+    IconPack {
+        id: "signal",
+        label: "Signal",
+        download_glyph: "▼",
+        upload_glyph: "▲",
+        download_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 18L5 8h14z"/></svg>"#,
+        upload_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 6l7 10H5z"/></svg>"#,
+        cpu_glyph: "◉",
+        ram_glyph: "▦",
+        gpu_glyph: "⚡",
+    },
+    IconPack {
+        id: "telemetry",
+        label: "Telemetry",
+        download_glyph: "↙",
+        upload_glyph: "↗",
+        download_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7L7 17"/><path d="M15 17H7V9"/></svg>"#,
+        upload_svg: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M9 7h8v8"/></svg>"#,
+        cpu_glyph: "◫",
+        ram_glyph: "◨",
+        gpu_glyph: "◩",
+    },
+];
+
+pub fn builtin_icon_packs() -> &'static [IconPack] {
+    BUILTIN_ICON_PACKS
+}
+
+pub fn find_icon_pack(id: &str) -> Option<&'static IconPack> {
+    BUILTIN_ICON_PACKS
+        .iter()
+        .find(|p| p.id.eq_ignore_ascii_case(id.trim()))
+}
+
 /// Validates a custom raster icon data URI and trims whitespace.
 pub fn validate_icon_data_uri(
     raw: &str,
@@ -1316,5 +1456,28 @@ mod tests {
         let mut wide = png;
         wide[16..20].copy_from_slice(&200u32.to_be_bytes());
         assert!(decode_icon_data_uri(&format!("data:image/png;base64,{}", enc(&wide))).is_err());
+    }
+
+    #[test]
+    fn encodes_raw_png_and_validates_builtin_icon_packs() {
+        let mut png = vec![
+            0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13, b'I', b'H', b'D', b'R',
+        ];
+        png.extend_from_slice(&24u32.to_be_bytes());
+        png.extend_from_slice(&24u32.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        let (uri, meta) = encode_icon_bytes_to_data_uri(&png, "test").expect("valid png");
+        assert!(uri.starts_with("data:image/png;base64,"));
+        assert_eq!((meta.width, meta.height), (24, 24));
+        assert!(decode_icon_data_uri(&uri).is_ok());
+
+        assert!(encode_icon_bytes_to_data_uri(b"not an image", "test").is_err());
+        let packs = builtin_icon_packs();
+        assert!(packs.len() >= 5);
+        for pack in packs {
+            assert!(sanitize_svg_markup(pack.download_svg, "dl").is_ok());
+            assert!(sanitize_svg_markup(pack.upload_svg, "ul").is_ok());
+            assert!(find_icon_pack(pack.id).is_some());
+        }
     }
 }

@@ -379,3 +379,8 @@ pub fn open_folder_or_url(target: &str) -> Result<(), PlatformError> {
         Err(PlatformError::UnsupportedOs)
     }
 }
+
+/// Opens a native OS file picker for PNG, WebP, or SVG icons. Run off the UI thread.
+pub fn pick_icon_file() -> Result<Option<std::path::PathBuf>, PlatformError> {
+    crate::file_dialog::pick_icon_file()
+}

@@ -17,7 +17,10 @@ use speed_network_watch_core::community_market::{
 };
 use speed_network_watch_core::connections::SocketEntry;
 use speed_network_watch_core::csv::{format_test_history_csv, format_usage_csv};
-use speed_network_watch_core::custom_assets::{CustomAppTheme, CustomWidgetShape};
+use speed_network_watch_core::custom_assets::{
+    encode_icon_bytes_to_data_uri, sanitize_svg_markup, CustomAppTheme, CustomWidgetShape,
+    MAX_CUSTOM_ICON_BYTES, MAX_SVG_BYTES,
+};
 use speed_network_watch_core::dataplan::{CivilDate, DataPlanUsage};
 use speed_network_watch_core::diagnostics::{
     evaluate_router_vs_isp, sanitize_ping_targets, DnsBenchResult, HealthStatus, HealthVerdict,
@@ -42,7 +45,7 @@ use speed_network_watch_services::processes::{ProcessEntry, ProcessMonitor};
 use speed_network_watch_services::sampler::{SamplerService, SystemClock, TickOutcome};
 use speed_network_watch_services::settings_store;
 use speed_network_watch_services::speedtest::{run_speed_test, CancellationToken};
-use speed_network_watch_ui::events::UiCommand;
+use speed_network_watch_ui::events::{IconTarget, UiCommand};
 use speed_network_watch_ui::state::{
     AdapterRow, LogEntryView, LogFilter, NetworkInfoView, PingView, ProcessRow,
     SavedWifiProfileView, UpdateInfo, WifiRow,
@@ -149,6 +152,12 @@ pub enum RuntimeEvent {
     },
     SpeedTestSourcesRanked(Vec<(String, Option<f64>)>),
     ActivityLogsExported(PathBuf),
+    CustomIconPicked {
+        target: IconTarget,
+        content: String,
+        is_svg: bool,
+        summary: String,
+    },
     Banner {
         text: String,
         is_error: bool,
@@ -756,34 +765,44 @@ impl AppRuntime {
                 });
             }
             UiCommand::OpenConfigFolder => {
-                let _ = fs::create_dir_all(&self.config_dir);
-                if let Err(err) = crate::win32::open_folder(&self.config_dir) {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Cannot open folder: {err}"),
-                        is_error: true,
-                    });
-                }
+                let dir = self.config_dir.clone();
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let _ = fs::create_dir_all(&dir);
+                    if let Err(err) = crate::win32::open_folder(&dir) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open folder: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::OpenLogsFolder => {
                 let dir = speed_network_watch_services::config::resolve_logs_dir(&self.config_dir);
-                let _ = fs::create_dir_all(&dir);
-                if let Err(err) = crate::win32::open_folder(&dir) {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Cannot open logs folder: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let _ = fs::create_dir_all(&dir);
+                    if let Err(err) = crate::win32::open_folder(&dir) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open logs folder: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::OpenCrashesFolder => {
                 let dir =
                     speed_network_watch_services::config::resolve_crashes_dir(&self.config_dir);
-                let _ = fs::create_dir_all(&dir);
-                if let Err(err) = crate::win32::open_folder(&dir) {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Cannot open crashes folder: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    let _ = fs::create_dir_all(&dir);
+                    if let Err(err) = crate::win32::open_folder(&dir) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open crashes folder: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::ReportCrashToGitHub => {
                 let url = crate::crash::latest_crash_report(&self.config_dir)
@@ -794,12 +813,15 @@ impl AppRuntime {
                             crate::crash::GITHUB_ISSUE_NEW_URL
                         )
                     });
-                if let Err(err) = crate::win32::open_github_url(&url) {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Cannot open browser: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    if let Err(err) = crate::win32::open_github_url(&url) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open browser: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::ClearCrashReports => {
                 match crate::crash::clear_crash_reports(&self.config_dir) {
@@ -816,12 +838,15 @@ impl AppRuntime {
             }
             UiCommand::OpenRepoUrl => {
                 let url = format!("{}/", crate::crash::GITHUB_REPO_URL);
-                if let Err(err) = crate::win32::open_github_url(&url) {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Cannot open repository: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    if let Err(err) = crate::win32::open_github_url(&url) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Cannot open repository: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::RequestLocationAccess => {
                 let tx = self.events_tx.clone();
@@ -836,12 +861,15 @@ impl AppRuntime {
                 });
             }
             UiCommand::OpenLocationSettings => {
-                if let Err(err) = speed_network_watch_platform::open_location_settings() {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Gagal membuka pengaturan lokasi: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    if let Err(err) = speed_network_watch_platform::open_location_settings() {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Gagal membuka pengaturan lokasi: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
             }
             UiCommand::SelectSpeedTestSource(id) => {
                 let mut cfg = self.settings.lock().clone();
@@ -876,14 +904,47 @@ impl AppRuntime {
                 self.start_install_update();
             }
             UiCommand::OpenAuthorProfile => {
-                if let Err(err) =
-                    crate::win32::open_community_url("https://github.com/primahagantha/")
-                {
-                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                        text: format!("Gagal membuka profil penulis: {err}"),
-                        is_error: true,
-                    });
-                }
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    if let Err(err) =
+                        crate::win32::open_community_url("https://github.com/primahagantha/")
+                    {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Gagal membuka profil penulis: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
+            }
+            UiCommand::PickCustomIcon(target) => {
+                let tx = self.events_tx.clone();
+                thread::spawn(
+                    move || match speed_network_watch_platform::pick_icon_file() {
+                        Ok(None) => {}
+                        Ok(Some(path)) => match load_validated_icon(&path) {
+                            Ok((content, is_svg, summary)) => {
+                                let _ = tx.try_send(RuntimeEvent::CustomIconPicked {
+                                    target,
+                                    content,
+                                    is_svg,
+                                    summary,
+                                });
+                            }
+                            Err(err) => {
+                                let _ = tx.try_send(RuntimeEvent::Banner {
+                                    text: format!("Ikon ditolak: {err}"),
+                                    is_error: true,
+                                });
+                            }
+                        },
+                        Err(err) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Pemilih ikon gagal: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    },
+                );
             }
             UiCommand::OpenWebsiteUrl(url) => {
                 const ALLOWED: [&str; 2] = [
@@ -893,12 +954,15 @@ impl AppRuntime {
                 if ALLOWED.iter().any(|p| url.starts_with(p))
                     && !url.chars().any(|c| c.is_whitespace() || c.is_control())
                 {
-                    if let Err(err) = crate::win32::open_community_url(&url) {
-                        let _ = self.events_tx.try_send(RuntimeEvent::Banner {
-                            text: format!("Gagal membuka situs: {err}"),
-                            is_error: true,
-                        });
-                    }
+                    let tx = self.events_tx.clone();
+                    thread::spawn(move || {
+                        if let Err(err) = crate::win32::open_community_url(&url) {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Gagal membuka situs: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    });
                 }
             }
             UiCommand::ToggleAutoUpdate(enabled) => {
@@ -988,6 +1052,8 @@ impl AppRuntime {
             | UiCommand::ResetWidgetDefaults
             | UiCommand::HideWifiPassword { .. }
             | UiCommand::CopyLocalIp
+            | UiCommand::ClearCustomIcon(_)
+            | UiCommand::ApplyThemeIconPack(_)
             | UiCommand::QuitApplication => {}
         }
     }
@@ -2425,6 +2491,119 @@ fn write_export_report(dir: &Path, history: &[SpeedTestResult]) -> Result<PathBu
     }
     fs::write(&path, out)?;
     Ok(path)
+}
+
+/// Reads and validates a user-picked PNG/WebP (<= 64 KB, 16..=512 px) or SVG (<= 16 KB) icon.
+fn load_validated_icon(path: &Path) -> Result<(String, bool, String), String> {
+    let meta = fs::metadata(path).map_err(|e| format!("cannot stat icon file: {e}"))?;
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext == "svg" {
+        if meta.len() > MAX_SVG_BYTES as u64 {
+            return Err("SVG exceeds 16 KB limit".to_owned());
+        }
+        let raw = fs::read_to_string(path).map_err(|e| format!("cannot read SVG: {e}"))?;
+        let clean = sanitize_svg_markup(&raw, "icon_svg").map_err(|e| e.to_string())?;
+        let kb = (clean.len() as f64) / 1024.0;
+        return Ok((clean, true, format!("SVG {kb:.1} KB")));
+    }
+    if meta.len() > MAX_CUSTOM_ICON_BYTES as u64 {
+        return Err("PNG/WebP icon exceeds 64 KB limit".to_owned());
+    }
+    let bytes = fs::read(path).map_err(|e| format!("cannot read icon file: {e}"))?;
+    let (uri, info) =
+        encode_icon_bytes_to_data_uri(&bytes, "icon_image").map_err(|e| e.to_string())?;
+    let alpha_tag = if info.has_alpha { "alpha" } else { "opaque" };
+    Ok((
+        uri,
+        false,
+        format!(
+            "{} {}x{} ({:.1} KB, {alpha_tag})",
+            info.mime.trim_start_matches("image/").to_ascii_uppercase(),
+            info.width,
+            info.height,
+            info.bytes as f64 / 1024.0
+        ),
+    ))
+}
+
+/// Streams newline-delimited JSON status ticks to stdout (for Waybar, Polybar, tmux, or scripts).
+/// Exits cleanly with `Ok(())` when the downstream pipe closes.
+pub fn stream_status_json(config_dir: &Path, interval_ms: u64) -> Result<(), String> {
+    use std::io::Write;
+    let clamped_ms = interval_ms.clamp(250, 10_000);
+    let loaded = settings_store::load_from_dir(config_dir);
+    let mut settings = loaded.settings;
+    settings.validate();
+
+    let source = speed_network_watch_platform::default_nic_source();
+    let mut sampler = SamplerService::new(source, SystemClock);
+    let mut hw_sampler = HardwareSampler::new();
+    let _ = sampler.tick(&settings);
+    let _ = hw_sampler.sample();
+
+    let mut cached_ssid: Option<String> = None;
+    let mut cached_signal: Option<u32> = None;
+    let mut tick_idx: u64 = 0;
+    let stdout = std::io::stdout();
+
+    loop {
+        thread::sleep(Duration::from_millis(clamped_ms));
+        let Ok(tick) = sampler.tick(&settings) else {
+            continue;
+        };
+        let hw = hw_sampler.sample();
+        if tick_idx.is_multiple_of(5) {
+            if let Ok(list) = speed_network_watch_platform::wifi_status() {
+                if let Some(conn) = list.into_iter().find(|w| w.is_connected) {
+                    cached_ssid = conn.ssid;
+                    cached_signal = conn.signal_quality_pct;
+                } else {
+                    cached_ssid = None;
+                    cached_signal = None;
+                }
+            }
+        }
+        tick_idx = tick_idx.wrapping_add(1);
+        let ts_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let selected_names: Vec<&str> = tick
+            .adapters
+            .iter()
+            .filter(|a| tick.selection.selected_ids.contains(&a.id))
+            .map(|a| a.name.as_str())
+            .collect();
+        let adapter_summary = match selected_names.as_slice() {
+            [] => String::new(),
+            [only] => shorten_adapter_label(only, 32),
+            [first, rest @ ..] => format!("{} (+{})", shorten_adapter_label(first, 26), rest.len()),
+        };
+        let payload = serde_json::json!({
+            "ts_ms": ts_ms,
+            "download_bps": tick.sample.download_bps,
+            "upload_bps": tick.sample.upload_bps,
+            "adapter": adapter_summary,
+            "ssid": cached_ssid,
+            "signal_pct": cached_signal,
+            "cpu_pct": (hw.cpu_percent * 10.0).round() / 10.0,
+            "ram_pct": (hw.ram_percent * 10.0).round() / 10.0,
+            "ram_used_bytes": hw.ram_used_bytes,
+            "ram_total_bytes": hw.ram_total_bytes,
+            "gpu_pct": hw.gpu_percent.map(|v| (v * 10.0).round() / 10.0),
+            "vram_used_bytes": hw.gpu_vram_used_bytes,
+            "on_battery": speed_network_watch_platform::is_on_battery(),
+            "battery_pct": speed_network_watch_platform::battery_percent(),
+        });
+        let mut handle = stdout.lock();
+        if writeln!(handle, "{payload}").is_err() || handle.flush().is_err() {
+            return Ok(());
+        }
+    }
 }
 
 /// Runs a headless end-to-end diagnostic check against live OS APIs and exits cleanly.

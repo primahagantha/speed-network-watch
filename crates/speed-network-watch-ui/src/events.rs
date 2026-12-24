@@ -31,6 +31,15 @@ pub enum NavTarget {
     About,
 }
 
+/// Target slot when picking or clearing a custom PNG/WebP/SVG icon inside Studio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IconTarget {
+    ThemeLogo,
+    ThemeDownload,
+    ThemeUpload,
+    ShapeElement(String),
+}
+
 #[derive(Debug, Clone)]
 pub enum UiCommand {
     ShowMainWindow,
@@ -144,6 +153,9 @@ pub enum UiCommand {
     ExportActivityLogs,
     ClearActivityView,
     SetEditorSelectedElement(Option<String>),
+    PickCustomIcon(IconTarget),
+    ClearCustomIcon(IconTarget),
+    ApplyThemeIconPack(String),
 }
 
 /// Type-erased sender so `ui` crate stays free of channel-library and runtime dependencies.

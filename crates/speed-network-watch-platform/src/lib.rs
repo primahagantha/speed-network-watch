@@ -11,6 +11,8 @@ pub use facade::*;
 #[cfg(windows)]
 pub mod nic;
 
+pub mod file_dialog;
+
 #[cfg(target_os = "linux")]
 pub mod linux;
 

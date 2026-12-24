@@ -540,14 +540,21 @@ pub fn scan_wifi_detailed() -> Result<WifiScanReport, PlatformError> {
     let mut merged: BTreeMap<(String, String), NearbyWifi> = BTreeMap::new();
     let mut any_scan_triggered = false;
     let mut any_bss_ok = false;
+    let mut any_avail_ok = false;
     let mut first_bss_err: Option<u32> = None;
+    let mut first_avail_err: Option<u32> = None;
 
     for i in 0..if_count as usize {
         // SAFETY: `i < if_count` inside valid list allocation.
         let info = unsafe { &*first_if.add(i) };
         let guid = &info.InterfaceGuid;
 
-        let (initial_avail, _) = read_available_networks(client_guard.0, guid);
+        let (initial_avail, avail_rc) = read_available_networks(client_guard.0, guid);
+        if avail_rc == 0 {
+            any_avail_ok = true;
+        } else if first_avail_err.is_none() {
+            first_avail_err = Some(avail_rc);
+        }
         let initial_bss = read_bss_entries(client_guard.0, guid, &initial_avail);
         let initial_bss_count = match &initial_bss {
             Ok(list) => {
@@ -596,7 +603,12 @@ pub fn scan_wifi_detailed() -> Result<WifiScanReport, PlatformError> {
         }
 
         // Final merge with available network list so SSIDs without BSS entries still surface.
-        let (final_avail, _) = read_available_networks(client_guard.0, guid);
+        let (final_avail, final_avail_rc) = read_available_networks(client_guard.0, guid);
+        if final_avail_rc == 0 {
+            any_avail_ok = true;
+        } else if first_avail_err.is_none() {
+            first_avail_err = Some(final_avail_rc);
+        }
         let mut present_ssids = BTreeMap::new();
         for n in merged.values() {
             if !n.hidden && !n.from_available_list_only {
@@ -638,7 +650,17 @@ pub fn scan_wifi_detailed() -> Result<WifiScanReport, PlatformError> {
     });
 
     let status_note = if !any_bss_ok {
-        first_bss_err.map(diagnose_bss_error)
+        if first_bss_err == Some(ERROR_ACCESS_DENIED) {
+            if !networks.is_empty() {
+                Some("Windows locked BSSID and channel numbers behind Location permission (code 5). SSID and signal strength are shown below.".to_owned())
+            } else if first_avail_err == Some(ERROR_ACCESS_DENIED) && !any_avail_ok {
+                Some("Windows 11 blocked nearby Wi-Fi scan results behind Location permission (code 5). Enable Location Access to view networks, BSSID, and channels.".to_owned())
+            } else {
+                Some("Windows requires Location permission for BSSID and channel details (code 5). No visible Wi-Fi networks were reported right now.".to_owned())
+            }
+        } else {
+            first_bss_err.map(diagnose_bss_error)
+        }
     } else if networks.is_empty() {
         Some("Scan completed, no nearby Wi-Fi networks found.".to_owned())
     } else {

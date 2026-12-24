@@ -5,8 +5,9 @@
 <h1 align="center">Speed Network Watch</h1>
 
 <p align="center">
+  <strong>Meter, no matter.</strong><br />
   Native <strong>Windows &amp; Linux</strong> network speed monitor, customizable floating widget, and diagnostics toolkit in Rust + GPUI.<br />
-  Single binary. Free, open source, zero telemetry, zero paywalls, zero WebView2.
+  Single binary. Open source, zero telemetry, zero paywalls, zero WebView2.
 </p>
 
 <p align="center">
