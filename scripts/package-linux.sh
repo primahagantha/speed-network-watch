@@ -76,7 +76,7 @@ Homepage: https://github.com/primahagantha/speed-network-watch
 Description: Native Rust + GPUI network speed meter and diagnostics toolkit
  Free, open-source floating bandwidth widget, speed test, Wi-Fi channel analyzer,
  and diagnostics toolkit. Zero telemetry, zero paywalls, zero WebView2.
-Depends: libc6 (>= 2.31), libx11-6, libwayland-client0, libxkbcommon0
+Depends: libc6 (>= 2.31), libx11-6, libxcb1, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0
 EOF
 cp -a "$APPDIR/usr" "$DEBDIR/usr"
 DEBFILE="$DIST/SpeedNetworkWatch-${TAG}-linux-x64.deb"
