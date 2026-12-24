@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     canvas, div, linear_color_stop, linear_gradient, point, px, relative, rgb, svg, App, Bounds,
     Div, FontWeight, IntoElement, ParentElement, PathBuilder, Pixels, Styled, Window,
@@ -321,6 +322,7 @@ fn build_element_content(
     r: &WidgetPaletteRefs,
     scale: f32,
     custom_theme_svg: &str,
+    custom_theme_image: &str,
 ) -> (Div, u32) {
     let k = el.kind.as_str();
     let color = if el.color.trim().is_empty() {
@@ -448,7 +450,26 @@ fn build_element_content(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(crate::brand_logo(sz, custom_theme_svg))
+                .child(crate::brand_logo_any(
+                    sz,
+                    custom_theme_svg,
+                    custom_theme_image,
+                ))
+        }
+        "custom_icon" if !el.icon_image.trim().is_empty() => {
+            let sz = el.height.min(el.width).max(12.0) * scale;
+            if let Some(raster) = crate::raster_icon_element(&el.icon_image, sz) {
+                div()
+                    .w(px(sz))
+                    .h(px(sz))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(raster)
+            } else {
+                let text = element_text(el, s, cs, peak_bps);
+                txt(&text, font_size, color, &font_family, w.font_bold)
+            }
         }
         "custom_icon" if !el.icon_svg.trim().is_empty() => {
             let sz = el.height.min(el.width).max(12.0) * scale;
@@ -464,6 +485,34 @@ fn build_element_content(
                         .size(px(sz))
                         .text_color(rgb(color)),
                 )
+        }
+        "download" | "download_value" if !cs.download_icon_image.trim().is_empty() => {
+            let text = element_text(el, s, cs, peak_bps);
+            let sz = (font_size * 1.1).max(10.0);
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px((4.0 * scale).max(2.0)))
+                .when_some(
+                    crate::raster_icon_element(&cs.download_icon_image, sz),
+                    |d, img| d.child(img),
+                )
+                .child(txt(&text, font_size, color, &font_family, w.font_bold))
+        }
+        "upload" | "upload_value" if !cs.upload_icon_image.trim().is_empty() => {
+            let text = element_text(el, s, cs, peak_bps);
+            let sz = (font_size * 1.1).max(10.0);
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px((4.0 * scale).max(2.0)))
+                .when_some(
+                    crate::raster_icon_element(&cs.upload_icon_image, sz),
+                    |d, img| d.child(img),
+                )
+                .child(txt(&text, font_size, color, &font_family, w.font_bold))
         }
         _ => {
             let text = element_text(el, s, cs, peak_bps);
@@ -1803,6 +1852,7 @@ pub fn render_custom_shape_v2(
     custom_theme: Option<&CustomAppTheme>,
 ) -> Div {
     let theme_logo_svg = custom_theme.map(|t| t.logo_svg.as_str()).unwrap_or("");
+    let theme_logo_image = custom_theme.map(|t| t.logo_image.as_str()).unwrap_or("");
 
     if cs.layout_mode == ShapeLayoutMode::Freeform {
         let bg_color = hex_u32(
@@ -1858,7 +1908,8 @@ pub fn render_custom_shape_v2(
 
         let mut overlay = div().absolute().inset_0();
         for el in &cs.elements {
-            let (content, _col) = build_element_content(el, s, cs, r, scale, theme_logo_svg);
+            let (content, _col) =
+                build_element_content(el, s, cs, r, scale, theme_logo_svg, theme_logo_image);
             let font_size = if el.font_size > 0.0 {
                 el.font_size
             } else if cs.font_size_pt > 0.0 {
@@ -1958,7 +2009,15 @@ pub fn render_custom_shape_v2(
             }
             e
         };
-        let (content, _col) = build_element_content(&default_el, s, cs, r, scale, theme_logo_svg);
+        let (content, _col) = build_element_content(
+            &default_el,
+            s,
+            cs,
+            r,
+            scale,
+            theme_logo_svg,
+            theme_logo_image,
+        );
         container = container.child(div().min_w_0().child(content));
         rendered = true;
     }

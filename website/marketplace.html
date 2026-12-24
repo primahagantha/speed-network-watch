@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none';" />
+  <title>Community Market | Speed Network Watch</title>
+  <meta name="description" content="Browse, preview, and download curated custom themes and widget shapes for Speed Network Watch on Windows and Linux. Every entry is checked for WCAG AA contrast and SVG safety." />
+  <meta name="theme-color" content="#0F1216" />
+  <link rel="canonical" href="https://primahagantha.github.io/speed-network-watch/marketplace.html" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-bar">
+      <a class="brand" href="index.html">
+        <img src="assets/logo.svg" alt="" width="28" height="28" />
+        <span>Speed Network Watch</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="index.html#preview">Preview</a>
+        <a href="index.html#features">Features</a>
+        <a href="index.html#builder">Studio</a>
+        <a href="marketplace.html" aria-current="page" style="color:var(--text)">Market</a>
+        <a href="docs.html">Docs</a>
+        <a href="index.html#community">Community</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="theme-toggle" class="btn btn-icon" type="button" aria-label="Switch to light theme" title="Switch to light theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l1.41 1.41M19.07 4.93l1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/primahagantha/speed-network-watch/releases/latest">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <span class="eyebrow">Community Market &middot; Schema v2</span>
+        <h1>Themes and widget shapes</h1>
+        <p class="hero-copy" style="margin-bottom:.75rem">Every theme and shape below is bundled directly in <code>community/catalog.json</code>, reviewed by <code>@primahagantha</code>, and ready to drop into Speed Network Watch with zero accounts or telemetry.</p>
+        <div class="hero-cta" style="margin-top:1rem">
+          <a class="btn btn-primary btn-sm" href="index.html#builder">Open Studio Builder</a>
+          <a class="btn btn-sm" href="https://github.com/primahagantha/speed-network-watch/issues/new?template=submit_theme_or_shape.yml">Submit your design</a>
+          <a class="btn btn-sm" href="docs.html#doc-market">Submission &amp; review rules</a>
+        </div>
+        <div id="market-stats" class="doc-meta-strip">
+          <span class="doc-pill">Loading catalog...</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="border-bottom:0">
+      <div class="container">
+        <div class="market-controls">
+          <input id="market-search" class="docs-search" style="margin:0;max-width:320px" type="search" placeholder="Search name, tag, author..." aria-label="Search market entries" />
+          <div class="chip-row" style="margin:0" role="group" aria-label="Filter by kind">
+            <button class="chip is-active" type="button" data-market-kind="all">All</button>
+            <button class="chip" type="button" data-market-kind="theme">Themes</button>
+            <button class="chip" type="button" data-market-kind="shape">Shapes</button>
+          </div>
+          <div class="chip-row" style="margin:0" role="group" aria-label="Filter by tone">
+            <button class="chip is-active" type="button" data-market-tone="all">Any tone</button>
+            <button class="chip" type="button" data-market-tone="dark">Dark</button>
+            <button class="chip" type="button" data-market-tone="light">Light</button>
+          </div>
+          <div class="chip-row" style="margin:0">
+            <button id="copy-win-path" class="btn btn-sm" type="button">Copy Windows path</button>
+            <button id="copy-linux-path" class="btn btn-sm" type="button">Copy Linux path</button>
+          </div>
+        </div>
+        <p id="market-status" class="builder-status" role="status" style="margin:.75rem 0"></p>
+        <div id="market-grid" class="market-grid"></div>
+        <div id="market-empty" hidden class="market-empty">No entries match your filters. Try clearing the search box or switching category.</div>
+        <div id="market-error" hidden class="market-empty">Could not load <code>catalog.json</code>. Refresh the page or inspect <a href="https://github.com/primahagantha/speed-network-watch/blob/master/community/catalog.json">community/catalog.json on GitHub</a>.</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <span>Speed Network Watch &middot; Maintained by <a href="https://github.com/primahagantha">@primahagantha</a> &middot; MIT OR Apache-2.0</span>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="index.html#builder">Studio</a>
+        <a href="docs.html">Technical Docs</a>
+        <a href="https://github.com/primahagantha/speed-network-watch/blob/master/community/catalog.json">Raw catalog.json</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="marketplace.js" defer></script>
+</body>
+</html>

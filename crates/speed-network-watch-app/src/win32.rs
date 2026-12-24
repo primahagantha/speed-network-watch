@@ -779,6 +779,7 @@ pub mod imp {
 
 pub use imp::*;
 
+#[cfg(any(windows, test))]
 pub(crate) fn is_allowed_community_url(url: &str) -> bool {
     const ALLOWED_PREFIXES: [&str; 2] = [
         "https://github.com/primahagantha/speed-network-watch/",

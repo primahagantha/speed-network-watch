@@ -4,7 +4,8 @@
   const THEME_STORAGE_KEY = "snw-site-theme";
   const ISSUE_URL_BASE =
     "https://github.com/primahagantha/speed-network-watch/issues/new?template=submit_theme_or_shape.yml";
-  const MAX_ASSET_BYTES = 128 * 1024;
+  const MAX_ASSET_BYTES = 256 * 1024;
+  const MAX_ICON_BYTES = 64 * 1024;
   const MAX_ELEMENTS = 64;
 
   const COLOR_KEYS = [
@@ -914,6 +915,7 @@
     obj.widget_scale_percent = clamp(themeState.widget_scale_percent, 70, 150, 100);
     const svg = sanitizeSvgInput(themeState.logo_svg);
     if (svg) obj.logo_svg = svg;
+    if (themeState.logo_image) obj.logo_image = themeState.logo_image;
     return obj;
   }
 
@@ -959,7 +961,10 @@
       themeLiveCard.style.borderRadius = rad + "px";
       themeLiveCard.innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid ' + t.border_soft + ';padding-bottom:.45rem">' +
-          '<strong style="font-size:' + (0.9 * scaleRem).toFixed(2) + 'rem">' + escapeHtml(t.name) + '</strong>' +
+          '<span style="display:inline-flex;align-items:center;gap:.45rem">' +
+            (t.logo_image ? '<img src="' + escapeHtml(t.logo_image) + '" alt="" width="20" height="20" style="border-radius:4px;object-fit:contain" />' : '') +
+            '<strong style="font-size:' + (0.9 * scaleRem).toFixed(2) + 'rem">' + escapeHtml(t.name) + '</strong>' +
+          '</span>' +
           '<span style="font-size:.7rem;padding:.12rem .45rem;border-radius:999px;background:' + t.active_bg + ';color:' + t.active_fg + ';font-weight:700">v2 &middot; ' + uiFont + '</span>' +
         '</div>' +
         '<div class="theme-live-grid">' +
@@ -1049,6 +1054,84 @@
   if (importThemeBtn) importThemeBtn.addEventListener("click", function () { openImportModal("theme"); });
   const submitThemeBtn = document.getElementById("submit-theme-json");
   if (submitThemeBtn) submitThemeBtn.addEventListener("click", function () { submitToMarket("Theme", buildThemeObject(), themeStatus); });
+
+  function readValidatedIconFile(file, onOk, onErr) {
+    if (!file) return;
+    if (file.type !== "image/png" && file.type !== "image/webp") {
+      onErr("Only transparent PNG or WebP files are allowed.");
+      return;
+    }
+    if (file.size > MAX_ICON_BYTES) {
+      onErr("Icon exceeds 64 KB decoded limit (" + Math.round(file.size / 1024) + " KB).");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = function () {
+      const dataUrl = String(reader.result || "");
+      const img = new Image();
+      img.onload = function () {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (w < 16 || w > 512 || h < 16 || h > 512) {
+          onErr("Dimensions must be 16x16 to 512x512 px (got " + w + "x" + h + ").");
+          return;
+        }
+        const hi = Math.max(w, h);
+        const lo = Math.min(w, h);
+        if (hi > lo * 4) {
+          onErr("Aspect ratio must be at most 4:1 (got " + w + "x" + h + ").");
+          return;
+        }
+        onOk(dataUrl, { width: w, height: h, kb: (file.size / 1024).toFixed(1), mime: file.type });
+      };
+      img.onerror = function () { onErr("Browser could not decode image bytes."); };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  const themeLogoFile = document.getElementById("theme-logo-file");
+  const themeLogoMeta = document.getElementById("theme-logo-meta");
+  const themeLogoClear = document.getElementById("theme-logo-clear");
+  if (themeLogoFile) themeLogoFile.addEventListener("change", function () {
+    const f = themeLogoFile.files && themeLogoFile.files[0];
+    readValidatedIconFile(f, function (url, info) {
+      themeState.logo_image = url;
+      if (themeLogoMeta) themeLogoMeta.textContent = "Loaded " + info.mime + " " + info.width + "x" + info.height + " px (" + info.kb + " KB).";
+      updateThemePreview();
+      setStatus(themeStatus, "Custom logo image validated and embedded.");
+    }, function (msg) {
+      if (themeLogoMeta) themeLogoMeta.textContent = msg;
+      setStatus(themeStatus, msg, true);
+      themeLogoFile.value = "";
+    });
+  });
+  if (themeLogoClear) themeLogoClear.addEventListener("click", function () {
+    themeState.logo_image = "";
+    if (themeLogoFile) themeLogoFile.value = "";
+    if (themeLogoMeta) themeLogoMeta.textContent = "No raster logo loaded. Falls back to SVG or built-in logo.";
+    updateThemePreview();
+  });
+
+  const boostContrastBtn = document.getElementById("theme-boost-contrast");
+  if (boostContrastBtn) boostContrastBtn.addEventListener("click", function () {
+    themeState.text = themeState.is_dark ? "#F3F6FA" : "#111827";
+    themeState.text_muted = themeState.is_dark ? "#B4C0CF" : "#475569";
+    themeState.active_fg = themeState.is_dark ? "#FFFFFF" : "#0F172A";
+    syncThemeInputs();
+    setStatus(themeStatus, "Boosted text, muted, and active label contrast.");
+  });
+  document.querySelectorAll("[data-font-pair]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const parts = (btn.getAttribute("data-font-pair") || "").split("|");
+      if (parts.length === 2) {
+        themeState.font_family = parts[0];
+        themeState.numeric_font_family = parts[1];
+        syncThemeInputs();
+        setStatus(themeStatus, "Applied font pair: " + parts[0] + " + " + parts[1]);
+      }
+    });
+  });
 
   // =========================================================================
   // SHAPE STUDIO v2 (DRAG, SNAP, ZOOM, UNDO/REDO, INSPECTOR)
@@ -1185,6 +1268,8 @@
       icon_style: ICON_STYLES.indexOf(shapeState.icon_style) >= 0 ? shapeState.icon_style : "arrows",
       download_icon: String(shapeState.download_icon || "").slice(0, 8),
       upload_icon: String(shapeState.upload_icon || "").slice(0, 8),
+      download_icon_image: shapeState.download_icon_image || "",
+      upload_icon_image: shapeState.upload_icon_image || "",
       elements: (shapeState.elements || []).slice(0, MAX_ELEMENTS).map(function (e, i) {
         return {
           id: safeSlug(e.id, "el-" + (i + 1)),
@@ -1202,6 +1287,7 @@
           prefix: String(e.prefix || "").slice(0, 24),
           suffix: String(e.suffix || "").slice(0, 24),
           text: String(e.text || "").slice(0, 64),
+          icon_image: e.icon_image || "",
           corner_radius: clampFloat(e.corner_radius, 0, 64, 6),
           opacity_percent: clamp(e.opacity_percent, 10, 100, 100)
         };
@@ -1239,9 +1325,13 @@
     const suf = escapeHtml(el.suffix || "");
     const wrapText = function (val) { return pre + escapeHtml(val) + suf; };
     switch (el.kind) {
-      case "download": return wrapText((dlIcon ? dlIcon + " " : "") + "84.2" + unit);
+      case "download":
+        if (s.download_icon_image) return '<img src="' + escapeHtml(s.download_icon_image) + '" alt="" width="13" height="13" style="object-fit:contain;margin-right:3px;vertical-align:middle" />' + wrapText("84.2" + unit);
+        return wrapText((dlIcon ? dlIcon + " " : "") + "84.2" + unit);
       case "download_value": return wrapText("84.2" + unit);
-      case "upload": return wrapText((ulIcon ? ulIcon + " " : "") + "22.6" + unit);
+      case "upload":
+        if (s.upload_icon_image) return '<img src="' + escapeHtml(s.upload_icon_image) + '" alt="" width="13" height="13" style="object-fit:contain;margin-right:3px;vertical-align:middle" />' + wrapText("22.6" + unit);
+        return wrapText((ulIcon ? ulIcon + " " : "") + "22.6" + unit);
       case "upload_value": return wrapText("22.6" + unit);
       case "combined": return wrapText("106.8" + unit);
       case "speed_peak": return wrapText("PK 142" + unit);
@@ -1296,7 +1386,9 @@
       case "uptime": return wrapText("4h 12m");
       case "brand_logo":
         return '<img src="assets/logo.svg" alt="" style="width:100%;height:100%;object-fit:contain;pointer-events:none" />';
-      case "custom_icon": return escapeHtml(el.text || "★");
+      case "custom_icon":
+        if (el.icon_image) return '<img src="' + escapeHtml(el.icon_image) + '" alt="" style="width:100%;height:100%;object-fit:contain;pointer-events:none" />';
+        return escapeHtml(el.text || "★");
       case "divider_h":
       case "divider_v":
       case "chip_bg": return "";
@@ -1442,6 +1534,10 @@
     actions.style.gap = "0.3rem";
     actions.style.flexWrap = "wrap";
     [
+      ["Left", "Align left (x=8)", function () { pushUndo(); el.x = 8; renderInspector(); updateShapePreview(); }],
+      ["Center X", "Center horizontally", function () { pushUndo(); el.x = Math.round((clamp(shapeState.width, 60, 900, 220) - Number(el.width)) / 2); renderInspector(); updateShapePreview(); }],
+      ["Center Y", "Center vertically", function () { pushUndo(); el.y = Math.round((clamp(shapeState.height, 20, 520, 42) - Number(el.height)) / 2); renderInspector(); updateShapePreview(); }],
+      ["Right", "Align right", function () { pushUndo(); el.x = Math.round(clamp(shapeState.width, 60, 900, 220) - Number(el.width) - 8); renderInspector(); updateShapePreview(); }],
       ["↑", "Bring forward", function () { if (selectedIdx < shapeState.elements.length - 1) { pushUndo(); const t = shapeState.elements[selectedIdx]; shapeState.elements[selectedIdx] = shapeState.elements[selectedIdx + 1]; shapeState.elements[selectedIdx + 1] = t; selectedIdx++; renderInspector(); updateShapePreview(); } }],
       ["↓", "Send backward", function () { if (selectedIdx > 0) { pushUndo(); const t = shapeState.elements[selectedIdx]; shapeState.elements[selectedIdx] = shapeState.elements[selectedIdx - 1]; shapeState.elements[selectedIdx - 1] = t; selectedIdx--; renderInspector(); updateShapePreview(); } }],
       ["Duplicate", "Duplicate element", function () { if (shapeState.elements.length >= MAX_ELEMENTS) return; pushUndo(); const copy = Object.assign({}, el, { id: el.id + "-copy", x: Math.min(880, Number(el.x) + 10), y: Math.min(500, Number(el.y) + 8) }); shapeState.elements.push(copy); selectedIdx = shapeState.elements.length - 1; renderInspector(); updateShapePreview(); }],
@@ -1540,6 +1636,39 @@
 
     grid.appendChild(createHexRow("Text Color (opt)", el.color || "", true, function (hex) { el.color = hex; updateShapePreview(); }));
     grid.appendChild(createHexRow("BG Color (opt)", el.bg_color || "", true, function (hex) { el.bg_color = hex; updateShapePreview(); }));
+
+    if (el.kind === "custom_icon") {
+      const iconWrap = document.createElement("div");
+      iconWrap.className = "field field-full";
+      iconWrap.innerHTML = "<label>Custom Icon PNG/WebP (&le;64 KB, 16-512 px)</label>";
+      const row = document.createElement("div");
+      row.className = "icon-upload-row";
+      const fileInp = document.createElement("input");
+      fileInp.type = "file";
+      fileInp.accept = "image/png,image/webp";
+      fileInp.addEventListener("change", function () {
+        const f = fileInp.files && fileInp.files[0];
+        readValidatedIconFile(f, function (url, info) {
+          pushUndo();
+          el.icon_image = url;
+          updateShapePreview();
+          setStatus(shapeStatus, "Element icon loaded (" + info.width + "x" + info.height + " px, " + info.kb + " KB).");
+        }, function (msg) {
+          setStatus(shapeStatus, msg, true);
+          fileInp.value = "";
+        });
+      });
+      const clr = document.createElement("button");
+      clr.type = "button";
+      clr.className = "btn btn-sm";
+      clr.style.minHeight = "28px";
+      clr.textContent = "Clear";
+      clr.addEventListener("click", function () { pushUndo(); el.icon_image = ""; updateShapePreview(); });
+      row.appendChild(fileInp);
+      row.appendChild(clr);
+      iconWrap.appendChild(row);
+      grid.appendChild(iconWrap);
+    }
 
     inspectorHost.appendChild(grid);
   }
@@ -1695,6 +1824,99 @@
   if (importShapeBtn) importShapeBtn.addEventListener("click", function () { openImportModal("shape"); });
   const submitShapeBtn = document.getElementById("submit-shape-json");
   if (submitShapeBtn) submitShapeBtn.addEventListener("click", function () { submitToMarket("Shape", buildShapeObject(), shapeStatus); });
+
+  const shapeDlFile = document.getElementById("shape-dl-icon-file");
+  const shapeDlClear = document.getElementById("shape-dl-icon-clear");
+  if (shapeDlFile) shapeDlFile.addEventListener("change", function () {
+    const f = shapeDlFile.files && shapeDlFile.files[0];
+    readValidatedIconFile(f, function (url, info) {
+      pushUndo();
+      shapeState.download_icon_image = url;
+      updateShapePreview();
+      setStatus(shapeStatus, "Download icon loaded (" + info.width + "x" + info.height + " px, " + info.kb + " KB).");
+    }, function (msg) { setStatus(shapeStatus, msg, true); shapeDlFile.value = ""; });
+  });
+  if (shapeDlClear) shapeDlClear.addEventListener("click", function () {
+    pushUndo(); shapeState.download_icon_image = ""; if (shapeDlFile) shapeDlFile.value = ""; updateShapePreview();
+  });
+
+  const shapeUlFile = document.getElementById("shape-ul-icon-file");
+  const shapeUlClear = document.getElementById("shape-ul-icon-clear");
+  if (shapeUlFile) shapeUlFile.addEventListener("change", function () {
+    const f = shapeUlFile.files && shapeUlFile.files[0];
+    readValidatedIconFile(f, function (url, info) {
+      pushUndo();
+      shapeState.upload_icon_image = url;
+      updateShapePreview();
+      setStatus(shapeStatus, "Upload icon loaded (" + info.width + "x" + info.height + " px, " + info.kb + " KB).");
+    }, function (msg) { setStatus(shapeStatus, msg, true); shapeUlFile.value = ""; });
+  });
+  if (shapeUlClear) shapeUlClear.addEventListener("click", function () {
+    pushUndo(); shapeState.upload_icon_image = ""; if (shapeUlFile) shapeUlFile.value = ""; updateShapePreview();
+  });
+
+  document.querySelectorAll("[data-shape-size]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const dims = (btn.getAttribute("data-shape-size") || "").split("x");
+      if (dims.length === 2) {
+        pushUndo();
+        shapeState.width = Number(dims[0]);
+        shapeState.height = Number(dims[1]);
+        syncShapeInputs();
+        setStatus(shapeStatus, "Resized canvas to " + dims[0] + "x" + dims[1] + " px.");
+      }
+    });
+  });
+
+  const exportPngBtn = document.getElementById("export-shape-png");
+  if (exportPngBtn) exportPngBtn.addEventListener("click", function () {
+    const s = buildShapeObject();
+    const scale = 2;
+    const c = document.createElement("canvas");
+    c.width = s.width * scale;
+    c.height = s.height * scale;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.scale(scale, scale);
+    const r = Math.min(s.corner_radius, s.height / 2);
+    ctx.beginPath();
+    ctx.moveTo(r, 0); ctx.lineTo(s.width - r, 0); ctx.quadraticCurveTo(s.width, 0, s.width, r);
+    ctx.lineTo(s.width, s.height - r); ctx.quadraticCurveTo(s.width, s.height, s.width - r, s.height);
+    ctx.lineTo(r, s.height); ctx.quadraticCurveTo(0, s.height, 0, s.height - r);
+    ctx.lineTo(0, r); ctx.quadraticCurveTo(0, 0, r, 0); ctx.closePath();
+    const grad = ctx.createLinearGradient(0, 0, s.width, s.height);
+    grad.addColorStop(0, hexToRgba("#15181C", s.bg_opacity_percent));
+    grad.addColorStop(1, s.gradient_end ? hexToRgba(s.gradient_end, s.bg_opacity_percent) : hexToRgba("#15181C", s.bg_opacity_percent));
+    ctx.fillStyle = grad; ctx.fill();
+    if (s.border_width > 0) {
+      ctx.strokeStyle = s.border_color || s.accent_color || "#28303A";
+      ctx.lineWidth = s.border_width; ctx.stroke();
+    }
+    ctx.textBaseline = "middle";
+    s.elements.forEach(function (el) {
+      const col = el.color || defaultColorForKind(el.kind, s.accent_color);
+      ctx.fillStyle = col === "transparent" ? "rgba(0,0,0,0)" : col;
+      ctx.font = "600 " + (el.font_size > 0 ? el.font_size : 11) + "px monospace";
+      const cy = el.y + el.height / 2;
+      if (el.kind === "status_dot") {
+        ctx.beginPath(); ctx.arc(el.x + 5, cy, 4, 0, Math.PI * 2); ctx.fill();
+      } else if (el.kind.indexOf("meter") >= 0 || el.kind.indexOf("bar") >= 0) {
+        ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.fillRect(el.x, el.y + el.height * 0.3, el.width, Math.max(4, el.height * 0.4));
+        ctx.fillStyle = col; ctx.fillRect(el.x, el.y + el.height * 0.3, el.width * 0.58, Math.max(4, el.height * 0.4));
+      } else if (el.kind.indexOf("sparkline") >= 0 || el.kind === "brand_logo" || el.kind === "divider_h" || el.kind === "divider_v" || el.kind === "chip_bg") {
+        // Skip SVG-only elements in quick raster export
+      } else {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = renderSampleElementHtml(el, s);
+        ctx.fillText(tmp.textContent || "", el.x + 2, cy);
+      }
+    });
+    const a = document.createElement("a");
+    a.href = c.toDataURL("image/png");
+    a.download = s.id + "-preview.png";
+    document.body.appendChild(a); a.click(); a.remove();
+    setStatus(shapeStatus, "Exported " + s.id + "-preview.png (2x).");
+  });
 
   const importApplyBtn = document.getElementById("json-import-apply");
   if (importApplyBtn) importApplyBtn.addEventListener("click", function () {

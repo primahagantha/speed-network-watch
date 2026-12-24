@@ -28,7 +28,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -53,12 +53,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -101,8 +101,8 @@ jobs:
               errors.append("No JSON files found under examples/")
 
           for path in json_files:
-              if path.stat().st_size > 65536:
-                  errors.append(f"{path}: exceeds 64 KB limit")
+              if path.stat().st_size > 262144:
+                  errors.append(f"{path}: exceeds 256 KB limit")
                   continue
               try:
                   data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -112,8 +112,8 @@ jobs:
               if not isinstance(data, dict):
                   errors.append(f"{path}: root must be an object")
                   continue
-              if data.get("schema_version") != 1:
-                  errors.append(f"{path}: schema_version must be 1")
+              if data.get("schema_version") not in (1, 2):
+                  errors.append(f"{path}: schema_version must be 1 or 2")
               ident = data.get("id", "")
               if not isinstance(ident, str) or not slug_re.match(ident):
                   errors.append(f"{path}: invalid id slug {ident!r}")
@@ -171,12 +171,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           components: clippy, rustfmt
 
@@ -234,12 +234,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -261,7 +261,7 @@ jobs:
     # Full advisory/license/bans/sources audit; must pass on both Windows and Linux targets.
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

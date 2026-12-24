@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const CUSTOM_ASSET_SCHEMA_VERSION: u32 = 2;
-pub const MAX_CUSTOM_ASSET_BYTES: u64 = 128 * 1024;
+pub const MAX_CUSTOM_ASSET_BYTES: u64 = 256 * 1024;
 pub const MAX_CUSTOM_ASSETS_PER_DIR: usize = 64;
 pub const MAX_ASSET_ID_LEN: usize = 64;
 pub const MAX_ASSET_NAME_LEN: usize = 64;
@@ -23,6 +23,10 @@ pub const MAX_ASSET_DESC_LEN: usize = 240;
 pub const MAX_SHAPE_SLOTS: usize = 24;
 pub const MAX_SHAPE_ELEMENTS: usize = 64;
 pub const MAX_SVG_BYTES: usize = 16 * 1024;
+pub const MAX_CUSTOM_ICON_BYTES: usize = 64 * 1024;
+pub const MIN_CUSTOM_ICON_PX: u32 = 16;
+pub const MAX_CUSTOM_ICON_PX: u32 = 512;
+pub const MAX_CUSTOM_ICON_ASPECT_RATIO: u32 = 4;
 
 pub const KNOWN_SHAPE_SLOTS: &[&str] = &[
     "download",
@@ -123,6 +127,11 @@ pub enum AssetValidationError {
     InvalidColor { field: &'static str, value: String },
     #[error("unsafe or oversized SVG markup in '{0}' (scripts, handlers, and external hrefs are forbidden)")]
     UnsafeSvg(&'static str),
+    #[error("invalid custom icon image in '{field}': {reason}")]
+    InvalidIconImage {
+        field: &'static str,
+        reason: &'static str,
+    },
     #[error("invalid author_url '{0}' (must be empty or start with https://github.com/)")]
     InvalidAuthorUrl(String),
 }
@@ -224,6 +233,9 @@ pub struct ShapeElement {
     pub text: String,
     /// Optional inline SVG for `custom_icon` (sanitized).
     pub icon_svg: String,
+    /// Optional base64 PNG/WebP data URI (`<= 64 KB`, `16..=512 px`) for `custom_icon`.
+    #[serde(default)]
+    pub icon_image: String,
     pub corner_radius: f32,
     pub opacity_percent: u8,
 }
@@ -247,6 +259,7 @@ impl Default for ShapeElement {
             suffix: String::new(),
             text: String::new(),
             icon_svg: String::new(),
+            icon_image: String::new(),
             corner_radius: 8.0,
             opacity_percent: 100,
         }
@@ -297,6 +310,7 @@ impl ShapeElement {
         self.suffix = sanitize_text(&self.suffix, 32).ok_or(AssetValidationError::InvalidName)?;
         self.text = sanitize_text(&self.text, 64).ok_or(AssetValidationError::InvalidName)?;
         self.icon_svg = sanitize_svg_markup(&self.icon_svg, "element.icon_svg")?;
+        self.icon_image = validate_icon_data_uri(&self.icon_image, "element.icon_image")?;
         self.corner_radius = clean_f32(self.corner_radius, 0.0, 200.0, 8.0);
         self.opacity_percent = self.opacity_percent.clamp(10, 100);
         Ok(())
@@ -326,6 +340,182 @@ fn sanitize_font_name(raw: &str) -> String {
         .collect::<String>()
         .trim()
         .to_owned()
+}
+
+/// Parsed metadata for a validated PNG or WebP custom icon data URI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CustomIconMeta {
+    pub mime: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: usize,
+    pub has_alpha: bool,
+}
+
+fn decode_base64_strict(input: &str) -> Result<Vec<u8>, &'static str> {
+    let mut clean = Vec::with_capacity(input.len());
+    for b in input.bytes() {
+        if matches!(b, b' ' | b'\n' | b'\r' | b'\t') {
+            continue;
+        }
+        clean.push(b);
+    }
+    if clean.is_empty() || clean.len() % 4 != 0 {
+        return Err("invalid base64 length");
+    }
+    let val = |b: u8| -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let max_out = (clean.len() / 4) * 3;
+    if max_out > MAX_CUSTOM_ICON_BYTES + 3 {
+        return Err("icon exceeds 64 KB decoded limit");
+    }
+    let mut out = Vec::with_capacity(max_out);
+    let mut i = 0;
+    while i + 4 <= clean.len() {
+        let chunk = &clean[i..i + 4];
+        i += 4;
+        let a = val(chunk[0]).ok_or("invalid base64 character")?;
+        let b = val(chunk[1]).ok_or("invalid base64 character")?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] == b'=' {
+            if chunk[3] != b'=' {
+                return Err("invalid base64 padding");
+            }
+            break;
+        }
+        let c = val(chunk[2]).ok_or("invalid base64 character")?;
+        out.push((b << 4) | (c >> 2));
+        if chunk[3] == b'=' {
+            break;
+        }
+        let d = val(chunk[3]).ok_or("invalid base64 character")?;
+        out.push((c << 6) | d);
+    }
+    if out.len() > MAX_CUSTOM_ICON_BYTES {
+        return Err("icon exceeds 64 KB decoded limit");
+    }
+    Ok(out)
+}
+
+fn check_icon_dims(width: u32, height: u32) -> Result<(), &'static str> {
+    if !(MIN_CUSTOM_ICON_PX..=MAX_CUSTOM_ICON_PX).contains(&width)
+        || !(MIN_CUSTOM_ICON_PX..=MAX_CUSTOM_ICON_PX).contains(&height)
+    {
+        return Err("icon dimensions must be 16x16 to 512x512 px");
+    }
+    let hi = width.max(height);
+    let lo = width.min(height);
+    if hi > lo.saturating_mul(MAX_CUSTOM_ICON_ASPECT_RATIO) {
+        return Err("icon aspect ratio must be at most 4:1");
+    }
+    Ok(())
+}
+
+fn parse_png_info(bytes: &[u8]) -> Result<CustomIconMeta, &'static str> {
+    const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if bytes.len() < 33 || bytes[..8] != PNG_SIG || &bytes[12..16] != b"IHDR" {
+        return Err("invalid PNG header");
+    }
+    let ihdr_len = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+    if ihdr_len != 13 {
+        return Err("invalid PNG IHDR chunk");
+    }
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    check_icon_dims(width, height)?;
+    let color_type = bytes[25];
+    let has_trns = bytes[33..].windows(4).any(|w| w == b"tRNS");
+    let has_alpha = matches!(color_type, 4 | 6) || has_trns;
+    Ok(CustomIconMeta {
+        mime: "image/png",
+        width,
+        height,
+        bytes: bytes.len(),
+        has_alpha,
+    })
+}
+
+fn parse_webp_info(bytes: &[u8]) -> Result<CustomIconMeta, &'static str> {
+    if bytes.len() < 25 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return Err("invalid WebP header");
+    }
+    let chunk = &bytes[12..16];
+    let (width, height, has_alpha) = match chunk {
+        b"VP8X" if bytes.len() >= 30 => {
+            let flags = bytes[20];
+            let w = 1 + u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]);
+            let h = 1 + u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]);
+            (w, h, (flags & 0x10) != 0)
+        }
+        b"VP8L" if bytes.len() >= 25 && bytes[20] == 0x2F => {
+            let b0 = bytes[21] as u32;
+            let b1 = bytes[22] as u32;
+            let b2 = bytes[23] as u32;
+            let b3 = bytes[24] as u32;
+            let w = 1 + (((b1 & 0x3F) << 8) | b0);
+            let h = 1 + (((b3 & 0x0F) << 10) | (b2 << 2) | ((b1 & 0xC0) >> 6));
+            let alpha = (b3 & 0x10) != 0;
+            (w, h, alpha)
+        }
+        b"VP8 " if bytes.len() >= 30 && bytes[23..26] == [0x9D, 0x01, 0x2A] => {
+            let w = u16::from_le_bytes([bytes[26], bytes[27]]) as u32 & 0x3FFF;
+            let h = u16::from_le_bytes([bytes[28], bytes[29]]) as u32 & 0x3FFF;
+            (w, h, false)
+        }
+        _ => return Err("unsupported WebP chunk format"),
+    };
+    check_icon_dims(width, height)?;
+    Ok(CustomIconMeta {
+        mime: "image/webp",
+        width,
+        height,
+        bytes: bytes.len(),
+        has_alpha,
+    })
+}
+
+/// Decodes and validates a `data:image/png;base64,...` or `data:image/webp;base64,...` icon URI.
+pub fn decode_icon_data_uri(raw: &str) -> Result<Option<(CustomIconMeta, Vec<u8>)>, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let (is_png, payload) = if let Some(rest) = trimmed.strip_prefix("data:image/png;base64,") {
+        (true, rest)
+    } else if let Some(rest) = trimmed.strip_prefix("data:image/webp;base64,") {
+        (false, rest)
+    } else {
+        return Err("only data:image/png;base64 or data:image/webp;base64 URIs are allowed");
+    };
+    let bytes = decode_base64_strict(payload)?;
+    let meta = if is_png {
+        parse_png_info(&bytes)?
+    } else {
+        parse_webp_info(&bytes)?
+    };
+    Ok(Some((meta, bytes)))
+}
+
+/// Validates a custom raster icon data URI and trims whitespace.
+pub fn validate_icon_data_uri(
+    raw: &str,
+    field: &'static str,
+) -> Result<String, AssetValidationError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    decode_icon_data_uri(trimmed)
+        .map_err(|reason| AssetValidationError::InvalidIconImage { field, reason })?;
+    Ok(trimmed.to_owned())
 }
 
 /// Validates inline SVG for GPUI's static resvg renderer.
@@ -409,6 +599,10 @@ pub struct CustomWidgetShape {
     #[serde(default)]
     pub upload_icon_svg: String,
     #[serde(default)]
+    pub download_icon_image: String,
+    #[serde(default)]
+    pub upload_icon_image: String,
+    #[serde(default)]
     pub elements: Vec<ShapeElement>,
 }
 
@@ -456,6 +650,8 @@ impl Default for CustomWidgetShape {
             upload_icon: String::new(),
             download_icon_svg: String::new(),
             upload_icon_svg: String::new(),
+            download_icon_image: String::new(),
+            upload_icon_image: String::new(),
             elements: Vec::new(),
         }
     }
@@ -528,6 +724,10 @@ impl CustomWidgetShape {
             sanitize_text(&self.upload_icon, 8).ok_or(AssetValidationError::InvalidName)?;
         self.download_icon_svg = sanitize_svg_markup(&self.download_icon_svg, "download_icon_svg")?;
         self.upload_icon_svg = sanitize_svg_markup(&self.upload_icon_svg, "upload_icon_svg")?;
+        self.download_icon_image =
+            validate_icon_data_uri(&self.download_icon_image, "download_icon_image")?;
+        self.upload_icon_image =
+            validate_icon_data_uri(&self.upload_icon_image, "upload_icon_image")?;
 
         if self.elements.len() > MAX_SHAPE_ELEMENTS {
             return Err(AssetValidationError::TooManyElements(self.elements.len()));
@@ -616,6 +816,8 @@ pub struct CustomAppTheme {
     pub icon_gpu: String,
     #[serde(default)]
     pub logo_svg: String,
+    #[serde(default)]
+    pub logo_image: String,
     /// Optional widget background override when this theme is active (`""` = keep widget setting).
     #[serde(default)]
     pub widget_bg: String,
@@ -683,6 +885,7 @@ impl Default for CustomAppTheme {
             icon_ram: String::new(),
             icon_gpu: String::new(),
             logo_svg: String::new(),
+            logo_image: String::new(),
             widget_bg: String::new(),
             widget_dl_color: String::new(),
             widget_ul_color: String::new(),
@@ -744,6 +947,7 @@ impl CustomAppTheme {
             *glyph = sanitize_text(glyph, limit).ok_or(AssetValidationError::InvalidName)?;
         }
         self.logo_svg = sanitize_svg_markup(&self.logo_svg, "logo_svg")?;
+        self.logo_image = validate_icon_data_uri(&self.logo_image, "logo_image")?;
         for (field, hex) in [
             ("widget_bg", &mut self.widget_bg),
             ("widget_dl_color", &mut self.widget_dl_color),
@@ -1048,5 +1252,69 @@ mod tests {
             ..Default::default()
         };
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn custom_icon_validator_checks_png_webp_dims_and_rejects_bad_uris() {
+        // Minimal 16x16 RGBA PNG header (synthetic bytes sufficient for header check).
+        let mut png = vec![
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R',
+        ];
+        png.extend_from_slice(&16u32.to_be_bytes());
+        png.extend_from_slice(&16u32.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        let enc = |data: &[u8]| -> String {
+            const TBL: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut out = String::new();
+            for c in data.chunks(3) {
+                let b0 = c[0] as u32;
+                let b1 = if c.len() > 1 { c[1] as u32 } else { 0 };
+                let b2 = if c.len() > 2 { c[2] as u32 } else { 0 };
+                let n = (b0 << 16) | (b1 << 8) | b2;
+                out.push(TBL[((n >> 18) & 63) as usize] as char);
+                out.push(TBL[((n >> 12) & 63) as usize] as char);
+                out.push(if c.len() > 1 {
+                    TBL[((n >> 6) & 63) as usize] as char
+                } else {
+                    '='
+                });
+                out.push(if c.len() > 2 {
+                    TBL[(n & 63) as usize] as char
+                } else {
+                    '='
+                });
+            }
+            out
+        };
+        let uri = format!("data:image/png;base64,{}", enc(&png));
+        let (meta, _) = decode_icon_data_uri(&uri).expect("valid").expect("some");
+        assert_eq!(meta.mime, "image/png");
+        assert_eq!((meta.width, meta.height), (16, 16));
+        assert!(meta.has_alpha);
+
+        // Minimal 32x32 VP8L WebP header with alpha bit set.
+        let mut webp = b"RIFF\x14\x00\x00\x00WEBPVP8L\x05\x00\x00\x00\x2F".to_vec();
+        // w-1 = 31 (0x01F), h-1 = 31 (0x01F), alpha = 1
+        let w = 31u32;
+        let h = 31u32;
+        webp.push((w & 0xFF) as u8);
+        webp.push((((w >> 8) & 0x3F) | ((h & 0x03) << 6)) as u8);
+        webp.push(((h >> 2) & 0xFF) as u8);
+        webp.push((((h >> 10) & 0x0F) | 0x10) as u8);
+        let w_uri = format!("data:image/webp;base64,{}", enc(&webp));
+        let (wmeta, _) = decode_icon_data_uri(&w_uri).expect("valid").expect("some");
+        assert_eq!(wmeta.mime, "image/webp");
+        assert_eq!((wmeta.width, wmeta.height), (32, 32));
+        assert!(wmeta.has_alpha);
+
+        assert!(decode_icon_data_uri("https://evil.example/icon.png").is_err());
+        assert!(decode_icon_data_uri("data:image/svg+xml;base64,PHN2Zz4=").is_err());
+        let mut tiny = png.clone();
+        tiny[16..20].copy_from_slice(&8u32.to_be_bytes());
+        assert!(decode_icon_data_uri(&format!("data:image/png;base64,{}", enc(&tiny))).is_err());
+        let mut wide = png;
+        wide[16..20].copy_from_slice(&200u32.to_be_bytes());
+        assert!(decode_icon_data_uri(&format!("data:image/png;base64,{}", enc(&wide))).is_err());
     }
 }

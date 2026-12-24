@@ -2,7 +2,7 @@
 //!
 //! Security guarantees:
 //! - Rejects symlinks, non-regular files, path traversal names, and canonical escapes outside `dir`.
-//! - Caps file size to `MAX_CUSTOM_ASSET_BYTES` (64 KB) using both metadata check and bounded read.
+//! - Caps file size to `MAX_CUSTOM_ASSET_BYTES` (256 KB) using both metadata check and bounded read.
 //! - Caps entries scanned per directory to `MAX_CUSTOM_ASSETS_PER_DIR` (64).
 //! - Rejects duplicate asset IDs within the same directory.
 
@@ -270,7 +270,7 @@ mod tests {
         )
         .unwrap();
 
-        // Oversized (>64 KB) file should be rejected.
+        // Oversized (> MAX_CUSTOM_ASSET_BYTES) file should be rejected.
         let huge = vec![b' '; (MAX_CUSTOM_ASSET_BYTES as usize) + 10];
         fs::write(shapes_dir.join("03-huge.json"), huge).unwrap();
 

@@ -4,6 +4,7 @@
 
 use speed_network_watch_core::settings::{Language, ThemeMode};
 
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone, Copy)]
 pub struct TrayMenuState {
     pub always_on_top: bool,

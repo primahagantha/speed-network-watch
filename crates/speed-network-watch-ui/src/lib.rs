@@ -174,3 +174,53 @@ pub fn brand_logo(size_px: f32, custom_svg: &str) -> gpui_kit::Svg {
     };
     el.size(px(size_px)).flex_shrink_0()
 }
+
+/// Decodes and caches a validated `data:image/png;base64,...` or `data:image/webp;base64,...` icon.
+pub fn raster_icon_element(data_uri: &str, size_px: f32) -> Option<gpui_kit::Img> {
+    use gpui_kit::{img, px, Image, ImageFormat, ImageSource, Styled};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    let key = data_uri.trim();
+    if key.is_empty() {
+        return None;
+    }
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<Image>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let image = {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(hit) = guard.get(key) {
+            hit.clone()
+        } else {
+            let (meta, bytes) = speed_network_watch_core::custom_assets::decode_icon_data_uri(key)
+                .ok()
+                .flatten()?;
+            let fmt = if meta.mime == "image/webp" {
+                ImageFormat::Webp
+            } else {
+                ImageFormat::Png
+            };
+            let arc = Arc::new(Image::from_bytes(fmt, bytes));
+            if guard.len() >= 64 {
+                guard.clear();
+            }
+            guard.insert(key.to_owned(), arc.clone());
+            arc
+        }
+    };
+    Some(
+        img(ImageSource::Image(image))
+            .size(px(size_px))
+            .flex_shrink_0(),
+    )
+}
+
+/// Renders the brand logo using a custom PNG/WebP data URI if valid, else inline SVG, else built-in logo.
+pub fn brand_logo_any(size_px: f32, custom_svg: &str, custom_image: &str) -> gpui_kit::AnyElement {
+    use gpui_kit::IntoElement;
+    if let Some(raster) = raster_icon_element(custom_image, size_px) {
+        raster.into_any_element()
+    } else {
+        brand_logo(size_px, custom_svg).into_any_element()
+    }
+}
