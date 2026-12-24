@@ -10,8 +10,10 @@
 
 use gpui_kit::component::{Theme, ThemeMode as ComponentThemeMode};
 use gpui_kit::{App, Window};
-use speed_network_watch_core::settings::Language;
+use speed_network_watch_core::custom_assets::CustomAppTheme;
+use speed_network_watch_core::settings::{AppSkin, Language};
 
+pub mod community;
 pub mod components;
 pub mod dashboard;
 pub mod events;
@@ -19,14 +21,31 @@ pub mod state;
 pub mod theme;
 pub mod widget;
 
-/// Applies the user's theme preference to `gpui-component` and syncs semantic tokens
-/// so `Button::primary()`, `Button::danger()`, `Switch`, and outlines match our palette.
+/// Applies a specific `AppSkin` (and optional validated `CustomAppTheme`) to `gpui-component`
+/// and stores the resolved `Palette` in `ActivePalette` so every view stays cohesive.
+pub fn apply_skin(
+    skin: AppSkin,
+    custom: Option<&CustomAppTheme>,
+    window: Option<&mut Window>,
+    cx: &mut App,
+) {
+    let p = theme::palette_for_skin(skin, custom);
+    let mode = if p.is_dark {
+        ComponentThemeMode::Dark
+    } else {
+        ComponentThemeMode::Light
+    };
+    Theme::change(mode, window, cx);
+    sync_theme_tokens(p, cx);
+}
+
+/// Applies the user's Dark/Light/System theme preference to `gpui-component` and syncs semantic
+/// tokens so `Button::primary()`, `Button::danger()`, `Switch`, and outlines match our palette.
 pub fn apply_theme(
     mode: speed_network_watch_core::settings::ThemeMode,
     window: Option<&mut Window>,
     cx: &mut App,
 ) {
-    use gpui_kit::{rgb, Hsla};
     use speed_network_watch_core::settings::ThemeMode as AppTheme;
     match mode {
         AppTheme::Dark => Theme::change(ComponentThemeMode::Dark, window, cx),
@@ -40,6 +59,13 @@ pub fn apply_theme(
     } else {
         theme::Palette::light()
     };
+    sync_theme_tokens(p, cx);
+}
+
+fn sync_theme_tokens(p: theme::Palette, cx: &mut App) {
+    use gpui_kit::{rgb, Hsla};
+    cx.set_global(theme::ActivePalette(p));
+    let is_dark = p.is_dark;
     let theme = Theme::global_mut(cx);
     let c = &mut theme.colors;
     c.background = Hsla::from(rgb(p.background));
@@ -51,19 +77,23 @@ pub fn apply_theme(
     c.muted_foreground = Hsla::from(rgb(p.text_muted));
     c.secondary = Hsla::from(rgb(p.card_alt));
     c.secondary_foreground = Hsla::from(rgb(p.text));
-    c.secondary_hover = Hsla::from(rgb(if is_dark { 0x2B333E } else { 0xDCE3EA }));
-    c.secondary_active = Hsla::from(rgb(if is_dark { 0x323B47 } else { 0xCBD3DC }));
+    let shift_target = if is_dark { 0xFFFFFF } else { 0x000000 };
+    c.secondary_hover = Hsla::from(rgb(theme::blend_rgb(p.card_alt, shift_target, 0.08)));
+    c.secondary_active = Hsla::from(rgb(theme::blend_rgb(p.card_alt, shift_target, 0.14)));
 
     c.button_secondary = c.secondary;
     c.button_secondary_foreground = c.secondary_foreground;
     c.button_secondary_hover = c.secondary_hover;
     c.button_secondary_active = c.secondary_active;
 
-    // Teal primary CTA across buttons AND switch checked tracks (never stark white/black).
     let prim = Hsla::from(rgb(p.accent));
-    let prim_hover = Hsla::from(rgb(if is_dark { 0x5EEAD4 } else { 0x0D9488 }));
-    let prim_active = Hsla::from(rgb(if is_dark { 0x14B8A6 } else { 0x115E59 }));
-    let prim_fg = Hsla::from(rgb(if is_dark { 0x06201D } else { 0xFFFFFF }));
+    let prim_hover = Hsla::from(rgb(theme::blend_rgb(p.accent, shift_target, 0.14)));
+    let prim_active = Hsla::from(rgb(theme::blend_rgb(p.accent, 0x000000, 0.16)));
+    let prim_fg = Hsla::from(rgb(if theme::relative_luminance(p.accent) > 0.35 {
+        0x0A0F14
+    } else {
+        0xFFFFFF
+    }));
     c.primary = prim;
     c.primary_hover = prim_hover;
     c.primary_active = prim_active;
@@ -73,7 +103,7 @@ pub fn apply_theme(
     c.button_primary_active = prim_active;
     c.button_primary_foreground = prim_fg;
 
-    // Crisp accessible danger button (never muddy dark maroon on red).
+    // Crisp accessible danger button across dark and light skins.
     let dang = Hsla::from(rgb(if is_dark { 0xDC2626 } else { 0xB91C1C }));
     let dang_hover = Hsla::from(rgb(if is_dark { 0xEF4444 } else { 0xDC2626 }));
     let dang_active = Hsla::from(rgb(if is_dark { 0xB91C1C } else { 0x991B1B }));
@@ -87,8 +117,8 @@ pub fn apply_theme(
     c.button_danger_active = dang_active;
     c.button_danger_foreground = dang_fg;
 
-    // Switch: calm muted slate track when OFF, teal accent when ON, crisp thumb.
-    c.switch = Hsla::from(rgb(if is_dark { 0x334155 } else { 0xCBD5E1 }));
+    // Switch: calm muted track when OFF, skin accent when ON, crisp thumb.
+    c.switch = Hsla::from(rgb(theme::blend_rgb(p.border, p.card_alt, 0.45)));
     c.switch_thumb = Hsla::from(rgb(0xFFFFFF));
 
     // Sync resolved `tokens` (gpui-component 1.1 Button/Switch read `theme.tokens.*`).

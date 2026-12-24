@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use speed_network_watch_core::selection::AdapterMode;
-use speed_network_watch_core::settings::{AppSettings, PositionPreset, ThemeMode, WidgetLayout};
+use speed_network_watch_core::settings::{
+    AppSettings, AppSkin, PositionPreset, ThemeMode, WidgetLayout,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavTarget {
@@ -23,6 +25,7 @@ pub enum NavTarget {
     StopWatch,
     Logs,
     Settings,
+    Community,
     About,
 }
 
@@ -41,6 +44,26 @@ pub enum UiCommand {
     SetWidgetScale(u8),
     SetWidgetColorPreset(String),
     SetAppTheme(ThemeMode),
+    SetAppSkin(AppSkin),
+    SelectCustomTheme(String),
+    SelectCustomShape(String),
+    ReloadCustomAssets,
+    OpenShapesFolder,
+    OpenThemesFolder,
+    OpenCommunityUrl(String),
+    SnapWidgetToTaskbar,
+    ToggleAllowTaskbarOverlap(bool),
+    RefreshSavedWifiProfiles,
+    RevealWifiPassword {
+        interface_guid: String,
+        profile_name: String,
+    },
+    HideWifiPassword {
+        profile_name: String,
+    },
+    RunMultiPing(Vec<String>),
+    CopyLocalIp,
+    CheckForUpdates,
     MoveWidgetTo(PositionPreset),
     ApplyAlwaysOnTop(bool),
     SaveSettings(Box<AppSettings>),
