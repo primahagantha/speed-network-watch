@@ -2,9 +2,13 @@
 
 #![forbid(unsafe_code)]
 
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 
 use crate::settings::Language;
+
+pub const MAX_CUSTOM_PING_TARGETS: usize = 12;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TraceHop {
@@ -152,6 +156,67 @@ pub fn is_valid_dns_response(packet: &[u8], expected_tx_id: u16) -> bool {
     packet.len() >= 12 && packet[0..2] == expected_tx_id.to_be_bytes() && (packet[2] & 0x80) != 0
 }
 
+/// Strictly validates a ping target as an IP address or RFC 1123 hostname.
+///
+/// Rejects empty strings, whitespace, control characters, URL schemes, ports, paths, and shell
+/// metacharacters so user-provided targets can be persisted and passed to native ICMP APIs safely.
+pub fn is_valid_ping_target(raw: &str) -> bool {
+    if raw.is_empty() || raw.len() > 253 {
+        return false;
+    }
+    if raw
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '/' | '\\' | '?' | '#' | '@'))
+    {
+        return false;
+    }
+    if raw.parse::<IpAddr>().is_ok() {
+        return true;
+    }
+    if raw.contains(':') || raw.starts_with('.') || raw.ends_with('.') {
+        return false;
+    }
+    let labels: Vec<&str> = raw.split('.').collect();
+    if labels.iter().any(|l| {
+        l.is_empty()
+            || l.len() > 63
+            || l.starts_with('-')
+            || l.ends_with('-')
+            || !l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }) {
+        return false;
+    }
+    // Reject all-numeric final label so malformed IPv4 literals like "999.999.999.999" fail.
+    if let Some(tld) = labels.last() {
+        if tld.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Trims, validates, deduplicates (case-insensitively), and caps a list of ping targets.
+pub fn sanitize_ping_targets(raw: &[String], max_items: usize) -> Vec<String> {
+    let mut out = Vec::with_capacity(raw.len().min(max_items));
+    for item in raw {
+        let trimmed = item.trim();
+        if !is_valid_ping_target(trimmed) {
+            continue;
+        }
+        if out
+            .iter()
+            .any(|existing: &String| existing.eq_ignore_ascii_case(trimmed))
+        {
+            continue;
+        }
+        out.push(trimmed.to_owned());
+        if out.len() >= max_items {
+            break;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +265,49 @@ mod tests {
             Some(0.0),
         );
         assert_eq!(isp.status, HealthStatus::IspSlow);
+    }
+
+    #[test]
+    fn validates_and_sanitizes_ping_targets() {
+        assert!(is_valid_ping_target("1.1.1.1"));
+        assert!(is_valid_ping_target("192.0.2.1"));
+        assert!(is_valid_ping_target("::1"));
+        assert!(is_valid_ping_target("dns.google"));
+        assert!(is_valid_ping_target("sub-1.example.com"));
+        assert!(is_valid_ping_target("localhost"));
+
+        for bad in [
+            "",
+            "   ",
+            "999.999.999.999",
+            "bad host",
+            "https://example.com",
+            "example.com/path",
+            "example.com:80",
+            "example.com;calc",
+            "-bad.example.com",
+            "bad-.example.com",
+            "a..b.com",
+            "example.com\n",
+        ] {
+            assert!(!is_valid_ping_target(bad), "should reject {bad:?}");
+        }
+
+        let raw: Vec<String> = vec![
+            " 1.1.1.1 ".to_owned(),
+            "bad host".to_owned(),
+            "DNS.GOOGLE".to_owned(),
+            "dns.google".to_owned(),
+        ];
+        assert_eq!(
+            sanitize_ping_targets(&raw, MAX_CUSTOM_PING_TARGETS),
+            vec!["1.1.1.1", "DNS.GOOGLE"]
+        );
+
+        let many: Vec<String> = (1..=20).map(|i| format!("192.0.2.{i}")).collect();
+        assert_eq!(
+            sanitize_ping_targets(&many, MAX_CUSTOM_PING_TARGETS).len(),
+            MAX_CUSTOM_PING_TARGETS
+        );
     }
 }

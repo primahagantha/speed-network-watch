@@ -7,6 +7,7 @@
 
 pub mod atomic_io;
 pub mod config;
+pub mod custom_assets;
 pub mod history;
 pub mod processes;
 pub mod qr_export;

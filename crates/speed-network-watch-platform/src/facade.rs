@@ -9,7 +9,8 @@ use speed_network_watch_core::lan::LanDevice;
 use speed_network_watch_core::nic_source::NicSource;
 #[cfg(not(windows))]
 use speed_network_watch_core::nic_source::NicSourceError;
-use speed_network_watch_core::wifi_analyzer::NearbyWifi;
+use speed_network_watch_core::secret::SecretString;
+use speed_network_watch_core::wifi_analyzer::{NearbyWifi, SavedWifiProfile, WifiScanReport};
 
 #[derive(Debug, Error)]
 pub enum PlatformError {
@@ -177,12 +178,53 @@ pub fn dns_benchmark(
 }
 
 pub fn nearby_wifi() -> Result<Vec<NearbyWifi>, PlatformError> {
+    scan_wifi_detailed().map(|report| report.networks)
+}
+
+pub fn scan_wifi_detailed() -> Result<WifiScanReport, PlatformError> {
     #[cfg(windows)]
     {
-        crate::wlan::scan_nearby_wifi()
+        crate::wlan::scan_wifi_detailed()
     }
     #[cfg(not(windows))]
     {
         Err(PlatformError::UnsupportedOs)
+    }
+}
+
+pub fn list_saved_wifi_profiles() -> Result<Vec<SavedWifiProfile>, PlatformError> {
+    #[cfg(windows)]
+    {
+        crate::wlan::list_saved_wifi_profiles()
+    }
+    #[cfg(not(windows))]
+    {
+        Err(PlatformError::UnsupportedOs)
+    }
+}
+
+pub fn get_saved_wifi_password(
+    interface_guid: &str,
+    profile_name: &str,
+) -> Result<Option<SecretString>, PlatformError> {
+    #[cfg(windows)]
+    {
+        crate::wlan::get_saved_wifi_password(interface_guid, profile_name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (interface_guid, profile_name);
+        Err(PlatformError::UnsupportedOs)
+    }
+}
+
+pub fn is_on_battery() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        crate::power::is_on_battery()
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }

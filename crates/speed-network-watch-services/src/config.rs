@@ -108,6 +108,14 @@ pub fn resolve_crashes_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("crashes")
 }
 
+pub fn resolve_shapes_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("shapes")
+}
+
+pub fn resolve_themes_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("themes")
+}
+
 pub fn config_file_path(dir: &Path) -> PathBuf {
     dir.join("settings.json")
 }

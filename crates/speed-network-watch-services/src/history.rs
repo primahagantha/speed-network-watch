@@ -4,13 +4,12 @@
 //! Per-process network byte accounting requires ETW (admin) and is intentionally NOT fabricated here;
 //! totals come from cumulative NIC octet deltas (`GetIfTable2`) via `RateTracker`-style baselining.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use speed_network_watch_core::speedtest::SpeedTestResult;
 
-use crate::atomic_io::{atomic_write_json, AtomicIoError};
+use crate::atomic_io::{atomic_write_json_with_backup, load_json_with_backup, AtomicIoError};
 
 pub const MAX_TEST_HISTORY: usize = 200;
 
@@ -45,10 +44,7 @@ pub struct UsageTracker {
 
 impl UsageTracker {
     pub fn load_from_file(path: &Path) -> Self {
-        let mut history = fs::read(path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<UsageHistory>(&b).ok())
-            .unwrap_or_default();
+        let mut history = load_json_with_backup::<UsageHistory>(path).unwrap_or_default();
         normalize_days(&mut history.days);
         Self {
             history,
@@ -159,7 +155,7 @@ impl UsageTracker {
     }
 
     pub fn save_to_file(&self, path: &Path) -> Result<PathBuf, AtomicIoError> {
-        atomic_write_json(path, &self.history)
+        atomic_write_json_with_backup(path, &self.history)
     }
 }
 
@@ -184,10 +180,7 @@ pub struct TestHistory {
 
 impl TestHistory {
     pub fn load_from_file(path: &Path) -> Self {
-        fs::read(path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
-            .unwrap_or_default()
+        load_json_with_backup::<Self>(path).unwrap_or_default()
     }
 
     pub fn push(&mut self, result: SpeedTestResult) {
@@ -200,7 +193,7 @@ impl TestHistory {
     }
 
     pub fn save_to_file(&self, path: &Path) -> Result<PathBuf, AtomicIoError> {
-        atomic_write_json(path, self)
+        atomic_write_json_with_backup(path, self)
     }
 }
 
@@ -211,10 +204,7 @@ pub struct OutageLog {
 
 impl OutageLog {
     pub fn load_from_file(path: &Path) -> Self {
-        fs::read(path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
-            .unwrap_or_default()
+        load_json_with_backup::<Self>(path).unwrap_or_default()
     }
 
     pub fn push(&mut self, entry: speed_network_watch_core::diagnostics::OutageRecord) {
@@ -223,7 +213,7 @@ impl OutageLog {
     }
 
     pub fn save_to_file(&self, path: &Path) -> Result<PathBuf, AtomicIoError> {
-        atomic_write_json(path, self)
+        atomic_write_json_with_backup(path, self)
     }
 }
 
@@ -293,7 +283,7 @@ mod tests {
             {"date":"2026-12-24","download_bytes":100,"upload_bytes":10},
             {"date":"2026-12-24","download_bytes":50,"upload_bytes":5}
         ]}"#;
-        fs::write(&path, raw).unwrap();
+        std::fs::write(&path, raw).unwrap();
         let mut tracker = UsageTracker::load_from_file(&path);
         assert_eq!(tracker.history.days.len(), 2);
         assert_eq!(tracker.history.days[0].date, "2026-12-24");
@@ -304,5 +294,59 @@ mod tests {
         tracker.reset_baseline();
         tracker.observe("2026-12-25", 99_000_000, 0, 30);
         assert_eq!(tracker.history.days[1].download_bytes, 200);
+    }
+
+    #[test]
+    fn usage_history_and_outage_log_recover_from_backup() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let usage_path = tmp.path().join("usage.json");
+        let mut u = UsageTracker::default();
+        u.observe("2026-12-24", 100, 50, 30);
+        u.observe("2026-12-24", 1_100, 250, 30);
+        u.save_to_file(&usage_path).unwrap();
+        u.observe("2026-12-24", 2_100, 450, 30);
+        u.save_to_file(&usage_path).unwrap();
+        std::fs::write(&usage_path, b"not-json").unwrap();
+        let recovered_u = UsageTracker::load_from_file(&usage_path);
+        assert_eq!(recovered_u.total_download_bytes(), 1_000);
+
+        let tests_path = tmp.path().join("speedtests.json");
+        let mut th = TestHistory::default();
+        th.push(SpeedTestResult {
+            started_at: "2026-12-24T00:00:00Z".to_owned(),
+            server_label: "first".to_owned(),
+            ..Default::default()
+        });
+        th.save_to_file(&tests_path).unwrap();
+        th.push(SpeedTestResult {
+            started_at: "2026-12-24T01:00:00Z".to_owned(),
+            server_label: "second".to_owned(),
+            ..Default::default()
+        });
+        th.save_to_file(&tests_path).unwrap();
+        std::fs::write(&tests_path, b"{broken").unwrap();
+        let recovered_th = TestHistory::load_from_file(&tests_path);
+        assert_eq!(recovered_th.entries.len(), 1);
+        assert_eq!(recovered_th.entries[0].server_label, "first");
+
+        let outage_path = tmp.path().join("outages.json");
+        let mut ol = OutageLog::default();
+        ol.push(speed_network_watch_core::diagnostics::OutageRecord {
+            started_at: "2026-12-24T00:00:00Z".to_owned(),
+            target: "192.0.2.1".to_owned(),
+            note: "first".to_owned(),
+        });
+        ol.save_to_file(&outage_path).unwrap();
+        ol.push(speed_network_watch_core::diagnostics::OutageRecord {
+            started_at: "2026-12-24T00:05:00Z".to_owned(),
+            target: "192.0.2.1".to_owned(),
+            note: "second".to_owned(),
+        });
+        ol.save_to_file(&outage_path).unwrap();
+        std::fs::write(&outage_path, b"corrupted").unwrap();
+        let recovered_ol = OutageLog::load_from_file(&outage_path);
+        assert_eq!(recovered_ol.entries.len(), 1);
+        assert_eq!(recovered_ol.entries[0].note, "first");
     }
 }

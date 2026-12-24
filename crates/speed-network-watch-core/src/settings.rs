@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::custom_assets::normalize_asset_id;
+use super::diagnostics::{sanitize_ping_targets, MAX_CUSTOM_PING_TARGETS};
 use super::selection::{AdapterMode, AdapterSelectionConfig};
 use super::units::SpeedUnit;
 
@@ -39,6 +41,52 @@ pub enum Language {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub enum AppSkin {
+    #[default]
+    Graphite,
+    Paper,
+    Nord,
+    Dracula,
+    TokyoNight,
+    Catppuccin,
+    SolarizedDark,
+    Forest,
+    Ocean,
+    Sunset,
+    RosePine,
+    Mono,
+    Custom,
+}
+
+impl AppSkin {
+    pub const ALL: [AppSkin; 13] = [
+        AppSkin::Graphite,
+        AppSkin::Paper,
+        AppSkin::Nord,
+        AppSkin::Dracula,
+        AppSkin::TokyoNight,
+        AppSkin::Catppuccin,
+        AppSkin::SolarizedDark,
+        AppSkin::Forest,
+        AppSkin::Ocean,
+        AppSkin::Sunset,
+        AppSkin::RosePine,
+        AppSkin::Mono,
+        AppSkin::Custom,
+    ];
+
+    /// Returns `Some(true)` for dark skins, `Some(false)` for light skins, and `None` for `Custom`.
+    pub fn is_dark(self) -> Option<bool> {
+        match self {
+            AppSkin::Paper => Some(false),
+            AppSkin::Custom => None,
+            _ => Some(true),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub enum WidgetLayout {
     #[default]
     TwoRow,
@@ -47,16 +95,32 @@ pub enum WidgetLayout {
     SplitCard,
     TaskbarStrip,
     GraphCard,
+    RingGauge,
+    BarMeter,
+    Ticker,
+    VerticalStack,
+    BadgeIcon,
+    DualSpark,
+    CompactHud,
+    Custom,
 }
 
 impl WidgetLayout {
-    pub const ALL: [WidgetLayout; 6] = [
+    pub const ALL: [WidgetLayout; 14] = [
         WidgetLayout::TwoRow,
         WidgetLayout::OneRow,
         WidgetLayout::Mini,
         WidgetLayout::SplitCard,
         WidgetLayout::TaskbarStrip,
         WidgetLayout::GraphCard,
+        WidgetLayout::RingGauge,
+        WidgetLayout::BarMeter,
+        WidgetLayout::Ticker,
+        WidgetLayout::VerticalStack,
+        WidgetLayout::BadgeIcon,
+        WidgetLayout::DualSpark,
+        WidgetLayout::CompactHud,
+        WidgetLayout::Custom,
     ];
 
     /// Compact ideal window dimensions `(width, height)` in logical pixels before scaling.
@@ -68,6 +132,14 @@ impl WidgetLayout {
             WidgetLayout::SplitCard => (206.0, 62.0),
             WidgetLayout::TaskbarStrip => (206.0, 28.0),
             WidgetLayout::GraphCard => (224.0, 84.0),
+            WidgetLayout::RingGauge => (144.0, 74.0),
+            WidgetLayout::BarMeter => (196.0, 58.0),
+            WidgetLayout::Ticker => (260.0, 28.0),
+            WidgetLayout::VerticalStack => (116.0, 96.0),
+            WidgetLayout::BadgeIcon => (96.0, 44.0),
+            WidgetLayout::DualSpark => (220.0, 72.0),
+            WidgetLayout::CompactHud => (198.0, 46.0),
+            WidgetLayout::Custom => (188.0, 58.0),
         }
     }
 
@@ -92,11 +164,12 @@ impl WidgetLayout {
         if matches!(self, WidgetLayout::TwoRow) && sparkline {
             w += 54.0;
         }
-        if show_header && !matches!(self, WidgetLayout::TaskbarStrip) {
+        let is_strip = matches!(self, WidgetLayout::TaskbarStrip | WidgetLayout::Ticker);
+        if show_header && !is_strip {
             h += 18.0;
         }
         if show_sys_metrics {
-            if matches!(self, WidgetLayout::TaskbarStrip) {
+            if is_strip {
                 w += 94.0;
             } else {
                 h += 18.0;
@@ -106,7 +179,7 @@ impl WidgetLayout {
             w = w.max(158.0);
         }
         let scale = f32::from(scale_percent.clamp(70, 150)) / 100.0;
-        ((w * scale).round().max(90.0), (h * scale).round().max(24.0))
+        ((w * scale).round().max(80.0), (h * scale).round().max(22.0))
     }
 }
 
@@ -313,6 +386,8 @@ impl Default for WidgetPosition {
 pub struct WidgetSettings {
     pub show_on_launch: bool,
     pub layout: WidgetLayout,
+    #[serde(default)]
+    pub custom_shape_id: Option<String>,
     pub corner: WidgetCorner,
     pub show_header: bool,
     pub opacity_percent: u8,
@@ -345,6 +420,7 @@ impl Default for WidgetSettings {
         Self {
             show_on_launch: true,
             layout: WidgetLayout::TwoRow,
+            custom_shape_id: None,
             corner: WidgetCorner::Rounded,
             show_header: false,
             opacity_percent: 96,
@@ -453,6 +529,18 @@ pub struct AppSettings {
     pub schema_version: u32,
     pub launch_on_startup: bool,
     pub app_theme: ThemeMode,
+    #[serde(default)]
+    pub app_skin: AppSkin,
+    #[serde(default)]
+    pub custom_theme_id: Option<String>,
+    #[serde(default)]
+    pub taskbar_dock: bool,
+    #[serde(default)]
+    pub allow_taskbar_overlap: bool,
+    #[serde(default)]
+    pub battery_saver_auto: bool,
+    #[serde(default)]
+    pub custom_ping_targets: Vec<String>,
     pub language: Language,
     pub widget: WidgetSettings,
     pub monitoring: MonitoringSettings,
@@ -466,6 +554,12 @@ impl Default for AppSettings {
             schema_version: SCHEMA_VERSION,
             launch_on_startup: false,
             app_theme: ThemeMode::Dark,
+            app_skin: AppSkin::Graphite,
+            custom_theme_id: None,
+            taskbar_dock: false,
+            allow_taskbar_overlap: false,
+            battery_saver_auto: false,
+            custom_ping_targets: Vec::new(),
             language: Language::Id,
             widget: WidgetSettings::default(),
             monitoring: MonitoringSettings::default(),
@@ -521,6 +615,17 @@ impl AppSettings {
         normalize_color(&mut w.colors.download_text, &defaults.download_text);
         normalize_color(&mut w.colors.upload_icon, &defaults.upload_icon);
         normalize_color(&mut w.colors.upload_text, &defaults.upload_text);
+        w.custom_shape_id = w
+            .custom_shape_id
+            .as_deref()
+            .and_then(|id| normalize_asset_id(id).ok());
+
+        self.custom_theme_id = self
+            .custom_theme_id
+            .as_deref()
+            .and_then(|id| normalize_asset_id(id).ok());
+        self.custom_ping_targets =
+            sanitize_ping_targets(&self.custom_ping_targets, MAX_CUSTOM_PING_TARGETS);
 
         self.monitoring.history_retention_days =
             self.monitoring.history_retention_days.clamp(1, 365);
@@ -560,7 +665,11 @@ impl AppSettings {
 
     pub fn reset_section(&mut self, section: SettingsSection) {
         match section {
-            SettingsSection::AppAppearance => self.app_theme = ThemeMode::default(),
+            SettingsSection::AppAppearance => {
+                self.app_theme = ThemeMode::default();
+                self.app_skin = AppSkin::default();
+                self.custom_theme_id = None;
+            }
             SettingsSection::Monitoring => self.monitoring = MonitoringSettings::default(),
             SettingsSection::DataPlan => self.data_plan = DataPlanSettings::default(),
             SettingsSection::WidgetTextAndUnits
@@ -579,6 +688,7 @@ impl AppSettings {
                     }
                     SettingsSection::WidgetLayout => {
                         self.widget.layout = def.layout;
+                        self.widget.custom_shape_id = def.custom_shape_id;
                         self.widget.download_first = def.download_first;
                         self.widget.indicator = def.indicator;
                         self.widget.mini_value = def.mini_value;
@@ -698,5 +808,41 @@ mod tests {
         let (w_sp, _) = WidgetLayout::TwoRow.window_size_scaled(false, false, true, 100);
         let (w_no, _) = WidgetLayout::TwoRow.window_size_scaled(false, false, false, 100);
         assert!(w_sp > w_no);
+    }
+
+    #[test]
+    fn expands_shapes_and_skins_with_backwards_compatible_serde() {
+        assert_eq!(WidgetLayout::ALL.len(), 14);
+        assert_eq!(AppSkin::ALL.len(), 13);
+
+        // Old JSON without new fields still deserializes cleanly.
+        let mut s: AppSettings =
+            serde_json::from_str(r#"{"widget":{"layout":"taskbarStrip"}}"#).expect("legacy json");
+        s.validate();
+        assert_eq!(s.widget.layout, WidgetLayout::TaskbarStrip);
+        assert_eq!(s.app_skin, AppSkin::Graphite);
+        assert!(!s.taskbar_dock);
+        assert!(!s.allow_taskbar_overlap);
+        assert!(!s.battery_saver_auto);
+        assert!(s.custom_ping_targets.is_empty());
+        assert!(s.widget.custom_shape_id.is_none());
+
+        // New fields roundtrip and validate safely.
+        s.app_skin = AppSkin::TokyoNight;
+        s.widget.layout = WidgetLayout::DualSpark;
+        s.widget.custom_shape_id = Some("../bad".to_owned());
+        s.custom_theme_id = Some("Cyber-Slate".to_owned());
+        s.custom_ping_targets = vec![
+            "1.1.1.1".to_owned(),
+            "bad host!".to_owned(),
+            "example.com".to_owned(),
+        ];
+        s.validate();
+        assert!(s.widget.custom_shape_id.is_none());
+        assert_eq!(s.custom_theme_id.as_deref(), Some("cyber-slate"));
+        assert_eq!(s.custom_ping_targets, vec!["1.1.1.1", "example.com"]);
+        assert_eq!(AppSkin::Paper.is_dark(), Some(false));
+        assert_eq!(AppSkin::Custom.is_dark(), None);
+        assert_eq!(AppSkin::Nord.is_dark(), Some(true));
     }
 }

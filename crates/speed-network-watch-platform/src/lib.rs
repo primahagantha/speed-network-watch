@@ -22,6 +22,8 @@ pub(crate) mod network_info;
 #[cfg(windows)]
 pub(crate) mod ping;
 #[cfg(windows)]
+pub(crate) mod power;
+#[cfg(windows)]
 pub(crate) mod sockets;
 #[cfg(windows)]
 pub(crate) mod wlan;

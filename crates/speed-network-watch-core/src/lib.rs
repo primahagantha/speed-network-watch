@@ -10,6 +10,7 @@
 pub mod adapter;
 pub mod connections;
 pub mod csv;
+pub mod custom_assets;
 pub mod dataplan;
 pub mod diagnostics;
 pub mod i18n;
