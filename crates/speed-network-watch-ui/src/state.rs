@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 
 use gpui_kit::Context;
 use speed_network_watch_core::connections::SocketEntry;
+use speed_network_watch_core::custom_assets::{CustomAppTheme, CustomWidgetShape};
 use speed_network_watch_core::diagnostics::{
     DnsBenchResult, HealthVerdict, OutageRecord, TraceHop,
 };
@@ -110,6 +111,28 @@ pub struct PingView {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct UpdateInfo {
+    pub latest_version: String,
+    pub has_update: bool,
+    pub release_url: String,
+    pub notes_summary: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SavedWifiProfileView {
+    pub interface_guid: String,
+    pub interface_description: String,
+    pub name: String,
+    pub ssid: String,
+    pub security: String,
+    pub auth_algorithm: String,
+    pub cipher_algorithm: String,
+    pub has_password: bool,
+    pub revealed_password: Option<String>,
+    pub qr_payload: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFilter {
     All,
@@ -170,6 +193,17 @@ pub struct AppState {
     pub banner: Option<BannerMessage>,
     pub last_crash: Option<CrashReportView>,
     pub log_entries: Vec<LogEntryView>,
+    pub custom_shapes: Vec<CustomWidgetShape>,
+    pub custom_themes: Vec<CustomAppTheme>,
+    pub custom_asset_errors: Vec<String>,
+    pub saved_wifi_profiles: Vec<SavedWifiProfileView>,
+    pub saved_wifi_loading: bool,
+    pub wifi_scan_note: Option<String>,
+    pub multi_ping_results: Vec<PingView>,
+    pub multi_ping_running: bool,
+    pub on_battery: Option<bool>,
+    pub update_checking: bool,
+    pub update_status: Option<Result<UpdateInfo, String>>,
     pub pending_nav: Option<crate::events::NavTarget>,
     command_sink: CommandSink,
 }
@@ -224,9 +258,30 @@ impl AppState {
             banner: None,
             last_crash: None,
             log_entries: Vec::new(),
+            custom_shapes: Vec::new(),
+            custom_themes: Vec::new(),
+            custom_asset_errors: Vec::new(),
+            saved_wifi_profiles: Vec::new(),
+            saved_wifi_loading: false,
+            wifi_scan_note: None,
+            multi_ping_results: Vec::new(),
+            multi_ping_running: false,
+            on_battery: None,
+            update_checking: false,
+            update_status: None,
             pending_nav: None,
             command_sink,
         }
+    }
+
+    pub fn active_custom_shape(&self) -> Option<&CustomWidgetShape> {
+        let id = self.settings.widget.custom_shape_id.as_deref()?;
+        self.custom_shapes.iter().find(|sh| sh.id == id)
+    }
+
+    pub fn active_custom_theme(&self) -> Option<&CustomAppTheme> {
+        let id = self.settings.custom_theme_id.as_deref()?;
+        self.custom_themes.iter().find(|th| th.id == id)
     }
 
     pub fn send(&self, cmd: UiCommand) {
