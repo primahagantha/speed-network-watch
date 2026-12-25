@@ -29,5 +29,6 @@ pub mod stats;
 pub mod units;
 pub mod v06;
 pub mod v07;
+pub mod v07_extras;
 pub mod wifi_analyzer;
 pub mod wifi_qr;

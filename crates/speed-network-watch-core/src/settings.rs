@@ -487,6 +487,52 @@ impl Default for WidgetPosition {
     }
 }
 
+/// Action executed when double-clicking or middle-clicking the floating widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WidgetAction {
+    None,
+    #[default]
+    OpenDashboard,
+    TogglePause,
+    QuickSpeedTest,
+    CopyLocalIp,
+    CycleLayout,
+    CycleTheme,
+}
+
+impl WidgetAction {
+    pub const ALL: [Self; 7] = [
+        Self::None,
+        Self::OpenDashboard,
+        Self::TogglePause,
+        Self::QuickSpeedTest,
+        Self::CopyLocalIp,
+        Self::CycleLayout,
+        Self::CycleTheme,
+    ];
+
+    pub fn label(self, lang: Language) -> &'static str {
+        let is_id = matches!(lang, Language::Id);
+        match self {
+            Self::None if is_id => "Tidak Ada",
+            Self::None => "None",
+            Self::OpenDashboard if is_id => "Buka Dasbor",
+            Self::OpenDashboard => "Open Dashboard",
+            Self::TogglePause if is_id => "Jeda / Lanjut",
+            Self::TogglePause => "Pause / Resume",
+            Self::QuickSpeedTest if is_id => "Tes Kecepatan Cepat",
+            Self::QuickSpeedTest => "Quick Speed Test",
+            Self::CopyLocalIp if is_id => "Salin IP Lokal",
+            Self::CopyLocalIp => "Copy Local IP",
+            Self::CycleLayout if is_id => "Ganti Shape",
+            Self::CycleLayout => "Cycle Shape",
+            Self::CycleTheme if is_id => "Ganti Tema",
+            Self::CycleTheme => "Cycle Theme",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WidgetSettings {
@@ -505,8 +551,36 @@ pub struct WidgetSettings {
     pub sparkline: bool,
     pub sparkline_points: u32,
     pub font_family: String,
+    #[serde(default)]
+    pub numeric_font_family: String,
     pub font_size_pt: u16,
     pub font_bold: bool,
+    #[serde(default = "default_font_weight")]
+    pub font_weight: u16,
+    #[serde(default)]
+    pub letter_spacing_px: f32,
+    #[serde(default = "default_widget_padding")]
+    pub padding_px: u8,
+    #[serde(default = "default_icon_pack_id")]
+    pub icon_pack_id: String,
+    #[serde(default)]
+    pub icon_size_px: u8,
+    #[serde(default)]
+    pub download_icon_tint: String,
+    #[serde(default)]
+    pub upload_icon_tint: String,
+    #[serde(default)]
+    pub download_icon_image: String,
+    #[serde(default)]
+    pub upload_icon_image: String,
+    #[serde(default)]
+    pub download_icon_svg: String,
+    #[serde(default)]
+    pub upload_icon_svg: String,
+    #[serde(default)]
+    pub double_click_action: WidgetAction,
+    #[serde(default = "default_middle_action")]
+    pub middle_click_action: WidgetAction,
     pub speed_unit: SpeedUnit,
     pub decimals: u8,
     pub refresh_interval_ms: u32,
@@ -521,6 +595,19 @@ pub struct WidgetSettings {
     pub fade: FadeSettings,
     pub colors: WidgetColors,
     pub position: WidgetPosition,
+}
+
+fn default_font_weight() -> u16 {
+    600
+}
+fn default_widget_padding() -> u8 {
+    8
+}
+fn default_icon_pack_id() -> String {
+    "arrows".to_owned()
+}
+fn default_middle_action() -> WidgetAction {
+    WidgetAction::TogglePause
 }
 
 impl Default for WidgetSettings {
@@ -540,8 +627,22 @@ impl Default for WidgetSettings {
             sparkline: false,
             sparkline_points: 40,
             font_family: "Segoe UI".to_owned(),
+            numeric_font_family: String::new(),
             font_size_pt: 11,
             font_bold: true,
+            font_weight: default_font_weight(),
+            letter_spacing_px: 0.0,
+            padding_px: default_widget_padding(),
+            icon_pack_id: default_icon_pack_id(),
+            icon_size_px: 0,
+            download_icon_tint: String::new(),
+            upload_icon_tint: String::new(),
+            download_icon_image: String::new(),
+            upload_icon_image: String::new(),
+            download_icon_svg: String::new(),
+            upload_icon_svg: String::new(),
+            double_click_action: WidgetAction::OpenDashboard,
+            middle_click_action: default_middle_action(),
             speed_unit: SpeedUnit::Auto,
             decimals: 1,
             refresh_interval_ms: 1_000,
@@ -643,6 +744,24 @@ pub struct AppSettings {
     #[serde(default)]
     pub custom_theme_id: Option<String>,
     #[serde(default)]
+    pub app_font_family: String,
+    #[serde(default)]
+    pub app_numeric_font_family: String,
+    #[serde(default = "default_app_font_scale")]
+    pub app_font_scale_percent: u16,
+    #[serde(default)]
+    pub app_logo_image: String,
+    #[serde(default)]
+    pub app_icon_pack_id: String,
+    #[serde(default)]
+    pub scheduled_ping_enabled: bool,
+    #[serde(default = "default_scheduled_ping_secs")]
+    pub scheduled_ping_interval_secs: u32,
+    #[serde(default = "default_scheduled_ping_target")]
+    pub scheduled_ping_target: String,
+    #[serde(default = "default_scheduled_ping_alert_ms")]
+    pub scheduled_ping_alert_ms: u32,
+    #[serde(default)]
     pub taskbar_dock: bool,
     pub allow_taskbar_overlap: bool,
     #[serde(default)]
@@ -690,6 +809,18 @@ fn default_speedtest_duration_ms() -> u64 {
 fn default_true() -> bool {
     true
 }
+fn default_app_font_scale() -> u16 {
+    100
+}
+fn default_scheduled_ping_secs() -> u32 {
+    60
+}
+fn default_scheduled_ping_target() -> String {
+    "1.1.1.1".to_owned()
+}
+fn default_scheduled_ping_alert_ms() -> u32 {
+    150
+}
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -699,6 +830,15 @@ impl Default for AppSettings {
             app_theme: ThemeMode::Dark,
             app_skin: AppSkin::Graphite,
             custom_theme_id: None,
+            app_font_family: String::new(),
+            app_numeric_font_family: String::new(),
+            app_font_scale_percent: default_app_font_scale(),
+            app_logo_image: String::new(),
+            app_icon_pack_id: String::new(),
+            scheduled_ping_enabled: false,
+            scheduled_ping_interval_secs: default_scheduled_ping_secs(),
+            scheduled_ping_target: default_scheduled_ping_target(),
+            scheduled_ping_alert_ms: default_scheduled_ping_alert_ms(),
             taskbar_dock: false,
             allow_taskbar_overlap: true,
             battery_saver_auto: false,
@@ -777,11 +917,68 @@ impl AppSettings {
             .custom_shape_id
             .as_deref()
             .and_then(|id| normalize_asset_id(id).ok());
+        w.font_family = crate::v07_extras::sanitize_user_font(&w.font_family);
+        if w.font_family.is_empty() {
+            w.font_family = "Segoe UI".to_owned();
+        }
+        w.numeric_font_family = crate::v07_extras::sanitize_user_font(&w.numeric_font_family);
+        w.font_weight = w.font_weight.clamp(400, 800);
+        w.letter_spacing_px = if w.letter_spacing_px.is_finite() {
+            w.letter_spacing_px.clamp(-0.5, 3.0)
+        } else {
+            0.0
+        };
+        w.padding_px = w.padding_px.clamp(2, 20);
+        w.icon_size_px = if w.icon_size_px == 0 {
+            0
+        } else {
+            w.icon_size_px.clamp(8, 32)
+        };
+        if crate::custom_assets::find_icon_pack(&w.icon_pack_id).is_none() {
+            w.icon_pack_id = default_icon_pack_id();
+        }
+        for tint in [&mut w.download_icon_tint, &mut w.upload_icon_tint] {
+            if !tint.trim().is_empty() {
+                normalize_color(tint, "");
+            } else {
+                tint.clear();
+            }
+        }
+        w.download_icon_image =
+            crate::custom_assets::validate_icon_data_uri(&w.download_icon_image, "dl_icon")
+                .unwrap_or_default();
+        w.upload_icon_image =
+            crate::custom_assets::validate_icon_data_uri(&w.upload_icon_image, "ul_icon")
+                .unwrap_or_default();
+        w.download_icon_svg =
+            crate::custom_assets::sanitize_svg_markup(&w.download_icon_svg, "dl_svg")
+                .unwrap_or_default();
+        w.upload_icon_svg = crate::custom_assets::sanitize_svg_markup(&w.upload_icon_svg, "ul_svg")
+            .unwrap_or_default();
 
         self.custom_theme_id = self
             .custom_theme_id
             .as_deref()
             .and_then(|id| normalize_asset_id(id).ok());
+        self.app_font_family = crate::v07_extras::sanitize_user_font(&self.app_font_family);
+        self.app_numeric_font_family =
+            crate::v07_extras::sanitize_user_font(&self.app_numeric_font_family);
+        self.app_font_scale_percent = self.app_font_scale_percent.clamp(80, 130);
+        self.app_logo_image =
+            crate::custom_assets::validate_icon_data_uri(&self.app_logo_image, "app_logo")
+                .unwrap_or_default();
+        if !self.app_icon_pack_id.trim().is_empty()
+            && crate::custom_assets::find_icon_pack(&self.app_icon_pack_id).is_none()
+        {
+            self.app_icon_pack_id.clear();
+        }
+        self.scheduled_ping_interval_secs = self.scheduled_ping_interval_secs.clamp(15, 3_600);
+        self.scheduled_ping_alert_ms = self.scheduled_ping_alert_ms.clamp(20, 5_000);
+        let clean_ping = sanitize_ping_targets(&[self.scheduled_ping_target.clone()], 1);
+        self.scheduled_ping_target = clean_ping
+            .into_iter()
+            .next()
+            .unwrap_or_else(default_scheduled_ping_target);
         self.custom_ping_targets =
             sanitize_ping_targets(&self.custom_ping_targets, MAX_CUSTOM_PING_TARGETS);
         self.speedtest_source_id = normalize_asset_id(&self.speedtest_source_id)
