@@ -17,13 +17,15 @@ pub struct ActivePalette(pub Palette);
 
 impl Global for ActivePalette {}
 
-/// Active typography & corner-radius tokens driven by the active custom theme (v2).
+/// Active typography, corner-radius & brand overrides driven by the active skin or user settings.
 #[derive(Debug, Clone)]
 pub struct ActiveChromeStyle {
     pub font_family: String,
     pub numeric_font_family: String,
     pub font_scale_percent: u16,
     pub card_radius: u32,
+    pub app_logo_image: String,
+    pub app_icon_pack_id: String,
 }
 
 impl Global for ActiveChromeStyle {}
@@ -35,6 +37,8 @@ impl Default for ActiveChromeStyle {
             numeric_font_family: NUMERIC_FONT.to_owned(),
             font_scale_percent: 100,
             card_radius: 8,
+            app_logo_image: String::new(),
+            app_icon_pack_id: String::new(),
         }
     }
 }

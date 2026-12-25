@@ -14,10 +14,107 @@ use speed_network_watch_core::custom_assets::{
     WidgetIconStyle,
 };
 use speed_network_watch_core::hardware::{format_metric_value, metric_ratio, MetricFormat};
-use speed_network_watch_core::settings::WidgetLayout;
+use speed_network_watch_core::settings::{IndicatorStyle, WidgetLayout, WidgetSettings};
 
 use crate::state::AppState;
 use crate::theme::{hex_u32, readable_muted_for_bg, Palette, NUMERIC_FONT, UI_FONT};
+
+/// Resolves widget UI font, numeric/mono font, and `FontWeight` honoring user overrides.
+pub fn resolved_widget_fonts(w: &WidgetSettings) -> (String, String, FontWeight) {
+    let ui = if w.font_family.trim().is_empty() {
+        UI_FONT.to_owned()
+    } else {
+        w.font_family.trim().to_owned()
+    };
+    let num = if w.numeric_font_family.trim().is_empty() {
+        NUMERIC_FONT.to_owned()
+    } else {
+        w.numeric_font_family.trim().to_owned()
+    };
+    let weight = match w.font_weight {
+        0..=449 => FontWeight::NORMAL,
+        450..=549 => FontWeight::MEDIUM,
+        550..=649 if !w.font_bold => FontWeight::MEDIUM,
+        550..=649 => FontWeight::SEMIBOLD,
+        650..=749 => FontWeight::BOLD,
+        _ => FontWeight::EXTRA_BOLD,
+    };
+    (ui, num, weight)
+}
+
+/// Renders download/upload icon across all 34 widget shapes:
+/// custom PNG/WebP -> custom SVG -> selected built-in IconPack SVG -> fallback glyph.
+pub fn dir_icon_element(
+    is_down: bool,
+    w: &WidgetSettings,
+    size_px: f32,
+    default_color: u32,
+    fallback_glyph: &str,
+) -> gpui_kit::AnyElement {
+    let eff_sz = if w.icon_size_px > 0 {
+        f32::from(w.icon_size_px).clamp(8.0, 32.0)
+    } else {
+        size_px.clamp(8.0, 28.0)
+    };
+    let tint = {
+        let raw = if is_down {
+            &w.download_icon_tint
+        } else {
+            &w.upload_icon_tint
+        };
+        if raw.trim().is_empty() {
+            default_color
+        } else {
+            hex_u32(raw, default_color)
+        }
+    };
+    let img_uri = if is_down {
+        &w.download_icon_image
+    } else {
+        &w.upload_icon_image
+    };
+    if let Some(raster) = crate::raster_icon_element(img_uri, eff_sz) {
+        return raster.into_any_element();
+    }
+    let custom_svg = if is_down {
+        &w.download_icon_svg
+    } else {
+        &w.upload_icon_svg
+    };
+    if !custom_svg.trim().is_empty() {
+        return svg()
+            .data(custom_svg.as_bytes())
+            .size(px(eff_sz))
+            .text_color(rgb(tint))
+            .flex_shrink_0()
+            .into_any_element();
+    }
+    if w.indicator == IndicatorStyle::Arrows && !w.icon_pack_id.eq_ignore_ascii_case("arrows") {
+        if let Some(pack) = speed_network_watch_core::custom_assets::find_icon_pack(&w.icon_pack_id)
+        {
+            let markup = if is_down {
+                pack.download_svg
+            } else {
+                pack.upload_svg
+            };
+            return svg()
+                .data(markup.as_bytes())
+                .size(px(eff_sz))
+                .text_color(rgb(tint))
+                .flex_shrink_0()
+                .into_any_element();
+        }
+    }
+    let (ui_font, _, _) = resolved_widget_fonts(w);
+    div()
+        .flex_shrink_0()
+        .font_family(ui_font)
+        .text_size(px(eff_sz))
+        .font_weight(FontWeight::BOLD)
+        .text_color(rgb(tint))
+        .child(fallback_glyph.to_owned())
+        .into_any_element()
+}
 
 pub struct WidgetPaletteRefs {
     pub bg: u32,
@@ -500,6 +597,23 @@ fn build_element_content(
                 )
                 .child(txt(&text, font_size, color, &font_family, w.font_bold))
         }
+        "download" | "download_value" if !cs.download_icon_svg.trim().is_empty() => {
+            let text = element_text(el, s, cs, peak_bps);
+            let sz = (font_size * 1.1).max(10.0);
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px((4.0 * scale).max(2.0)))
+                .child(
+                    svg()
+                        .data(cs.download_icon_svg.as_bytes())
+                        .size(px(sz))
+                        .text_color(rgb(color))
+                        .flex_shrink_0(),
+                )
+                .child(txt(&text, font_size, color, &font_family, w.font_bold))
+        }
         "upload" | "upload_value" if !cs.upload_icon_image.trim().is_empty() => {
             let text = element_text(el, s, cs, peak_bps);
             let sz = (font_size * 1.1).max(10.0);
@@ -511,6 +625,23 @@ fn build_element_content(
                 .when_some(
                     crate::raster_icon_element(&cs.upload_icon_image, sz),
                     |d, img| d.child(img),
+                )
+                .child(txt(&text, font_size, color, &font_family, w.font_bold))
+        }
+        "upload" | "upload_value" if !cs.upload_icon_svg.trim().is_empty() => {
+            let text = element_text(el, s, cs, peak_bps);
+            let sz = (font_size * 1.1).max(10.0);
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px((4.0 * scale).max(2.0)))
+                .child(
+                    svg()
+                        .data(cs.upload_icon_svg.as_bytes())
+                        .size(px(sz))
+                        .text_color(rgb(color))
+                        .flex_shrink_0(),
                 )
                 .child(txt(&text, font_size, color, &font_family, w.font_bold))
         }
@@ -752,7 +883,8 @@ pub fn render_new_builtin_layout(
         speed_network_watch_core::settings::IndicatorStyle::Letters => ("D", "U"),
         speed_network_watch_core::settings::IndicatorStyle::None => ("", ""),
     };
-    let mono = NUMERIC_FONT;
+    let (_, mono_owned, resolved_w) = resolved_widget_fonts(w);
+    let mono = mono_owned.as_str();
     let num_sz = (12.5 * scale).clamp(9.0, 20.0);
     let big_sz = (17.0 * scale).clamp(12.0, 26.0);
     let lbl_sz = (8.5 * scale).clamp(6.5, 12.0);
@@ -780,6 +912,7 @@ pub fn render_new_builtin_layout(
         .map(|v| format!("{v:.0}%"))
         .unwrap_or_else(|| "-".to_owned());
     let speed_pair = |sym: &str, bps: u64, color: u32, sz: f32| {
+        let is_down = sym == dlsym;
         let full = speed_network_watch_core::units::format_speed(bps, w.speed_unit, w.decimals);
         let txt_full = if w.show_units {
             full
@@ -789,21 +922,28 @@ pub fn render_new_builtin_layout(
         div()
             .flex()
             .flex_row()
-            .items_baseline()
-            .gap(px(3.0 * scale))
-            .font_family(mono)
-            .child(
-                div()
-                    .font_family(UI_FONT)
-                    .text_size(px(sz * 0.85))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(color))
-                    .child(sym.to_owned()),
+            .items_center()
+            .gap(px(3.5 * scale))
+            .font_family(mono.to_owned())
+            .when(
+                !sym.is_empty()
+                    || !w.download_icon_image.is_empty()
+                    || !w.download_icon_svg.is_empty(),
+                |d| {
+                    d.child(dir_icon_element(
+                        is_down,
+                        w,
+                        (sz * 0.9).max(9.0),
+                        color,
+                        sym,
+                    ))
+                },
             )
             .child(
                 div()
+                    .font_family(mono.to_owned())
                     .text_size(px(sz))
-                    .font_weight(bold_w(w.font_bold))
+                    .font_weight(resolved_w)
                     .text_color(rgb(color))
                     .child(txt_full),
             )
@@ -1718,10 +1858,6 @@ fn blend_dark(bg: u32, accent: u32, alpha: f32) -> u32 {
     crate::theme::blend_rgb(bg, accent, alpha)
 }
 
-fn bold_w(b: bool) -> FontWeight {
-    crate::theme::bold_weight(b)
-}
-
 fn speed_number_only(bps: u64, s: &AppState) -> String {
     let w = &s.settings.widget;
     let full = speed_network_watch_core::units::format_speed(bps, w.speed_unit, w.decimals);
@@ -1959,7 +2095,11 @@ pub fn render_custom_shape_v2(
             overlay = overlay.child(
                 div()
                     .absolute()
-                    .right(px(10.0 * scale))
+                    .right(px((if s.settings.widget.lock_position {
+                        10.0
+                    } else {
+                        15.0
+                    }) * scale))
                     .bottom(px(4.0 * scale))
                     .child(txt(
                         &format!("CPU {:.0}% · {}", s.hardware.cpu_percent, ram_short(s)),

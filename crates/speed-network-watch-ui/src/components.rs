@@ -36,6 +36,7 @@ pub fn metric_readout(
 ) -> Div {
     div()
         .min_w_0()
+        .flex()
         .flex_col()
         .gap_1()
         .child(
@@ -68,6 +69,7 @@ pub fn compact_metric_cell(
     note: impl Into<gpui_kit::SharedString>,
 ) -> Div {
     card_shell(p)
+        .flex()
         .flex_col()
         .gap_1()
         .child(
@@ -247,6 +249,7 @@ pub fn qr_matrix(payload: &str, module_px: f32) -> AnyElement {
     let outer_px = (total as f32) * module_px;
 
     let mut grid = div()
+        .flex()
         .flex_col()
         .w(px(outer_px))
         .h(px(outer_px))

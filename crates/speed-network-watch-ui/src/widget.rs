@@ -13,13 +13,16 @@ use gpui_kit::{
     Styled, Subscription, Window,
 };
 
-use speed_network_watch_core::settings::{IndicatorStyle, MiniValue, WidgetCorner, WidgetLayout};
+use speed_network_watch_core::settings::{
+    IndicatorStyle, MiniValue, WidgetAction, WidgetCorner, WidgetLayout,
+};
 use speed_network_watch_core::units::format_speed;
 
 use crate::events::UiCommand;
 use crate::state::AppState;
 use crate::t;
-use crate::theme::{bold_weight, hex_u32, readable_muted_for_bg, Palette, NUMERIC_FONT, UI_FONT};
+use crate::theme::{hex_u32, readable_muted_for_bg, Palette};
+use crate::widget_shapes::{dir_icon_element, resolved_widget_fonts};
 
 pub struct FloatingWidgetView {
     pub state: Entity<AppState>,
@@ -273,16 +276,16 @@ fn render_widget_surface_with_header(
     let font_size = ((w.font_size_pt as f32 * 1.05).clamp(10.0, 15.0) * scale).clamp(8.5, 20.0);
     let unit_size = (font_size * 0.72).clamp(7.5, 13.5);
     let sym_w = (font_size * 0.82).clamp(7.5, 14.5);
+    let (ui_font, num_font, weight) = resolved_widget_fonts(w);
     let pad_x = custom_shape
         .map(|c| c.padding_x as f32 * scale)
-        .unwrap_or(8.0 * scale)
-        .clamp(4.0, 32.0);
+        .unwrap_or_else(|| f32::from(w.padding_px.clamp(2, 20)) * scale)
+        .clamp(3.0, 32.0);
     let pad_y = custom_shape
         .map(|c| c.padding_y as f32 * scale)
-        .unwrap_or(3.0 * scale)
+        .unwrap_or_else(|| (f32::from(w.padding_px.clamp(2, 20)) * 0.45 * scale).max(2.0))
         .clamp(2.0, 24.0);
     let gap_sm = (3.0 * scale).clamp(2.0, 6.0);
-    let weight = bold_weight(w.font_bold);
     let base_opacity = custom_shape
         .map(|c| f32::from(c.bg_opacity_percent) / 100.0)
         .unwrap_or_else(|| f32::from(w.opacity_percent) / 100.0);
@@ -295,27 +298,38 @@ fn render_widget_surface_with_header(
     let make_speed_pair =
         |sym: &'static str, num: String, unit: String, color: u32, size_px: f32| {
             let u_sz = (size_px * 0.72).clamp(7.0, 13.5);
+            let is_down = sym == down_sym;
+            let show_icon = !sym.is_empty()
+                || (is_down
+                    && (!w.download_icon_image.is_empty() || !w.download_icon_svg.is_empty()))
+                || (!is_down && (!w.upload_icon_image.is_empty() || !w.upload_icon_svg.is_empty()));
             div()
                 .flex()
                 .flex_row()
                 .flex_shrink_0()
-                .items_baseline()
+                .items_center()
                 .gap(px(gap_sm))
                 .line_height(relative(1.06))
-                .font_family(NUMERIC_FONT)
-                .when(!sym.is_empty(), |d| {
+                .font_family(num_font.clone())
+                .when(show_icon, |d| {
                     d.child(
                         div()
-                            .w(px(sym_w))
-                            .font_family(UI_FONT)
-                            .text_size(px(size_px))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(color))
-                            .child(sym),
+                            .min_w(px(sym_w * 0.85))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(dir_icon_element(
+                                is_down,
+                                w,
+                                (size_px * 0.92).max(9.0),
+                                color,
+                                sym,
+                            )),
                     )
                 })
                 .child(
                     div()
+                        .font_family(num_font.clone())
                         .font_weight(weight)
                         .text_size(px(size_px))
                         .text_color(rgb(color))
@@ -324,7 +338,7 @@ fn render_widget_surface_with_header(
                 .when(!unit.is_empty(), |d| {
                     d.child(
                         div()
-                            .font_family(UI_FONT)
+                            .font_family(ui_font.clone())
                             .text_size(px(u_sz))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(muted_hex))
@@ -336,29 +350,40 @@ fn render_widget_surface_with_header(
     let make_speed_row =
         |sym: &'static str, num: String, unit: String, color: u32, size_px: f32| {
             let u_sz = (size_px * 0.72).clamp(7.0, 13.5);
+            let is_down = sym == down_sym;
+            let show_icon = !sym.is_empty()
+                || (is_down
+                    && (!w.download_icon_image.is_empty() || !w.download_icon_svg.is_empty()))
+                || (!is_down && (!w.upload_icon_image.is_empty() || !w.upload_icon_svg.is_empty()));
             div()
                 .w_full()
                 .min_w_0()
                 .flex()
                 .flex_row()
-                .items_baseline()
+                .items_center()
                 .gap(px(gap_sm))
                 .line_height(relative(1.06))
-                .font_family(NUMERIC_FONT)
-                .when(!sym.is_empty(), |d| {
+                .font_family(num_font.clone())
+                .when(show_icon, |d| {
                     d.child(
                         div()
-                            .w(px(sym_w))
+                            .min_w(px(sym_w * 0.85))
                             .flex_shrink_0()
-                            .font_family(UI_FONT)
-                            .text_size(px(size_px))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(color))
-                            .child(sym),
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(dir_icon_element(
+                                is_down,
+                                w,
+                                (size_px * 0.92).max(9.0),
+                                color,
+                                sym,
+                            )),
                     )
                 })
                 .child(
                     div()
+                        .font_family(num_font.clone())
                         .font_weight(weight)
                         .text_size(px(size_px))
                         .text_color(rgb(color))
@@ -367,7 +392,7 @@ fn render_widget_surface_with_header(
                 .when(!unit.is_empty(), |d| {
                     d.child(
                         div()
-                            .font_family(UI_FONT)
+                            .font_family(ui_font.clone())
                             .text_size(px(u_sz))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(muted_hex))
@@ -444,7 +469,7 @@ fn render_widget_surface_with_header(
         return root.child(
             body.items_center().px(px(pad_x)).child(
                 div()
-                    .font_family(UI_FONT)
+                    .font_family(ui_font.clone())
                     .text_size(px(font_size))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(muted_hex))
@@ -494,6 +519,7 @@ fn render_widget_surface_with_header(
                         .child(
                             div()
                                 .flex_shrink_0()
+                                .flex()
                                 .flex_col()
                                 .gap(px(2.0 * scale))
                                 .child(first)
@@ -566,13 +592,14 @@ fn render_widget_surface_with_header(
             let dl_cell = div()
                 .flex_1()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
                 .gap(px(1.5 * scale))
                 .child(
                     div()
-                        .font_family(UI_FONT)
+                        .font_family(ui_font.clone())
                         .text_size(px(unit_size))
                         .line_height(relative(1.05))
                         .text_color(rgb(muted_hex))
@@ -584,13 +611,14 @@ fn render_widget_surface_with_header(
             let ul_cell = div()
                 .flex_1()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
                 .gap(px(1.5 * scale))
                 .child(
                     div()
-                        .font_family(UI_FONT)
+                        .font_family(ui_font.clone())
                         .text_size(px(unit_size))
                         .line_height(relative(1.05))
                         .text_color(rgb(muted_hex))
@@ -633,7 +661,7 @@ fn render_widget_surface_with_header(
                     .child(
                         div()
                             .flex_shrink_0()
-                            .font_family(UI_FONT)
+                            .font_family(ui_font.clone())
                             .text_size(px((9.0 * scale).clamp(7.5, 13.0)))
                             .line_height(relative(1.05))
                             .text_color(rgb(muted_hex))
@@ -708,7 +736,7 @@ fn render_widget_surface_with_header(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .font_family(NUMERIC_FONT)
+                        .font_family(num_font.clone())
                         .text_size(px((9.0 * scale).clamp(7.0, 12.0)))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgb(ring_color))
@@ -726,6 +754,7 @@ fn render_widget_surface_with_header(
                         div()
                             .flex_1()
                             .min_w_0()
+                            .flex()
                             .flex_col()
                             .gap(px(2.0 * scale))
                             .child(make_speed_row(
@@ -757,6 +786,7 @@ fn render_widget_surface_with_header(
                 .child(
                     div()
                         .w_full()
+                        .flex()
                         .flex_col()
                         .gap(px(1.5 * scale))
                         .child(make_speed_row(down_sym, dl_num, dl_unit, down_hex, sz))
@@ -765,6 +795,7 @@ fn render_widget_surface_with_header(
                 .child(
                     div()
                         .w_full()
+                        .flex()
                         .flex_col()
                         .gap(px(1.5 * scale))
                         .child(make_speed_row(up_sym, ul_num, ul_unit, up_hex, sz))
@@ -791,7 +822,7 @@ fn render_widget_surface_with_header(
                 .child(
                     div()
                         .flex_shrink_0()
-                        .font_family(NUMERIC_FONT)
+                        .font_family(num_font.clone())
                         .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
                         .text_color(rgb(muted_hex))
                         .child(format!("PK {pk_num} {pk_unit}")),
@@ -801,7 +832,7 @@ fn render_widget_surface_with_header(
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .font_family(UI_FONT)
+                                .font_family(ui_font.clone())
                                 .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
                                 .text_color(rgb(muted_hex))
                                 .child(format!(
@@ -1003,19 +1034,25 @@ fn render_widget_surface_with_header(
                     == speed_network_watch_core::custom_assets::ShapeLayoutMode::Freeform
         });
     if w.show_sys_metrics && !hide_footer_sys {
+        let right_pad = if !w.lock_position {
+            (pad_x + 10.0 * scale).max(14.0 * scale)
+        } else {
+            pad_x
+        };
         out = out.child(
             div()
                 .flex_shrink_0()
                 .w_full()
-                .h(px((16.0 * scale).max(12.0)))
-                .px(px(pad_x))
+                .h(px((17.0 * scale).max(13.0)))
+                .pl(px(pad_x))
+                .pr(px(right_pad))
                 .border_t_1()
                 .border_color(rgb(border_hex))
                 .flex()
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .font_family(UI_FONT)
+                .font_family(ui_font.clone())
                 .text_size(px((9.0 * scale).clamp(7.5, 12.5)))
                 .line_height(relative(1.05))
                 .text_color(rgb(muted_hex))
@@ -1151,6 +1188,8 @@ impl Render for FloatingWidgetView {
 
         // Drag anywhere (off-thread), Ctrl+Wheel scales 70-150%,
         // double-click opens Home, right-click opens full menu (shape, size, themes).
+        let dbl_action = s.settings.widget.double_click_action;
+        let mid_action = s.settings.widget.middle_click_action;
         surface
             .id("floating-widget-surface")
             .when_else_cursor(locked)
@@ -1186,10 +1225,17 @@ impl Render for FloatingWidgetView {
                 cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _w, cx| {
                     let st = this.state.clone();
                     if ev.click_count >= 2 {
-                        st.read(cx).send(UiCommand::ShowMainWindow);
+                        dispatch_widget_action(st.read(cx), dbl_action);
                     } else if !locked {
                         st.read(cx).send(UiCommand::BeginWidgetDrag);
                     }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _ev: &gpui_kit::MouseDownEvent, _w, cx| {
+                    let st = this.state.clone();
+                    dispatch_widget_action(st.read(cx), mid_action);
                 }),
             )
             .on_mouse_down(
@@ -1200,6 +1246,19 @@ impl Render for FloatingWidgetView {
                 }),
             )
     }
+}
+
+fn dispatch_widget_action(st: &AppState, action: WidgetAction) {
+    let cmd = match action {
+        WidgetAction::None => return,
+        WidgetAction::OpenDashboard => UiCommand::ShowMainWindow,
+        WidgetAction::TogglePause => UiCommand::TogglePauseMonitoring,
+        WidgetAction::QuickSpeedTest => UiCommand::StartSpeedTest,
+        WidgetAction::CopyLocalIp => UiCommand::CopyLocalIp,
+        WidgetAction::CycleLayout => UiCommand::CycleWidgetLayout,
+        WidgetAction::CycleTheme => UiCommand::CycleAppSkin,
+    };
+    st.send(cmd);
 }
 
 trait CursorExt: Styled + Sized {

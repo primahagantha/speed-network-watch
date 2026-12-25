@@ -37,6 +37,9 @@ pub enum IconTarget {
     ThemeLogo,
     ThemeDownload,
     ThemeUpload,
+    AppLogo,
+    WidgetDownload,
+    WidgetUpload,
     ShapeElement(String),
 }
 
@@ -169,6 +172,17 @@ pub enum UiCommand {
     StopContinuousTrace,
     ExportTraceReport,
     SetAlertWebhookUrl(String),
+    CycleWidgetLayout,
+    CycleAppSkin,
+    ClearWifiRoamingLog,
+    SubmitCrashWizard(String),
+    SetScheduledPing {
+        enabled: bool,
+        target: String,
+        interval_secs: u32,
+        alert_ms: u32,
+    },
+    ClearAppLogo,
 }
 
 /// Type-erased sender so `ui` crate stays free of channel-library and runtime dependencies.

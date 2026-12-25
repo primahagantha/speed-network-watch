@@ -18,6 +18,7 @@ pub mod components;
 pub mod dashboard;
 pub mod events;
 pub mod markdown;
+pub mod panels_v07;
 pub mod state;
 pub mod studio;
 pub mod theme;
@@ -231,6 +232,59 @@ pub fn raster_icon_element(data_uri: &str, size_px: f32) -> Option<gpui_kit::Img
             .size(px(size_px))
             .flex_shrink_0(),
     )
+}
+
+/// Applies user-level font, scale, logo, and icon-pack overrides on top of any skin (built-in or custom).
+pub fn apply_chrome_overrides(
+    font_family: &str,
+    numeric_font_family: &str,
+    font_scale_percent: u16,
+    app_logo_image: &str,
+    app_icon_pack_id: &str,
+    cx: &mut App,
+) {
+    let mut chrome = theme::ActiveChromeStyle::current(cx);
+    if !font_family.trim().is_empty() {
+        chrome.font_family = font_family.trim().to_owned();
+    }
+    if !numeric_font_family.trim().is_empty() {
+        chrome.numeric_font_family = numeric_font_family.trim().to_owned();
+    }
+    if font_scale_percent != 100 {
+        chrome.font_scale_percent = font_scale_percent.clamp(80, 130);
+    }
+    chrome.app_logo_image = app_logo_image.trim().to_owned();
+    chrome.app_icon_pack_id = app_icon_pack_id.trim().to_owned();
+    let scale = f32::from(chrome.font_scale_percent) / 100.0;
+    {
+        let theme = Theme::global_mut(cx);
+        theme.font_family = chrome.font_family.clone().into();
+        theme.mono_font_family = chrome.numeric_font_family.clone().into();
+        theme.font_size = gpui_kit::px(16.0 * scale);
+        theme.mono_font_size = gpui_kit::px(13.0 * scale);
+    }
+    cx.set_global(chrome);
+}
+
+/// Renders the active app logo (user override -> custom theme image -> custom theme SVG -> official PNG).
+pub fn active_brand_logo(
+    size_px: f32,
+    theme_svg: &str,
+    theme_image: &str,
+    cx: &App,
+) -> gpui_kit::AnyElement {
+    use gpui_kit::IntoElement;
+    let chrome = theme::ActiveChromeStyle::current(cx);
+    if let Some(img) = raster_icon_element(&chrome.app_logo_image, size_px) {
+        return img.into_any_element();
+    }
+    if let Some(img) = raster_icon_element(theme_image, size_px) {
+        return img.into_any_element();
+    }
+    if !theme_svg.trim().is_empty() {
+        return brand_logo(size_px, theme_svg).into_any_element();
+    }
+    brand_icon_png(size_px).into_any_element()
 }
 
 /// Renders the brand logo using a custom PNG/WebP data URI if valid, else inline SVG, else built-in logo.
