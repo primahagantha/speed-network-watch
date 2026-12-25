@@ -1,6 +1,6 @@
 # Competitive Landscape, SEO Strategy, and Roadmap (v0.6.0 to v1.0.0)
 
-Last updated: 2026-12-25 (baseline: Speed Network Watch `v0.5.0`).
+Last updated: 2026-12-25 (baseline: Speed Network Watch `v0.6.0`).
 
 This document maps competing desktop network monitors and status-bar tools, defines our SEO and GEO (Generative Engine Optimization) positioning, and plans concrete releases from `v0.6.0` through `v1.0.0` without breaking our core rules: single native Rust binary, zero telemetry, zero paywalls, and no mandatory Administrator privileges.
 
@@ -47,19 +47,12 @@ Notes: comparisons draw from public documentation and product listings. We avoid
 
 ## Roadmap: v0.6.0 through v1.0.0
 
-### v0.6.0: Alerts, Custom Icons UX, Offline GeoIP & Waybar Pipe
+### v0.6.0 (Shipped): Alerts, Custom Icons UX, Offline GeoIP & Waybar Pipe
 
 Theme: make everyday monitoring proactive and complete custom icon workflows inside the native app.
 
-- **Desktop Studio Custom Icon File Picker:** wire native file dialogs in `studio.rs` for PNG/WebP (`<= 64 KB`, `16x16..=512x512 px`) and SVG (`<= 16 KB`) covering `logo_image`, `download_icon_image`, `upload_icon_image`, and `ShapeElement.icon_image`, with live size/dimension/transparency validation.
-- **Custom Icon Packs & Preset Library:** ship curated monochrome SVG icon sets (Arrows, Chevrons, Minimal, Signal, Telemetry) switchable from Settings and Studio without manual JSON editing.
-- **Topmost Z-Order Polish:** refine periodic `HWND_TOPMOST` re-assertion with a dedicated user toggle (`Keep above taskbar`), smart pause during drag/resize/fullscreen, and Wayland layer-shell top-layer hint where compositor supports it.
-- **Threshold & Anomaly Alerts (local toast + opt-in webhook):** fire alerts on sustained low speed, ping spikes, gateway packet loss, high RAM/GPU, or new LAN neighbor MAC. Optional HTTP POST JSON webhook (user URL only, no embedded credentials, off by default).
-- **Offline GeoIP Country Lookup:** let users import a local MMDB or compact IP-to-country file to tag remote endpoints in Active Connections with zero cloud queries.
-- **`--status-json` Output Pipe:** stream newline-delimited JSON (download B/s, upload B/s, ping ms, adapter, SSID, CPU/RAM/GPU/VRAM, battery) for Waybar, Polybar, tmux, Rainmeter, or custom scripts.
-- **Connection History Timeline:** periodic local ring-buffer snapshots under `<config_dir>/history/` (atomic write + `.bak`, retention cap) showing remote endpoint changes over the last 24 hours.
-- **Multi-Monitor Widget Pinning:** remember separate anchor coordinates per monitor topology so unplugging an external display never strands the widget off-screen.
-- **Profile Quick Switcher:** switch saved combinations of skin + widget shape + refresh interval (`Gaming`, `Work`, `Battery Saver`, `Streaming`, `Minimal`) from tray or hotkey.
+- **Shipped:** Desktop Studio custom icon file picker (`GetOpenFileNameW` / `zenity` / `kdialog`), 5 curated monochrome SVG icon packs, topmost ~480 ms re-assertion polish, `--status-json` NDJSON pipe (`--interval-ms`), Quick Profiles (`Gaming`, `Work`, `Battery Saver`, `Streaming`, `Minimal`), threshold alerts core + opt-in webhook validator (download threshold live in sampler), offline GeoIP CSV importer, atomic 24h connection history ring buffer, multi-monitor anchor model in `core`, live per-adapter speeds, Connection Details + OS **Edit** shortcuts, redesigned Usage/Data Plan/Stopwatch pages, Market instant-apply fix, `ShellExecuteW` crash fix, and collapsible crash report.
+- **Rolling into v0.6.1 / v0.7.0:** feed RAM/ping/loss/GPU metrics into `AlertEvaluator`, display offline GeoIP country codes inline in Active Connections, and wire `MultiMonitorAnchors` topology keys inside `app/src/win32.rs`.
 
 ### v0.7.0: Continuous Diagnostics, Power Tools & Smarter Market
 

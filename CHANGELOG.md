@@ -8,6 +8,64 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+> **"Meter, no matter."** This release hardens desktop stability, finishes the first proactive monitoring wave, adds native custom icon pickers and 5 built-in icon packs, upgrades Connection Details and Usage/Data Plan/Stopwatch, and polishes the web portal with Modern Web Guidance.
+
+### Download
+
+| Platform | Download | Signing / Notes |
+| :--- | :--- | :--- |
+| Windows x64 - Installer | [Setup EXE](https://github.com/primahagantha/speed-network-watch/releases/download/v0.6.0/SpeedNetworkWatch-Setup-0.6.0-windows-x64.exe) | Unsigned: SmartScreen may warn, choose **More info -> Run anyway** |
+| Windows x64 - Portable | [ZIP](https://github.com/primahagantha/speed-network-watch/releases/download/v0.6.0/SpeedNetworkWatch-v0.6.0-windows-x64.zip) | Unsigned, no install, no Admin |
+| Windows x64 - Standalone | [EXE](https://github.com/primahagantha/speed-network-watch/releases/download/v0.6.0/SpeedNetworkWatch-v0.6.0-windows-x64-standalone.exe) | Unsigned, single binary |
+| Linux x64 - AppImage | [AppImage](https://github.com/primahagantha/speed-network-watch/releases/download/v0.6.0/SpeedNetworkWatch-v0.6.0-linux-x64.AppImage) | Not code-signed |
+| Linux x64 - Debian/Ubuntu | [deb](https://github.com/primahagantha/speed-network-watch/releases/download/v0.6.0/SpeedNetworkWatch-v0.6.0-linux-x64.deb) | Not code-signed |
+| Linux x64 - Portable | [tar.gz](https://github.com/primahagantha/speed-network-watch/releases/download/v0.6.0/SpeedNetworkWatch-v0.6.0-linux-x64.tar.gz) | Extract and run |
+| Linux x64 - Standalone | [binary](https://github.com/primahagantha/speed-network-watch/releases/download/v0.6.0/speed-network-watch-linux-x64) | Single executable |
+| Integrity | [SHA256SUMS.txt](https://github.com/primahagantha/speed-network-watch/releases/download/v0.6.0/SHA256SUMS.txt) | Verify checksums before running unsigned builds |
+
+### Highlights
+- **Native Custom Icon Picker & 5 SVG Icon Packs** (`Arrows`, `Chevrons`, `Minimal`, `Signal`, `Telemetry`) directly inside Studio, with strict PNG/WebP/SVG validation.
+- **`--status-json` Output Pipe** (`--interval-ms 250..=10000`) for Waybar, Polybar, tmux, Rainmeter, and custom scripts.
+- **Monitor Wi-Fi while Ethernet is active** with live per-adapter `↓ / ↑` speeds side by side in Connections.
+- **Richer Connection Details + Edit button** (adapter type, hardware, link speed, MTU, MAC, IPv4 prefix, DHCP, DNS suffix + safe OS Settings shortcuts).
+- **Upgraded Data Usage, Data Plan & Stopwatch** plus cleaner **About** page with collapsible crash report (**Show More / Show Less**).
+- **Core v0.6.0 toolkit:** Quick Profiles (`Gaming`, `Work`, `Battery Saver`, `Streaming`, `Minimal`), threshold alerts + opt-in webhook validator, offline GeoIP CSV importer, 24h connection history ring buffer, and multi-monitor anchor model.
+
+### Added
+- `platform/file_dialog`, `core/custom_assets`, `ui/studio` - native OS icon picker (`GetOpenFileNameW` on Windows, `zenity`/`kdialog` fallback on Linux) for PNG/WebP (`<= 64 KB`, `16x16..=512x512 px`) and sanitized SVG (`<= 16 KB`), plus 5 curated monochrome SVG icon packs.
+- `app/cli`, `app/runtime` - `--status-json` and `--interval-ms` streaming newline-delimited JSON status ticks to stdout (exits cleanly on broken pipe).
+- `core/v06`, `app/runtime`, `ui/dashboard` - Quick Profiles switcher, `AlertConfig`/`AlertEvaluator` with cooldown and credential-free webhook URL check (off by default, download threshold active in sampler), offline IPv4 GeoIP CSV loader (`GeoIpTable`), atomic 24h `ConnectionHistory` ring buffer (`history/connection-history.json` + `.bak`), and `MultiMonitorAnchors` persistence model.
+- `platform/network_info`, `ui/dashboard` - Connection Details now surfaces adapter type, hardware description, link speed, MTU, MAC address, IPv4 prefix length, DHCP status/server, and DNS suffix, with an **Edit** panel launching OS adapter settings (`ncpa.cpl`, Network Status, Wi-Fi, Ethernet) off the UI thread.
+- `ui/dashboard` - Data Usage gains Peak Day and Download/Upload split bar; Data Plan gains Remaining Quota, Safe Daily Budget, 30-day Projection, and interactive alert threshold toggles; Stopwatch gains live average download/upload speeds, combined total, and **Copy Summary**.
+- `website/` - Modern Web Guidance upgrades (`<dialog closedby="any">`, `@view-transition`, `content-visibility: auto`, `scrollbar-color`, `IntersectionObserver` scrollspy, Market Preview modal & Favorites) plus SEO/GEO files (`robots.txt`, `sitemap.xml`, `manifest.webmanifest`, `llms.txt`).
+
+### Changed
+- `core/i18n`, `ui/dashboard`, `README.md` - adopted the **"Meter, no matter."** tagline across app chrome, docs, and README; tightened `render_about` with calmer spacing, fewer nested boxes, and a concise **Why This Exists** section.
+- `core/selection`, `app/runtime`, `ui/dashboard` - explicit `Manual` adapter picks now track any live non-loopback interface (e.g., Wi-Fi while Ethernet holds the default route, or a chosen VPN/virtual adapter), and Connections shows live `rx_bps`/`tx_bps` per adapter.
+- `app/main`, `app/win32` - periodic `HWND_TOPMOST` re-assertion tightened to ~480 ms without stealing focus (paused during drag, resize, or fullscreen) and Settings toggle clarified as **Keep above taskbar (allow taskbar overlap)**.
+- `.github/ISSUE_TEMPLATE/`, `app/crash` - simplified bilingual issue templates and crash card guidance with **"Tidak tahu / Not sure"** choices.
+
+### Fixed
+- **Crash on clicking external links / folders (`RefCell already borrowed`)** - moved `open_folder`, `open_github_url`, `open_location_settings`, `OpenAuthorProfile`, and `OpenWebsiteUrl` onto background worker threads in `runtime.rs` so `ShellExecuteW` never pumps a nested Win32 message loop inside GPUI's `RefCell<App>` borrow.
+- **Community Market Install did not visibly apply theme/shape** - `apply_market_asset` now updates in-memory `self.settings` and emits `RuntimeEvent::MarketAssetApplied`, which immediately calls `apply_skin` for themes or `Win32Op::ResizeAndRegion` for shapes in `main.rs`.
+- **Duplicate "About" entry in sidebar** - assigned distinct `StrKey::NavStudio` (`Studio`) and `StrKey::NavCommunity` (`Community & Market`) labels instead of falling through to `StrKey::NavAbout`.
+- **Win11 24H2 Wi-Fi Channel Analyzer code 5 honesty** - stopped discarding `WlanGetAvailableNetworkList` error codes; shows SSID/signal when available and accurately reports when Windows blocks both SSID and BSS lists behind Location permission.
+- **Harsh white warning border in Mono skin** - softened the Wi-Fi Location banner with a subtle left accent bar and downgraded `Scan Again` to outline while the banner is visible.
+- **About crash report wall of text** - crash reports now default to a compact 1-line summary with a **Show More / Show Less** toggle.
+- **CI `dtolnay/rust-toolchain` input error** - added explicit `toolchain: stable` on all workflows after upgrading to Node 24 SHA-pinned actions.
+
+### Known follow-ups (rolling into v0.6.1 / v0.7.0)
+- Wire RAM, ping, packet loss, and GPU metrics into `AlertEvaluator` alongside `download_bps`.
+- Display loaded offline GeoIP country codes inline in the Active Connections table.
+- Connect `MultiMonitorAnchors` topology keys directly inside `app/src/win32.rs`.
+
+### Contributors
+- [@primahagantha](https://github.com/primahagantha) - author & maintainer.
+
+---
+
 ## [0.5.0] - 2026-12-24
 
 > **"Make it yours — literally."** This release turns Speed Network Watch into a fully shapeable, themeable, cross-platform instrument. Every widget element can be placed by hand, every metric can be shown the way you want, and community themes now have a real home inside the app.

@@ -97,13 +97,13 @@ To build assets locally:
 ```bash
 # Windows (NSIS 3)
 cargo build --release -p speed-network-watch-app
-makensis /DAPP_VERSION=0.5.0 scripts/installer.nsi
+makensis /DAPP_VERSION=0.6.0 scripts/installer.nsi
 ```
 
 ```bash
 # Linux (requires tar, dpkg-deb and optionally appimagetool)
 cargo build --release -p speed-network-watch-app
-bash scripts/package-linux.sh v0.5.0 target/release/speed-network-watch
+bash scripts/package-linux.sh v0.6.0 target/release/speed-network-watch
 ```
 
 ### Optional Code Signing (Future)

@@ -1,8 +1,8 @@
 # Speed Network Watch
 
-> Free, open-source native Rust + GPUI network speed meter, customizable floating widget, and diagnostics toolkit for Windows x64 and Linux x64. Zero telemetry, zero ads, zero paywalls, zero WebView2.
+> Meter, no matter. Free, open-source native Rust + GPUI network speed meter, customizable floating widget, and diagnostics toolkit for Windows x64 and Linux x64. Zero telemetry, zero ads, zero paywalls, zero WebView2.
 
-## Key facts (v0.5.0)
+## Key facts (v0.6.0)
 - Repository: https://github.com/primahagantha/speed-network-watch
 - License: MIT OR Apache-2.0
 - Author & maintainer: @primahagantha (https://github.com/primahagantha)
@@ -10,9 +10,10 @@
 - Architecture: strict 5-crate DAG (`core` <- `{platform, services, ui}` <- `app`); `core`, `services`, and `ui` forbid `unsafe` code
 - Built-in presets: 34 widget layouts, 33 WCAG AA app skins, 54 element kinds, 20 speedtest entries (auto, 2 Cloudflare, 17 mirror endpoints + custom URL)
 - Community Market: 32 curated entries (16 themes + 16 widget shapes) in `community/catalog.json`
-- Custom icons: transparent PNG or WebP (<= 64 KB decoded, 16x16 to 512x512 px, aspect <= 4:1) and sanitized inline SVG (<= 16 KB); JSON files capped at 256 KB
+- Custom icons: native file picker + 5 monochrome SVG packs (`Arrows`, `Chevrons`, `Minimal`, `Signal`, `Telemetry`); transparent PNG or WebP (<= 64 KB decoded, 16x16 to 512x512 px, aspect <= 4:1) and sanitized inline SVG (<= 16 KB); JSON files capped at 256 KB
+- Automation & monitoring: `--status-json` NDJSON pipe (`--interval-ms 250..=10000`), live per-adapter speeds (track Wi-Fi while Ethernet is active), Quick Profiles, threshold alerts + opt-in webhook validator, offline GeoIP CSV loader, 24h connection history ring buffer
 - Privileges: runs without Administrator rights on Windows; discloses Windows ETW/SRUDB.dat restrictions honestly instead of fabricating per-app bytes/sec
-- Downloads: https://github.com/primahagantha/speed-network-watch/releases/tag/v0.5.0 (Windows NSIS Setup EXE, portable ZIP, standalone EXE; Linux AppImage, .deb, .tar.gz, standalone binary; SHA256SUMS.txt)
+- Downloads: https://github.com/primahagantha/speed-network-watch/releases/tag/v0.6.0 (Windows NSIS Setup EXE, portable ZIP, standalone EXE; Linux AppImage, .deb, .tar.gz, standalone binary; SHA256SUMS.txt)
 
 ## Key pages
 - [Home & Studio Builder](https://primahagantha.github.io/speed-network-watch/): product overview, live screenshots, comparison, and drag-and-drop Shape & Theme Studio v2

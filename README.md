@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml"><img src="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
-  <a href="https://github.com/primahagantha/speed-network-watch/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-0F766E.svg" alt="Release v0.5.0" /></a>
+  <a href="https://github.com/primahagantha/speed-network-watch/releases/tag/v0.6.0"><img src="https://img.shields.io/badge/release-v0.6.0-0F766E.svg" alt="Release v0.6.0" /></a>
   <a href="https://primahagantha.github.io/speed-network-watch/marketplace.html"><img src="https://img.shields.io/badge/market-32%20themes%20%26%20shapes-115E59.svg" alt="32 community themes and shapes" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-334155.svg" alt="MIT or Apache-2.0 license" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64%20%2B%20Linux%20x64-1E293B.svg" alt="Windows and Linux" />
@@ -42,16 +42,16 @@ Bandwidth meters often hide widget layouts behind subscriptions, ship an embedde
 
 ## Install
 
-Download `v0.5.0` from [GitHub Releases](https://github.com/primahagantha/speed-network-watch/releases/tag/v0.5.0) and verify hashes with `SHA256SUMS.txt` (pre-1.0 builds ship unsigned until SignPath Foundation approval).
+Download `v0.6.0` from [GitHub Releases](https://github.com/primahagantha/speed-network-watch/releases/tag/v0.6.0) and verify hashes with `SHA256SUMS.txt` (pre-1.0 builds ship unsigned until SignPath Foundation approval).
 
 | Platform | Package | Notes |
 | :--- | :--- | :--- |
-| Windows 10/11 x64 | `SpeedNetworkWatch-Setup-0.5.0-windows-x64.exe` | Per-user NSIS installer, no Admin UAC |
-| Windows 10/11 x64 | `SpeedNetworkWatch-v0.5.0-windows-x64.zip` | Portable mode (`speed-network-watch-data\` beside exe) |
-| Windows 10/11 x64 | `SpeedNetworkWatch-v0.5.0-windows-x64-standalone.exe` | Single executable |
-| Linux x64 | `SpeedNetworkWatch-v0.5.0-linux-x64.AppImage` | Portable desktop bundle |
-| Linux x64 | `SpeedNetworkWatch-v0.5.0-linux-x64.deb` | Debian / Ubuntu package |
-| Linux x64 | `SpeedNetworkWatch-v0.5.0-linux-x64.tar.gz` | Portable archive |
+| Windows 10/11 x64 | `SpeedNetworkWatch-Setup-0.6.0-windows-x64.exe` | Per-user NSIS installer, no Admin UAC |
+| Windows 10/11 x64 | `SpeedNetworkWatch-v0.6.0-windows-x64.zip` | Portable mode (`speed-network-watch-data\` beside exe) |
+| Windows 10/11 x64 | `SpeedNetworkWatch-v0.6.0-windows-x64-standalone.exe` | Single executable |
+| Linux x64 | `SpeedNetworkWatch-v0.6.0-linux-x64.AppImage` | Portable desktop bundle |
+| Linux x64 | `SpeedNetworkWatch-v0.6.0-linux-x64.deb` | Debian / Ubuntu package |
+| Linux x64 | `SpeedNetworkWatch-v0.6.0-linux-x64.tar.gz` | Portable archive |
 | Linux x64 | `speed-network-watch-linux-x64` | Single executable |
 
 ### Build from source
@@ -68,18 +68,18 @@ cargo build --release -p speed-network-watch-app
 .\target\release\speed-network-watch.exe --self-test
 ```
 
-CLI flags: `--config-dir <PATH>`, `--minimized`, `--no-widget`, `--console`, `--self-test`, `--version`.
+CLI flags: `--config-dir <PATH>`, `--minimized`, `--no-widget`, `--console`, `--self-test`, `--status-json`, `--interval-ms <MS>`, `--version`.
 
 ## Key capabilities
 
 - **Floating widget & Studio v2:** 34 built-in shapes, 10 body silhouettes (capsule, hexagon, chamfer, ticket, arch), drag over taskbar, `Ctrl + Wheel` scaling (70 to 150%), click-through lock, fullscreen auto-hide, and freeform JSON layouts with GPU, VRAM, and raw GB RAM readouts.
-- **Themes, custom icons & Community Market:** 33 built-in skins plus 32 curated entries (16 themes, 16 shapes) in the [Community Market](https://primahagantha.github.io/speed-network-watch/marketplace.html). Supports custom transparent PNG/WebP icons (`<= 64 KB`, `16x16` to `512x512` px) and sanitized inline SVG (`<= 16 KB`).
-- **Accurate NIC monitoring:** `Auto`, `Manual`, and `All` modes reading `GetIfTable2` (Windows) or `/proc/net/dev` (Linux), filtering VPN/WFP/Npcap/QoS pseudo-adapters by default to stop double-counting.
-- **20 built-in speedtest entries & diagnostics:** Auto mode, Cloudflare (DL + UL + bufferbloat A to F), 17 selectable mirrors, and custom HTTP/HTTPS URLs, plus native ICMP ping, traceroute, DNS benchmark, Active TCP/UDP Connections mapped to PIDs (no Admin), Wi-Fi 2.4/5/6 GHz channel analyzer, passive LAN scan with offline OUI vendor lookup, and SSID-only QR export.
-- **Usage, quotas & auto-update:** hourly/daily totals, monthly cap alerts, formula-safe RFC 4180 CSV export, battery-saver polling, redacted local logs/crash reports, and opt-in GitHub Releases updates.
+- **Themes, custom icons & Community Market:** 33 built-in skins plus 32 curated entries (16 themes, 16 shapes) in the [Community Market](https://primahagantha.github.io/speed-network-watch/marketplace.html) with instant one-click apply. Includes a native Studio file picker for transparent PNG/WebP icons (`<= 64 KB`, `16x16` to `512x512` px) and sanitized inline SVG (`<= 16 KB`), plus 5 monochrome SVG icon packs.
+- **Accurate NIC monitoring & quick profiles:** `Auto`, `Manual` (track Wi-Fi even while Ethernet holds the default route), and `All` modes reading `GetIfTable2` (Windows) or `/proc/net/dev` (Linux), live per-adapter `↓ / ↑` speeds, VPN/WFP/Npcap/QoS pseudo-adapter filtering, and Quick Profiles (`Gaming`, `Work`, `Battery Saver`, `Streaming`, `Minimal`).
+- **20 built-in speedtest entries & diagnostics:** Auto mode, Cloudflare (DL + UL + bufferbloat A to F), 17 selectable mirrors, and custom HTTP/HTTPS URLs, plus native ICMP ping, traceroute, DNS benchmark, Active TCP/UDP Connections mapped to PIDs (no Admin), Wi-Fi 2.4/5/6 GHz channel analyzer, passive LAN scan with offline OUI vendor lookup, rich Connection Details with OS **Edit** shortcuts, and SSID-only QR export.
+- **Usage, alerts, offline GeoIP & Waybar pipe:** hourly/daily totals, Download/Upload split, Data Plan burn-rate forecast & interactive threshold toggles, Stopwatch average speed summary, formula-safe RFC 4180 CSV export, threshold alerts (opt-in webhook), offline GeoIP CSV importer, 24h connection history, `--status-json` NDJSON pipe, redacted logs/collapsible crash reports, and opt-in GitHub Releases updates.
 - **Bilingual UI:** every label is translated in English (`en`) and Indonesian (`id`).
 
-See what is planned next in the competitor-based [roadmap](docs/roadmap.md) (`v0.6.0`: threshold alerts/webhooks, offline GeoIP, `--status-json` Waybar pipe, desktop icon file picker).
+See what is planned next in the competitor-based [roadmap](docs/roadmap.md) (`v0.7.0` continuous hop latency graphs, roaming history, firewall rule export, and Market v2).
 
 ## Architecture
 
@@ -102,7 +102,7 @@ flowchart BT
   ui --> core
 ```
 
-Full file-by-file indexing, bug postmortem (`v0.1.0` to `v0.5.0`), schemas, and custom icon rules live in the [Technical Docs portal](https://primahagantha.github.io/speed-network-watch/docs.html) and under [`docs/`](docs/architecture.md).
+Full file-by-file indexing, bug postmortem (`v0.1.0` to `v0.6.0`), schemas, and custom icon rules live in the [Technical Docs portal](https://primahagantha.github.io/speed-network-watch/docs.html) and under [`docs/`](docs/architecture.md).
 
 ## Documentation index
 

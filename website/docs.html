@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'self'; form-action 'none';" />
-  <title>Technical Documentation | Speed Network Watch v0.5.0</title>
-  <meta name="description" content="Complete engineering documentation for Speed Network Watch: 5-crate Rust architecture, v0.1.0 to v0.5.0 bug postmortem, full file-by-file code index, JSON schemas, custom PNG/WebP/SVG icon spec, contributor git handbook, CI/CD, and troubleshooting." />
+  <title>Technical Documentation | Speed Network Watch v0.6.0</title>
+  <meta name="description" content="Complete engineering documentation for Speed Network Watch: 5-crate Rust architecture, v0.1.0 to v0.6.0 bug postmortem, full file-by-file code index, JSON schemas, custom PNG/WebP/SVG icon spec, contributor git handbook, CI/CD, and troubleshooting." />
   <meta name="theme-color" content="#0F1216" media="(prefers-color-scheme: dark)" />
   <meta name="theme-color" content="#F1F4F7" media="(prefers-color-scheme: light)" />
   <link rel="canonical" href="https://primahagantha.github.io/speed-network-watch/docs.html" />
@@ -18,7 +18,7 @@
   <meta property="og:site_name" content="Speed Network Watch" />
   <meta property="og:type" content="article" />
   <meta property="og:title" content="Technical Documentation | Speed Network Watch" />
-  <meta property="og:description" content="5-crate Rust DAG architecture, v0.1.0-v0.5.0 postmortem, file index, schemas, custom icons, Git handbook, and CI/CD." />
+  <meta property="og:description" content="5-crate Rust DAG architecture, v0.1.0-v0.6.0 postmortem, file index, schemas, custom icons, Git handbook, and CI/CD." />
   <meta property="og:url" content="https://primahagantha.github.io/speed-network-watch/docs.html" />
   <meta property="og:image" content="https://primahagantha.github.io/speed-network-watch/assets/dashboard-dark.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -70,7 +70,7 @@
     <section class="doc-hero">
       <div class="container">
         <h1>Technical documentation</h1>
-        <p class="hero-copy" style="margin-bottom:.75rem">Engineering handbook (baseline v0.5.0): architecture decisions, complete bug history from v0.1.0 through v0.5.0, every source file mapped to its responsibility, JSON schemas, custom icon rules, contributor Git workflows, and CI/CD operations.</p>
+        <p class="hero-copy" style="margin-bottom:.75rem">Engineering handbook (baseline v0.6.0): architecture decisions, complete bug history from v0.1.0 through v0.6.0, every source file mapped to its responsibility, JSON schemas, custom icon rules, CLI flags (including <code>--status-json</code>), contributor Git workflows, and CI/CD operations.</p>
         <div class="doc-meta-strip">
           <span class="doc-pill">Rust 1.85+ &middot; GPUI Kit 1.1</span>
           <span class="doc-pill">Windows x64 &amp; Linux x64</span>
@@ -90,7 +90,7 @@
             <a href="#doc-invariants">2. Safety &amp; privacy invariants</a>
             <a href="#doc-platform">3. Windows &amp; Linux backends</a>
             <a href="#doc-dataflow">4. Runtime data flow</a>
-            <a href="#doc-postmortem">5. Bug history (v0.1.0 to v0.5.0)</a>
+            <a href="#doc-postmortem">5. Bug history (v0.1.0 to v0.6.0)</a>
             <a href="#doc-index">6. File-by-file code index</a>
             <a href="#doc-schemas">7. Application JSON schemas</a>
             <a href="#doc-kinds">8. Element kinds &amp; formats</a>
@@ -216,7 +216,7 @@ GPUI main thread (AppState + Render) -> UiCommand -> app::runtime workers
             </article>
 
             <article id="doc-postmortem" class="doc-block">
-              <h2>5. Engineering history &amp; bug postmortem (v0.1.0 to v0.5.0)</h2>
+              <h2>5. Engineering history &amp; bug postmortem (v0.1.0 to v0.6.0)</h2>
               <p>Every problem below was hit during real builds, runtime logs, or CI runs across commits <code>fe3d8bb</code> through <code>8d166bd</code>. Recording them prevents repeat regressions.</p>
               <div class="table-wrap"><table>
                 <thead><tr><th>Version</th><th>Symptom / bug</th><th>Root cause</th><th>Fix shipped</th></tr></thead>
@@ -243,6 +243,10 @@ GPUI main thread (AppState + Render) -> UiCommand -> app::runtime workers
                   <tr><td>v0.5.0</td><td>Web docs muted text invisible &amp; hex inputs desynced</td><td>CSS used undefined <code>var(--muted)</code> instead of <code>var(--text-muted)</code>; input handler overwrote partial typing</td><td>Fixed CSS token, added strict <code>#RGB/#RRGGBB</code> validator, fixed double <code>wrapText</code> in Studio (<code>cf5f945</code>)</td></tr>
                   <tr><td>v0.5.0+</td><td>GitHub Actions Node 20 deprecation warnings</td><td>Older pinned SHAs for <code>checkout@v4</code>, <code>setup-python@v5</code>, artifact/pages v3-v4</td><td>Upgraded all workflows to verified Node 24 SHA-pinned releases (<code>checkout@v7</code>, <code>setup-python@v7</code>, <code>upload-artifact@v7</code>, <code>download-artifact@v8</code>, <code>pages@v5/v6</code>, <code>gh-release@v3</code>)</td></tr>
                   <tr><td>v0.5.0+</td><td>Linux <code>dead_code</code> &amp; unused workspace dep warnings</td><td><code>TrayMenuState</code> fields &amp; <code>is_allowed_community_url</code> unused on non-Windows; duplicate <code>raw-window-handle</code> in root <code>Cargo.toml</code></td><td>Added <code>cfg_attr</code> / <code>cfg(any(windows, test))</code> and removed unused root workspace dep entry</td></tr>
+                  <tr><td>v0.6.0</td><td>Crash on opening external links/folders (<code>RefCell already borrowed</code>)</td><td><code>ShellExecuteW</code> ran synchronously inside GPUI event dispatch and pumped nested Win32 messages</td><td>Moved every <code>open_folder</code>, <code>open_github_url</code>, <code>open_location_settings</code>, and website opener onto <code>thread::spawn</code></td></tr>
+                  <tr><td>v0.6.0</td><td>Community Market Install did not activate theme or shape</td><td><code>apply_market_asset</code> saved JSON to disk without updating in-memory settings or calling <code>apply_skin</code>/<code>ResizeAndRegion</code></td><td>Added <code>RuntimeEvent::MarketAssetApplied</code> updating memory and applying skin/shape immediately</td></tr>
+                  <tr><td>v0.6.0</td><td>Duplicate About entry in sidebar &amp; harsh Mono warning box</td><td><code>Page::Studio</code> fell through to <code>StrKey::NavAbout</code>; Wi-Fi banner used solid bright outline</td><td>Added distinct <code>NavStudio</code>/<code>NavCommunity</code> keys, soft left-accent banner, and collapsible crash report</td></tr>
+                  <tr><td>v0.6.0</td><td>Win11 Wi-Fi scan note misleading when SSID list also returned code 5</td><td><code>read_available_networks</code> return code was discarded</td><td>Tracked <code>avail_rc</code> so the banner accurately distinguishes BSS-only vs full Location lock</td></tr>
                 </tbody>
               </table></div>
             </article>
@@ -543,10 +547,10 @@ node --check website/marketplace.js</pre>
               </ul>
               <pre class="doc-code"># Windows NSIS installer
 cargo build --release -p speed-network-watch-app --bin speed-network-watch
-makensis /DAPP_VERSION=0.5.0 scripts/installer.nsi
+makensis /DAPP_VERSION=0.6.0 scripts/installer.nsi
 
 # Linux packages (AppImage + .deb + .tar.gz)
-bash scripts/package-linux.sh v0.5.0 target/release/speed-network-watch</pre>
+bash scripts/package-linux.sh v0.6.0 target/release/speed-network-watch</pre>
             </article>
 
             <article id="doc-troubleshoot" class="doc-block">
@@ -567,7 +571,7 @@ bash scripts/package-linux.sh v0.5.0 target/release/speed-network-watch</pre>
 
   <footer class="site-footer">
     <div class="container footer-row">
-      <span>Speed Network Watch v0.5.0 &middot; Maintained by <a href="https://github.com/primahagantha">@primahagantha</a> &middot; MIT OR Apache-2.0</span>
+      <span>Speed Network Watch v0.6.0 &middot; Maintained by <a href="https://github.com/primahagantha">@primahagantha</a> &middot; MIT OR Apache-2.0</span>
       <div class="footer-links">
         <a href="index.html">Home</a>
         <a href="index.html#builder">Studio</a>
