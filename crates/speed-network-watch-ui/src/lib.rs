@@ -292,7 +292,9 @@ pub fn brand_logo_any(size_px: f32, custom_svg: &str, custom_image: &str) -> gpu
     use gpui_kit::IntoElement;
     if let Some(raster) = raster_icon_element(custom_image, size_px) {
         raster.into_any_element()
-    } else {
+    } else if !custom_svg.trim().is_empty() {
         brand_logo(size_px, custom_svg).into_any_element()
+    } else {
+        brand_icon_png(size_px).into_any_element()
     }
 }

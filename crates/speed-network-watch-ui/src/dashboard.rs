@@ -795,22 +795,16 @@ impl Render for DashboardView {
                     .py_3()
                     .border_b_1()
                     .border_color(rgb(p.border_soft))
-                    .child(
-                        div()
-                            .w(px(28.))
-                            .h(px(28.))
-                            .rounded_md()
-                            .bg(rgb(p.active_bg))
-                            .border_1()
-                            .border_color(rgb(p.accent))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_xs()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(p.accent))
-                            .child("↕"),
-                    )
+                    .child(crate::active_brand_logo(
+                        28.0,
+                        s.active_custom_theme()
+                            .map(|th| th.logo_svg.as_str())
+                            .unwrap_or(""),
+                        s.active_custom_theme()
+                            .map(|th| th.logo_image.as_str())
+                            .unwrap_or(""),
+                        cx,
+                    ))
                     .child(
                         div()
                             .flex()
