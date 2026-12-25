@@ -220,6 +220,15 @@ pub fn network_info() -> Result<NetworkInfoSnapshot, PlatformError> {
         local_ipv4: local_ipv4(),
         local_ipv6: None,
         primary_adapter,
+        adapter_description: None,
+        adapter_type: None,
+        mac_address: None,
+        mtu: None,
+        link_speed_mbps: None,
+        ipv4_prefix_len: None,
+        dns_suffix: None,
+        dhcp_enabled: None,
+        dhcp_server: None,
     })
 }
 

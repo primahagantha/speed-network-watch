@@ -250,6 +250,8 @@ pub struct DashboardView {
     dl_hover_idx: Option<usize>,
     ul_hover_idx: Option<usize>,
     usage_hover_idx: Option<usize>,
+    crash_expanded: bool,
+    netinfo_editing: bool,
     pub(crate) studio_tab: u8,
     pub(crate) studio_text_input: Entity<InputState>,
     pub(crate) studio_json_input: Entity<InputState>,
@@ -346,6 +348,8 @@ impl DashboardView {
             dl_hover_idx: None,
             ul_hover_idx: None,
             usage_hover_idx: None,
+            crash_expanded: false,
+            netinfo_editing: false,
             studio_tab: 0,
             studio_text_input,
             studio_json_input,
@@ -2623,6 +2627,36 @@ impl DashboardView {
                                     })
                                     .when(a.is_selected, |d| {
                                         d.child(badge(t(lang, "Dipantau", "Tracking"), p.tag_ok))
+                                    })
+                                    .when(a.is_up, |d| {
+                                        d.child(
+                                            div()
+                                                .font_family(NUMERIC_FONT)
+                                                .text_xs()
+                                                .text_color(rgb(p.download))
+                                                .child(format!(
+                                                    "↓ {}",
+                                                    format_speed(
+                                                        a.rx_bps,
+                                                        s.settings.widget.speed_unit,
+                                                        s.settings.widget.decimals
+                                                    )
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .font_family(NUMERIC_FONT)
+                                                .text_xs()
+                                                .text_color(rgb(p.upload))
+                                                .child(format!(
+                                                    "↑ {}",
+                                                    format_speed(
+                                                        a.tx_bps,
+                                                        s.settings.widget.speed_unit,
+                                                        s.settings.widget.decimals
+                                                    )
+                                                )),
+                                        )
                                     }),
                             )
                             .child(
@@ -2925,6 +2959,18 @@ impl DashboardView {
             .iter()
             .map(|(_, d, u)| d.saturating_add(*u))
             .sum();
+        let total_dl_days: u64 = s.usage_days.iter().map(|(_, d, _)| *d).sum();
+        let total_ul_days: u64 = s.usage_days.iter().map(|(_, _, u)| *u).sum();
+        let dl_share_pct = if used_month > 0 {
+            total_dl_days as f64 * 100.0 / used_month as f64
+        } else {
+            50.0
+        };
+        let peak_day = s
+            .usage_days
+            .iter()
+            .max_by_key(|(_, d, u)| d.saturating_add(*u))
+            .map(|(date, d, u)| (date.clone(), d.saturating_add(*u)));
         let avg_daily = used_month as f64 / s.usage_days.len().max(1) as f64;
         let forecast_30d = (avg_daily * 30.0) as u64;
 
@@ -3328,12 +3374,57 @@ impl DashboardView {
                                 p,
                                 t(lang, "Perkiraan 30 hari", "30-day estimate"),
                                 format_bytes_decimal(forecast_30d),
-                                format!(
-                                    "{} / {}",
-                                    format_bytes_decimal(avg_daily as u64),
-                                    t(lang, "hari", "day")
-                                ),
+                                match &peak_day {
+                                    Some((d, bytes)) => format!(
+                                        "{}: {} ({d})",
+                                        t(lang, "Puncak", "Peak"),
+                                        format_bytes_decimal(*bytes)
+                                    ),
+                                    None => format!(
+                                        "{} / {}",
+                                        format_bytes_decimal(avg_daily as u64),
+                                        t(lang, "hari", "day")
+                                    ),
+                                },
                             ))),
+                    )
+                    .child(
+                        card_shell(p)
+                            .flex_col()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .justify_between()
+                                    .items_center()
+                                    .text_xs()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(p.download))
+                                            .child(format!(
+                                                "↓ {} ({dl_share_pct:.0}%)",
+                                                format_bytes_decimal(total_dl_days)
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_color(rgb(p.text_muted))
+                                            .child(t(lang, "Rasio Unduh / Unggah", "Download / Upload Split")),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(p.upload))
+                                            .child(format!(
+                                                "↑ {} ({:.0}%)",
+                                                format_bytes_decimal(total_ul_days),
+                                                (100.0 - dl_share_pct).max(0.0)
+                                            )),
+                                    ),
+                            )
+                            .child(progress_bar(p.upload, p.download, dl_share_pct)),
                     ),
             )
             .child(body_card)
@@ -3342,14 +3433,14 @@ impl DashboardView {
                     .w_full()
                     .min_w_0()
                     .p_3()
-                    .rounded_sm()
-                    .bg(rgb(p.tag_info.bg))
-                    .border_1()
-                    .border_color(rgb(p.border_soft))
+                    .rounded_md()
+                    .bg(rgb(p.card_alt))
+                    .border_l_2()
+                    .border_color(rgb(p.accent))
                     .flex_col()
                     .gap_1()
                     .text_xs()
-                    .text_color(rgb(p.tag_info.fg))
+                    .text_color(rgb(p.text_muted))
                     .child(t(
                         lang,
                         "Info Windows: \"Total Windows\" diambil langsung dari kartu jaringan sejak PC dinyalakan.",
@@ -3412,6 +3503,19 @@ impl DashboardView {
         } else {
             0.0
         };
+        let remaining_bytes = dp.monthly_limit_bytes.saturating_sub(used_month);
+        let avg_daily_bytes = (used_month as f64 / s.usage_days.len().max(1) as f64) as u64;
+        let today_days = jiff::Timestamp::now().as_second().div_euclid(86_400);
+        let today_civil = speed_network_watch_core::dataplan::CivilDate::from_days(today_days);
+        let (_, cycle_end) =
+            speed_network_watch_core::dataplan::cycle_bounds(today_civil, dp.billing_day);
+        let days_left = today_civil.days_until(cycle_end).max(1) as u64;
+        let safe_daily_budget = if dp.monthly_limit_bytes > 0 {
+            remaining_bytes / days_left
+        } else {
+            0
+        };
+        let projected_cycle = avg_daily_bytes.saturating_mul(30);
 
         div()
             .flex_col()
@@ -3446,6 +3550,43 @@ impl DashboardView {
                         if pct >= 90.0 { p.danger } else { p.accent },
                         pct,
                     )))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_3()
+                            .child(div().flex_1().min_w(px(140.)).child(compact_metric_cell(
+                                p,
+                                t(lang, "Sisa kuota", "Remaining"),
+                                if dp.monthly_limit_bytes == 0 {
+                                    t(lang, "Tanpa batas", "Unlimited").to_owned()
+                                } else {
+                                    format_bytes_decimal(remaining_bytes)
+                                },
+                                format!("{days_left} {}", t(lang, "hari tersisa", "days left")),
+                            )))
+                            .child(div().flex_1().min_w(px(140.)).child(compact_metric_cell(
+                                p,
+                                t(lang, "Batas harian aman", "Safe daily budget"),
+                                if dp.monthly_limit_bytes == 0 {
+                                    "-".to_owned()
+                                } else {
+                                    format_bytes_decimal(safe_daily_budget)
+                                },
+                                t(lang, "per hari hingga reset", "per day until reset"),
+                            )))
+                            .child(div().flex_1().min_w(px(140.)).child(compact_metric_cell(
+                                p,
+                                t(lang, "Proyeksi 30 hari", "30-day projection"),
+                                format_bytes_decimal(projected_cycle),
+                                format!(
+                                    "{} / {}",
+                                    format_bytes_decimal(avg_daily_bytes),
+                                    t(lang, "hari", "day")
+                                ),
+                            ))),
+                    )
                     .child(kv_row(
                         p,
                         t(lang, "Terpakai / batas", "Used / limit"),
@@ -3538,15 +3679,31 @@ impl DashboardView {
                                     )
                                 },
                             ))
-                            .children(dp.thresholds_percent.iter().map(|t_pct| {
-                                div().child(badge(
-                                    format!("{t_pct}%"),
-                                    if dp.smart_alerts {
-                                        p.tag_info
-                                    } else {
-                                        p.tag_neutral
-                                    },
-                                ))
+                            .children([50u32, 75, 80, 90, 95, 100].into_iter().map(|t_pct| {
+                                let enabled = dp.thresholds_percent.contains(&t_pct);
+                                Button::new(("dp-thresh", t_pct as usize))
+                                    .outline()
+                                    .compact()
+                                    .when(enabled, |b| b.primary())
+                                    .label(format!("{t_pct}%"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let st = this.state.clone();
+                                        st.update(cx, |s, cx| {
+                                            s.update_settings(cx, |cfg| {
+                                                let list = &mut cfg.data_plan.thresholds_percent;
+                                                if let Some(pos) =
+                                                    list.iter().position(|&v| v == t_pct)
+                                                {
+                                                    if list.len() > 1 {
+                                                        list.remove(pos);
+                                                    }
+                                                } else {
+                                                    list.push(t_pct);
+                                                    list.sort_unstable();
+                                                }
+                                            });
+                                        });
+                                    }))
                             })),
                     ),
             )
@@ -4730,32 +4887,83 @@ impl DashboardView {
                 } else {
                     ni.dns_servers.join(", ")
                 };
+                let ipv4_label = match (&ni.local_ipv4, ni.ipv4_prefix_len) {
+                    (Some(ip), Some(pref)) => format!("{ip}/{pref}"),
+                    (Some(ip), None) => ip.clone(),
+                    _ => "-".to_owned(),
+                };
+                let link_label = ni
+                    .link_speed_mbps
+                    .map(|m| {
+                        if m >= 1_000 {
+                            format!("{:.1} Gbps", m as f64 / 1_000.0)
+                        } else {
+                            format!("{m} Mbps")
+                        }
+                    })
+                    .unwrap_or_else(|| "-".to_owned());
+                let dhcp_label = match ni.dhcp_enabled {
+                    Some(true) => t(lang, "Aktif (otomatis)", "Enabled (automatic)").to_owned(),
+                    Some(false) => t(lang, "Statis (manual)", "Static (manual)").to_owned(),
+                    None => "-".to_owned(),
+                };
                 let rows: Vec<(&str, String)> = vec![
                     (t(lang, "Nama komputer", "PC name"), ni.hostname.clone()),
-                    ("Windows", ni.os_description.clone()),
+                    (t(lang, "Sistem operasi", "OS"), ni.os_description.clone()),
                     (
                         t(lang, "Koneksi utama", "Main connection"),
                         ni.primary_adapter.clone().unwrap_or_else(|| "-".to_owned()),
                     ),
                     (
+                        t(lang, "Jenis adapter", "Adapter type"),
+                        ni.adapter_type.clone().unwrap_or_else(|| "-".to_owned()),
+                    ),
+                    (
+                        t(lang, "Perangkat keras", "Hardware"),
+                        ni.adapter_description
+                            .clone()
+                            .unwrap_or_else(|| "-".to_owned()),
+                    ),
+                    (t(lang, "Kecepatan tautan", "Link speed"), link_label),
+                    (
+                        "MTU",
+                        ni.mtu
+                            .map(|m| format!("{m} B"))
+                            .unwrap_or_else(|| "-".to_owned()),
+                    ),
+                    (
+                        t(lang, "Alamat fisik (MAC)", "MAC address"),
+                        ni.mac_address.clone().unwrap_or_else(|| "-".to_owned()),
+                    ),
+                    (
                         t(lang, "Alamat lokal (IPv4)", "Local address (IPv4)"),
-                        ni.local_ipv4.clone().unwrap_or_else(|| "-".to_owned()),
+                        ipv4_label,
                     ),
                     (
                         t(lang, "Alamat lokal (IPv6)", "Local address (IPv6)"),
                         ni.local_ipv6.clone().unwrap_or_else(|| "-".to_owned()),
                     ),
                     (
-                        t(lang, "Alamat router", "Router address"),
+                        t(lang, "Alamat router", "Router / Gateway"),
                         ni.default_gateway.clone().unwrap_or_else(|| "-".to_owned()),
                     ),
+                    ("DHCP", dhcp_label),
+                    (
+                        t(lang, "Server DHCP", "DHCP server"),
+                        ni.dhcp_server.clone().unwrap_or_else(|| "-".to_owned()),
+                    ),
                     ("Server DNS", dns_joined),
+                    (
+                        "DNS Suffix",
+                        ni.dns_suffix.clone().unwrap_or_else(|| "-".to_owned()),
+                    ),
                 ];
                 let copy_all_payload = rows
                     .iter()
                     .map(|(k, v)| format!("{k}: {v}"))
                     .collect::<Vec<_>>()
                     .join("\n");
+                let editing = self.netinfo_editing;
 
                 let row_els: Vec<AnyElement> = rows
                     .into_iter()
@@ -4832,6 +5040,21 @@ impl DashboardView {
                                 ),
                         )
                         .child(
+                            Button::new("edit-netinfo-btn")
+                                .outline()
+                                .when(editing, |b| b.primary())
+                                .compact()
+                                .label(if editing {
+                                    t(lang, "Tutup Edit", "Close Edit")
+                                } else {
+                                    t(lang, "Edit", "Edit")
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.netinfo_editing = !this.netinfo_editing;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
                             Button::new("refresh-netinfo")
                                 .primary()
                                 .compact()
@@ -4842,6 +5065,91 @@ impl DashboardView {
                                 })),
                         ),
                 )
+                .when(editing, |d| {
+                    d.child(
+                        div()
+                            .mt_3()
+                            .p_3()
+                            .rounded_md()
+                            .bg(rgb(p.card_alt))
+                            .border_l_2()
+                            .border_color(rgb(p.accent))
+                            .flex_col()
+                            .gap_2()
+                            .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
+                                lang,
+                                "Mengubah IPv4/DNS sistem membutuhkan izin Administrator Windows. Gunakan pintasan di bawah untuk mengedit langsung di Pengaturan OS dengan aman:",
+                                "Changing system IPv4/DNS requires Administrator rights. Use the shortcuts below to edit safely in OS Settings:",
+                            )))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("edit-os-ncpa")
+                                            .primary()
+                                            .compact()
+                                            .label(t(
+                                                lang,
+                                                "Properti Adapter (ncpa.cpl)",
+                                                "Adapter Properties (ncpa.cpl)",
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::OpenNetworkSettings(
+                                                        "ncpa".to_owned(),
+                                                    ),
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("edit-os-status")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Status Jaringan", "Network Status"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::OpenNetworkSettings(
+                                                        "status".to_owned(),
+                                                    ),
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("edit-os-wifi")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Pengaturan Wi-Fi", "Wi-Fi Settings"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::OpenNetworkSettings(
+                                                        "wifi".to_owned(),
+                                                    ),
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("edit-os-eth")
+                                            .outline()
+                                            .compact()
+                                            .label(t(
+                                                lang,
+                                                "Pengaturan Ethernet",
+                                                "Ethernet Settings",
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::OpenNetworkSettings(
+                                                        "ethernet".to_owned(),
+                                                    ),
+                                                );
+                                            })),
+                                    ),
+                            ),
+                    )
+                })
             }
             None => card_shell(p).child(div().text_sm().text_color(rgb(p.text_muted)).child(t(
                 lang,
@@ -6101,6 +6409,24 @@ impl DashboardView {
     ) -> impl IntoElement {
         let (elapsed, dl_bytes, ul_bytes) = self.sw_snapshot(s);
         let running = self.sw_running;
+        let avg_dl_bps = if elapsed.as_secs_f64() > 0.25 {
+            (dl_bytes as f64 / elapsed.as_secs_f64()).round() as u64
+        } else {
+            0
+        };
+        let avg_ul_bps = if elapsed.as_secs_f64() > 0.25 {
+            (ul_bytes as f64 / elapsed.as_secs_f64()).round() as u64
+        } else {
+            0
+        };
+        let summary_copy = format!(
+            "Speed Network Watch Stopwatch\nDuration: {}\nDownload: {} (avg {})\nUpload: {} (avg {})",
+            format_duration_hms(elapsed),
+            format_bytes_decimal(dl_bytes),
+            format_speed(avg_dl_bps, s.settings.widget.speed_unit, s.settings.widget.decimals),
+            format_bytes_decimal(ul_bytes),
+            format_speed(avg_ul_bps, s.settings.widget.speed_unit, s.settings.widget.decimals),
+        );
         let lap_rows: Vec<AnyElement> = self
             .laps
             .iter()
@@ -6187,21 +6513,46 @@ impl DashboardView {
                     )
                     .child(
                         div()
+                            .w_full()
+                            .max_w(px(560.))
                             .flex()
                             .flex_row()
-                            .gap_6()
-                            .font_family(NUMERIC_FONT)
-                            .text_sm()
-                            .child(
-                                div()
-                                    .text_color(rgb(p.download))
-                                    .child(format!("↓ {}", format_bytes_decimal(dl_bytes))),
-                            )
-                            .child(
-                                div()
-                                    .text_color(rgb(p.upload))
-                                    .child(format!("↑ {}", format_bytes_decimal(ul_bytes))),
-                            ),
+                            .flex_wrap()
+                            .gap_3()
+                            .child(div().flex_1().min_w(px(140.)).child(compact_metric_cell(
+                                p,
+                                t(lang, "Total Unduh", "Downloaded"),
+                                format_bytes_decimal(dl_bytes),
+                                format!(
+                                    "{} {}",
+                                    t(lang, "rata-rata", "avg"),
+                                    format_speed(
+                                        avg_dl_bps,
+                                        s.settings.widget.speed_unit,
+                                        s.settings.widget.decimals
+                                    )
+                                ),
+                            )))
+                            .child(div().flex_1().min_w(px(140.)).child(compact_metric_cell(
+                                p,
+                                t(lang, "Total Unggah", "Uploaded"),
+                                format_bytes_decimal(ul_bytes),
+                                format!(
+                                    "{} {}",
+                                    t(lang, "rata-rata", "avg"),
+                                    format_speed(
+                                        avg_ul_bps,
+                                        s.settings.widget.speed_unit,
+                                        s.settings.widget.decimals
+                                    )
+                                ),
+                            )))
+                            .child(div().flex_1().min_w(px(140.)).child(compact_metric_cell(
+                                p,
+                                t(lang, "Gabungan", "Combined"),
+                                format_bytes_decimal(dl_bytes.saturating_add(ul_bytes)),
+                                format!("{} {}", self.laps.len(), t(lang, "catatan", "laps")),
+                            ))),
                     )
                     .child(
                         div()
@@ -6245,6 +6596,19 @@ impl DashboardView {
                                         this.sw_reset();
                                         cx.notify();
                                     })),
+                            )
+                            .child(
+                                Button::new("sw-copy")
+                                    .outline()
+                                    .label(t(lang, "Salin Ringkasan", "Copy Summary"))
+                                    .disabled(elapsed.is_zero())
+                                    .on_click(
+                                        move |_ev: &ClickEvent, _w: &mut Window, cx: &mut App| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                summary_copy.clone(),
+                                            ));
+                                        },
+                                    ),
                             ),
                     ),
             )
@@ -7547,6 +7911,133 @@ impl DashboardView {
                         ))),
                 )
                 .child(
+                    div()
+                        .pt_3()
+                        .border_t_1()
+                        .border_color(rgb(p.border_soft))
+                        .flex_col()
+                        .gap_2()
+                        .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child(t(
+                            lang,
+                            "Profil Cepat (tema + bentuk + interval)",
+                            "Quick Profiles (skin + shape + interval)",
+                        )))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_2()
+                                .children(
+                                    speed_network_watch_core::v06::AppProfile::ALL
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, prof)| {
+                                            let active = st.active_profile == Some(*prof);
+                                            let pf = *prof;
+                                            Button::new(("quick-profile", i))
+                                                .outline()
+                                                .compact()
+                                                .when(active, |b| b.primary())
+                                                .label(pf.label())
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.state
+                                                        .read(cx)
+                                                        .send(UiCommand::ApplyProfile(pf));
+                                                }))
+                                        }),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .pt_3()
+                        .border_t_1()
+                        .border_color(rgb(p.border_soft))
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_3()
+                                .child(
+                                    Switch::new("alerts-enabled-switch")
+                                        .checked(st.alerts.enabled)
+                                        .on_change(cx.listener(|this, val: &bool, _, cx| {
+                                            let v = *val;
+                                            let state = this.state.clone();
+                                            state.update(cx, |s, cx| {
+                                                s.update_settings(cx, |cfg| {
+                                                    cfg.alerts.enabled = v
+                                                })
+                                            });
+                                        })),
+                                )
+                                .child(div().text_sm().child(t(
+                                    lang,
+                                    "Aktifkan peringatan ambang & anomali (RAM/ping/kecepatan)",
+                                    "Enable threshold & anomaly alerts (RAM/ping/speed)",
+                                ))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Button::new("import-geoip-btn")
+                                        .outline()
+                                        .compact()
+                                        .label(t(
+                                            lang,
+                                            "Impor GeoIP CSV Lokal...",
+                                            "Import Offline GeoIP CSV...",
+                                        ))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.state.read(cx).send(UiCommand::PickGeoIpFile);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("clear-conn-history-btn")
+                                        .outline()
+                                        .compact()
+                                        .label(format!(
+                                            "{} ({})",
+                                            t(lang, "Hapus Riwayat 24 Jam", "Clear 24h History"),
+                                            s.connection_history_count
+                                        ))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.state
+                                                .read(cx)
+                                                .send(UiCommand::ClearConnectionHistory);
+                                        })),
+                                )
+                                .when(st.alerts.webhook_enabled, |d| {
+                                    d.child(
+                                        Button::new("test-webhook-btn")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Uji Webhook", "Test Webhook"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state
+                                                    .read(cx)
+                                                    .send(UiCommand::TestAlertWebhook);
+                                            })),
+                                    )
+                                })
+                                .when(s.geoip_count > 0, |d| {
+                                    d.child(badge(
+                                        format!("GeoIP: {}", s.geoip_count),
+                                        p.tag_ok,
+                                    ))
+                                }),
+                        ),
+                )
+                .child(
                     div().pt_2().flex().flex_row().flex_wrap().gap_2().child(
                         Button::new("reset-monitor-settings")
                             .outline()
@@ -7667,8 +8158,23 @@ impl DashboardView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let url = "https://github.com/primahagantha/speed-network-watch".to_owned();
+        let crash_expanded = self.crash_expanded;
         let crash_section = s.last_crash.as_ref().map(|crash| {
             let excerpt_copy = crash.excerpt.clone();
+            let short_summary = crash
+                .excerpt
+                .lines()
+                .find(|l| l.starts_with("- Panic:"))
+                .or_else(|| crash.excerpt.lines().find(|l| l.starts_with("- Location:")))
+                .map(|l| l.trim_start_matches("- ").to_owned())
+                .unwrap_or_else(|| {
+                    t(
+                        lang,
+                        "Klik Lihat Detail untuk membaca catatan teknis.",
+                        "Click Show Details to view technical notes.",
+                    )
+                    .to_owned()
+                });
             card_shell(p)
                 .flex_col()
                 .gap_3()
@@ -7676,8 +8182,10 @@ impl DashboardView {
                     div()
                         .flex()
                         .flex_row()
+                        .flex_wrap()
                         .justify_between()
                         .items_center()
+                        .gap_2()
                         .child(
                             div()
                                 .text_sm()
@@ -7697,26 +8205,55 @@ impl DashboardView {
                         .text_color(rgb(p.text_muted))
                         .child(t(
                             lang,
-                            "Tidak paham isi error di bawah? Tidak masalah. Klik Kirim Laporan ke GitHub lalu pilih opsi 'Tidak tahu' pada formulir yang terbuka. Data pribadi sudah disamarkan.",
-                            "Not sure what the error below means? That is fine. Click Report on GitHub and pick 'Not sure' on the form. Personal details are already redacted.",
+                            "Tidak paham isi error di bawah? Tidak masalah. Klik Kirim Laporan lalu pilih 'Tidak tahu'. Data pribadi sudah disamarkan.",
+                            "Not sure what this error means? Click Report on GitHub and choose 'Not sure'. Personal details are already redacted.",
                         )),
                 )
-                .child(
-                    div()
-                        .p_3()
-                        .rounded_sm()
-                        .bg(rgb(p.card_alt))
-                        .font_family(NUMERIC_FONT)
-                        .text_xs()
-                        .text_color(rgb(p.text))
-                        .child(crash.excerpt.clone()),
-                )
+                .when(!crash_expanded, |d| {
+                    d.child(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .rounded_sm()
+                            .bg(rgb(p.card_alt))
+                            .font_family(NUMERIC_FONT)
+                            .text_xs()
+                            .text_color(rgb(p.text_muted))
+                            .child(short_summary),
+                    )
+                })
+                .when(crash_expanded, |d| {
+                    d.child(
+                        div()
+                            .p_3()
+                            .rounded_sm()
+                            .bg(rgb(p.card_alt))
+                            .font_family(NUMERIC_FONT)
+                            .text_xs()
+                            .text_color(rgb(p.text))
+                            .child(crash.excerpt.clone()),
+                    )
+                })
                 .child(
                     div()
                         .flex()
                         .flex_row()
                         .flex_wrap()
                         .gap_2()
+                        .child(
+                            Button::new("toggle-crash-details")
+                                .outline()
+                                .compact()
+                                .label(if crash_expanded {
+                                    t(lang, "Sembunyikan Detail", "Show Less")
+                                } else {
+                                    t(lang, "Lihat Detail", "Show More")
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.crash_expanded = !this.crash_expanded;
+                                    cx.notify();
+                                })),
+                        )
                         .child(
                             Button::new("report-crash-github")
                                 .primary()
@@ -7731,7 +8268,7 @@ impl DashboardView {
                             Button::new("copy-crash-report")
                                 .outline()
                                 .compact()
-                                .label(t(lang, "Salin Laporan", "Copy Report"))
+                                .label(t(lang, "Salin", "Copy"))
                                 .on_click(
                                     move |_ev: &ClickEvent, _w: &mut Window, cx: &mut App| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
@@ -7746,6 +8283,7 @@ impl DashboardView {
                                 .compact()
                                 .label(t(lang, "Hapus", "Delete"))
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    this.crash_expanded = false;
                                     let st = this.state.clone();
                                     st.update(cx, |s, _| s.send(UiCommand::ClearCrashReports));
                                 })),

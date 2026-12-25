@@ -664,6 +664,16 @@ pub struct AppSettings {
     pub monitoring: MonitoringSettings,
     pub data_plan: DataPlanSettings,
     pub privacy: PrivacySettings,
+    #[serde(default)]
+    pub alerts: crate::v06::AlertConfig,
+    #[serde(default)]
+    pub monitor_anchors: crate::v06::MultiMonitorAnchors,
+    #[serde(default)]
+    pub active_profile: Option<crate::v06::AppProfile>,
+    #[serde(default)]
+    pub geoip_path: Option<String>,
+    #[serde(default)]
+    pub connection_alias: String,
 }
 
 fn default_speedtest_source_id() -> String {
@@ -701,6 +711,11 @@ impl Default for AppSettings {
             monitoring: MonitoringSettings::default(),
             data_plan: DataPlanSettings::default(),
             privacy: PrivacySettings::default(),
+            alerts: crate::v06::AlertConfig::default(),
+            monitor_anchors: crate::v06::MultiMonitorAnchors::default(),
+            active_profile: None,
+            geoip_path: None,
+            connection_alias: String::new(),
         }
     }
 }
@@ -733,6 +748,10 @@ impl AppSettings {
         w.sparkline_points = w.sparkline_points.clamp(10, 300);
         w.fade.delay_seconds = w.fade.delay_seconds.clamp(5, 600);
         w.fade.dim_opacity_percent = w.fade.dim_opacity_percent.clamp(5, 95);
+        self.alerts.sanitize();
+        if self.connection_alias.len() > 64 {
+            self.connection_alias.truncate(64);
+        }
         if w.font_family.trim().is_empty() {
             w.font_family = "Segoe UI".to_owned();
         }

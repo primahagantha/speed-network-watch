@@ -1,4 +1,4 @@
-//! Native OS file-picker dialog for custom PNG/WebP/SVG icons.
+//! Native OS file-picker dialogs for custom PNG/WebP/SVG icons and local GeoIP CSV files.
 //!
 //! Always invoke from a background worker thread, never the GPUI UI thread, so OS modal message
 //! loops cannot re-enter GPUI's `RefCell<App>`.
@@ -10,35 +10,53 @@ use crate::facade::PlatformError;
 /// Opens a native file dialog filtered to `.png`, `.webp`, and `.svg` icons.
 /// Returns `Ok(None)` when the user cancels.
 pub fn pick_icon_file() -> Result<Option<PathBuf>, PlatformError> {
+    pick_file_with_filter(
+        "Icon Files (*.png;*.webp;*.svg)\0*.png;*.webp;*.svg\0All Files (*.*)\0*.*\0\0",
+        "Select custom icon (PNG/WebP <= 64 KB, SVG <= 16 KB)",
+        "*.png *.webp *.svg",
+    )
+}
+
+/// Opens a native file dialog filtered to local IPv4 GeoIP CSV files.
+pub fn pick_geoip_file() -> Result<Option<PathBuf>, PlatformError> {
+    pick_file_with_filter(
+        "GeoIP CSV (*.csv;*.txt)\0*.csv;*.txt\0All Files (*.*)\0*.*\0\0",
+        "Select offline IPv4 GeoIP CSV file",
+        "*.csv *.txt",
+    )
+}
+
+fn pick_file_with_filter(
+    win_filter: &str,
+    title: &str,
+    linux_glob: &str,
+) -> Result<Option<PathBuf>, PlatformError> {
     #[cfg(windows)]
     {
-        pick_icon_file_windows()
+        let _ = linux_glob;
+        pick_file_windows(win_filter, title)
     }
     #[cfg(target_os = "linux")]
     {
-        pick_icon_file_linux()
+        let _ = win_filter;
+        pick_file_linux(title, linux_glob)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
+        let _ = (win_filter, title, linux_glob);
         Err(PlatformError::UnsupportedOs)
     }
 }
 
 #[cfg(windows)]
-fn pick_icon_file_windows() -> Result<Option<PathBuf>, PlatformError> {
+fn pick_file_windows(win_filter: &str, title_str: &str) -> Result<Option<PathBuf>, PlatformError> {
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
 
-    // Double-NUL terminated UTF-16 filter pairs.
-    let filter: Vec<u16> =
-        "Icon Files (*.png;*.webp;*.svg)\0*.png;*.webp;*.svg\0All Files (*.*)\0*.*\0\0"
-            .encode_utf16()
-            .collect();
-    let title: Vec<u16> = "Select custom icon (PNG/WebP <= 64 KB, SVG <= 16 KB)\0"
-        .encode_utf16()
-        .collect();
+    let filter: Vec<u16> = win_filter.encode_utf16().collect();
+    let title: Vec<u16> = title_str.encode_utf16().chain(std::iter::once(0)).collect();
     let mut path_buf = vec![0u16; 1024];
 
     let mut ofn = OPENFILENAMEW {
@@ -70,27 +88,20 @@ fn pick_icon_file_windows() -> Result<Option<PathBuf>, PlatformError> {
 }
 
 #[cfg(target_os = "linux")]
-fn pick_icon_file_linux() -> Result<Option<PathBuf>, PlatformError> {
+fn pick_file_linux(title: &str, linux_glob: &str) -> Result<Option<PathBuf>, PlatformError> {
     use std::process::Command;
 
-    let attempts: &[(&str, &[&str])] = &[
-        (
-            "zenity",
-            &[
-                "--file-selection",
-                "--title=Select custom icon",
-                "--file-filter=Icons | *.png *.webp *.svg",
-            ],
-        ),
-        (
-            "kdialog",
-            &["--getopenfilename", ".", "*.png *.webp *.svg|Icon files"],
-        ),
+    let title_arg = format!("--title={title}");
+    let filter_arg = format!("--file-filter=Files | {linux_glob}");
+    let kfilter = format!("{linux_glob}|Supported files");
+    let attempts: &[(&str, Vec<&str>)] = &[
+        ("zenity", vec!["--file-selection", &title_arg, &filter_arg]),
+        ("kdialog", vec!["--getopenfilename", ".", &kfilter]),
     ];
 
     let mut found_tool = false;
     for (bin, args) in attempts {
-        match Command::new(bin).args(*args).output() {
+        match Command::new(bin).args(args).output() {
             Ok(out) => {
                 found_tool = true;
                 if out.status.success() {

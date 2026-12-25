@@ -47,6 +47,24 @@ pub struct NetworkInfoSnapshot {
     pub local_ipv6: Option<String>,
     #[serde(default)]
     pub primary_adapter: Option<String>,
+    #[serde(default)]
+    pub adapter_description: Option<String>,
+    #[serde(default)]
+    pub adapter_type: Option<String>,
+    #[serde(default)]
+    pub mac_address: Option<String>,
+    #[serde(default)]
+    pub mtu: Option<u32>,
+    #[serde(default)]
+    pub link_speed_mbps: Option<u64>,
+    #[serde(default)]
+    pub ipv4_prefix_len: Option<u8>,
+    #[serde(default)]
+    pub dns_suffix: Option<String>,
+    #[serde(default)]
+    pub dhcp_enabled: Option<bool>,
+    #[serde(default)]
+    pub dhcp_server: Option<String>,
 }
 
 /// Live Wi-Fi association summary queried via WLAN AutoConfig (`wlanapi.dll`).

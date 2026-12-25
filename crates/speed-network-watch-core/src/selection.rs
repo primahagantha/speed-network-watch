@@ -73,7 +73,12 @@ pub fn resolve_selection(
         }
         AdapterMode::Manual => {
             if let Some(wanted) = &config.manual_adapter_id {
-                if eligible.iter().any(|a| &a.id == wanted) {
+                // Honor an explicit user pick for any live non-loopback interface (e.g. Wi-Fi while
+                // Ethernet holds the default route, or a specific VPN/virtual adapter).
+                if adapters
+                    .iter()
+                    .any(|a| &a.id == wanted && a.is_up && a.kind != AdapterKind::Loopback)
+                {
                     return SelectionResult {
                         selected_ids: vec![wanted.clone()],
                         mode_used: AdapterMode::Manual,
@@ -190,6 +195,38 @@ mod tests {
         assert_eq!(out.selected_ids, vec!["wifi"]);
         assert!(out.fell_back);
         assert_eq!(out.mode_used, AdapterMode::Auto);
+    }
+
+    #[test]
+    fn manual_explicit_selection_tracks_wifi_even_when_ethernet_is_default() {
+        let list = vec![
+            nic("eth", AdapterKind::Ethernet, true, true),
+            nic("wifi", AdapterKind::WiFi, true, false),
+            nic("vpn", AdapterKind::Vpn, true, false),
+        ];
+        let out_wifi = resolve_selection(
+            &AdapterSelectionConfig {
+                mode: AdapterMode::Manual,
+                manual_adapter_id: Some("wifi".to_owned()),
+                ..Default::default()
+            },
+            &list,
+        );
+        assert_eq!(out_wifi.selected_ids, vec!["wifi"]);
+        assert!(!out_wifi.fell_back);
+        assert_eq!(out_wifi.mode_used, AdapterMode::Manual);
+
+        let out_vpn = resolve_selection(
+            &AdapterSelectionConfig {
+                mode: AdapterMode::Manual,
+                manual_adapter_id: Some("vpn".to_owned()),
+                exclude_vpn: true,
+                ..Default::default()
+            },
+            &list,
+        );
+        assert_eq!(out_vpn.selected_ids, vec!["vpn"]);
+        assert!(!out_vpn.fell_back);
     }
 
     #[test]

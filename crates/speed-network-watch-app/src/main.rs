@@ -196,6 +196,7 @@ fn main() -> anyhow::Result<()> {
         | UiCommand::CheckForUpdates
         | UiCommand::ClearCustomIcon(_)
         | UiCommand::ApplyThemeIconPack(_)
+        | UiCommand::ApplyProfile(_)
         | UiCommand::QuitApplication => {
             let _ = shell_tx.try_send(cmd);
         }
@@ -491,9 +492,54 @@ fn main() -> anyhow::Result<()> {
                                 ..
                             }
                         );
+                        let market_applied = matches!(&evt, RuntimeEvent::MarketAssetApplied { .. });
+                        let market_info = match &evt {
+                            RuntimeEvent::MarketAssetApplied {
+                                is_theme,
+                                asset_id,
+                                ..
+                            } => Some((*is_theme, asset_id.clone())),
+                            _ => None,
+                        };
                         state_pump.update(cx, |st, _| apply_event(st, evt));
                         if reapply_picked_theme {
                             reapply_custom_skin = true;
+                        }
+                        if let Some((is_theme, asset_id)) = market_info {
+                            if is_theme {
+                                let custom = state_pump.update(cx, |st, cx| {
+                                    st.settings.app_skin = AppSkin::Custom;
+                                    st.settings.custom_theme_id = Some(asset_id.clone());
+                                    let found = st
+                                        .custom_themes
+                                        .iter()
+                                        .find(|t| t.id == asset_id)
+                                        .cloned();
+                                    cx.notify();
+                                    found
+                                });
+                                apply_skin(AppSkin::Custom, custom.as_ref(), None, cx);
+                            } else {
+                                let (w, h, corner, radius) = state_pump.update(cx, |st, cx| {
+                                    st.settings.widget.layout = WidgetLayout::Custom;
+                                    st.settings.widget.custom_shape_id = Some(asset_id.clone());
+                                    let geo = resolve_widget_geometry(st);
+                                    cx.notify();
+                                    geo
+                                });
+                                win_ops.push(Win32Op::ResizeAndRegion {
+                                    w,
+                                    h,
+                                    corner,
+                                    custom_radius_px: radius,
+                                });
+                                last_layout = WidgetLayout::Custom;
+                                last_custom_shape_id = Some(asset_id);
+                                last_custom_radius = radius;
+                            }
+                        }
+                        if market_applied {
+                            force_notify = true;
                         }
                         if rescan_after_location {
                             runtime_shell.lock().handle_command(UiCommand::ScanNearbyWifi);
@@ -1042,6 +1088,48 @@ fn main() -> anyhow::Result<()> {
                                 if let Some(t) = applied_theme {
                                     apply_skin(AppSkin::Custom, Some(&t), None, cx);
                                 }
+                            }
+                            UiCommand::ApplyProfile(profile) => {
+                                let (skin, custom, w, h, corner, radius, lay, sc, sp, sys, hdr, sh_id) =
+                                    state_pump.update(cx, |st, cx| {
+                                        st.update_settings(cx, |s| profile.apply_to(s));
+                                        let custom = active_custom_theme(st);
+                                        let (w, h, corner, radius) = resolve_widget_geometry(st);
+                                        let wc = &st.settings.widget;
+                                        let out = (
+                                            st.settings.app_skin,
+                                            custom,
+                                            w,
+                                            h,
+                                            corner,
+                                            radius,
+                                            wc.layout,
+                                            wc.scale_percent.clamp(70, 150),
+                                            wc.sparkline,
+                                            wc.show_sys_metrics,
+                                            wc.show_header,
+                                            wc.custom_shape_id.clone(),
+                                        );
+                                        st.set_banner(
+                                            BannerKind::Info,
+                                            format!("Profil aktif: {}", profile.label()),
+                                        );
+                                        out
+                                    });
+                                apply_skin(skin, custom.as_ref(), None, cx);
+                                win_ops.push(Win32Op::ResizeAndRegion {
+                                    w,
+                                    h,
+                                    corner,
+                                    custom_radius_px: radius,
+                                });
+                                last_layout = lay;
+                                last_scale = sc;
+                                last_sparkline = sp;
+                                last_show_sys = sys;
+                                last_show_header = hdr;
+                                last_custom_shape_id = sh_id;
+                                last_custom_radius = radius;
                             }
                             UiCommand::QuitApplication => {
                                 state_pump.update(cx, |st, _| {
@@ -1622,6 +1710,38 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
         RuntimeEvent::CrashReportsCleared => {
             st.last_crash = None;
             st.set_banner(BannerKind::Info, "Laporan kendala lokal berhasil dihapus.");
+        }
+        RuntimeEvent::MarketAssetApplied {
+            is_theme,
+            asset_id,
+            name,
+        } => {
+            if is_theme {
+                st.settings.app_skin = AppSkin::Custom;
+                st.settings.custom_theme_id = Some(asset_id);
+            } else {
+                st.settings.widget.layout = WidgetLayout::Custom;
+                st.settings.widget.custom_shape_id = Some(asset_id);
+            }
+            st.set_banner(
+                BannerKind::Info,
+                format!("'{name}' berhasil dipasang dan langsung aktif."),
+            );
+        }
+        RuntimeEvent::GeoIpLoaded { count, path } => {
+            st.geoip_count = count;
+            st.settings.geoip_path = Some(path);
+            st.set_banner(
+                BannerKind::Info,
+                format!("GeoIP offline dimuat: {count} rentang IPv4."),
+            );
+        }
+        RuntimeEvent::ConnectionHistoryCount(count) => {
+            st.connection_history_count = count;
+        }
+        RuntimeEvent::AlertFired(msg) => {
+            st.last_alert = Some(msg.clone());
+            st.set_banner(BannerKind::Warning, msg);
         }
         RuntimeEvent::Banner { text, is_error } => {
             st.set_banner(

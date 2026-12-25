@@ -156,6 +156,11 @@ pub enum UiCommand {
     PickCustomIcon(IconTarget),
     ClearCustomIcon(IconTarget),
     ApplyThemeIconPack(String),
+    ApplyProfile(speed_network_watch_core::v06::AppProfile),
+    OpenNetworkSettings(String),
+    PickGeoIpFile,
+    TestAlertWebhook,
+    ClearConnectionHistory,
 }
 
 /// Type-erased sender so `ui` crate stays free of channel-library and runtime dependencies.

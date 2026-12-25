@@ -51,6 +51,26 @@ struct AdapterRouteDetails {
     default_gateway: Option<String>,
     local_ipv6: Option<String>,
     primary_adapter: Option<String>,
+    adapter_description: Option<String>,
+    adapter_type: Option<String>,
+    mac_address: Option<String>,
+    mtu: Option<u32>,
+    link_speed_mbps: Option<u64>,
+    ipv4_prefix_len: Option<u8>,
+    dns_suffix: Option<String>,
+    dhcp_server: Option<String>,
+}
+
+fn if_type_label(if_type: u32) -> &'static str {
+    match if_type {
+        6 => "Ethernet (IEEE 802.3)",
+        71 => "Wi-Fi (IEEE 802.11)",
+        24 => "Loopback",
+        53 => "Virtual / Proprietary",
+        131 => "Tunnel / VPN",
+        144 | 243 | 244 => "Cellular / WWAN",
+        _ => "Network Adapter",
+    }
 }
 
 fn wide_ptr_to_string(ptr: *const u16) -> Option<String> {
@@ -79,6 +99,14 @@ fn adapter_route_details() -> AdapterRouteDetails {
         default_gateway: None,
         local_ipv6: None,
         primary_adapter: None,
+        adapter_description: None,
+        adapter_type: None,
+        mac_address: None,
+        mtu: None,
+        link_speed_mbps: None,
+        ipv4_prefix_len: None,
+        dns_suffix: None,
+        dhcp_server: None,
     };
     let mut size: u32 = 15_000;
     let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
@@ -132,6 +160,43 @@ fn adapter_route_details() -> AdapterRouteDetails {
                             if !ip.is_unspecified() {
                                 out.default_gateway = Some(ip.to_string());
                                 out.primary_adapter = wide_ptr_to_string(adapter.FriendlyName.0);
+                                out.adapter_description = wide_ptr_to_string(adapter.Description.0);
+                                out.adapter_type = Some(if_type_label(adapter.IfType).to_owned());
+                                let mac_len = (adapter.PhysicalAddressLength as usize)
+                                    .min(adapter.PhysicalAddress.len());
+                                if mac_len > 0 {
+                                    out.mac_address = Some(
+                                        adapter.PhysicalAddress[..mac_len]
+                                            .iter()
+                                            .map(|b| format!("{b:02X}"))
+                                            .collect::<Vec<_>>()
+                                            .join(":"),
+                                    );
+                                }
+                                if adapter.Mtu > 0 && adapter.Mtu != u32::MAX {
+                                    out.mtu = Some(adapter.Mtu);
+                                }
+                                let spd = adapter.ReceiveLinkSpeed.max(adapter.TransmitLinkSpeed);
+                                if spd > 0 && spd < u64::MAX / 2 {
+                                    out.link_speed_mbps = Some(spd / 1_000_000);
+                                }
+                                out.dns_suffix = wide_ptr_to_string(adapter.DnsSuffix.0);
+                                if !adapter.Dhcpv4Server.lpSockaddr.is_null()
+                                    && adapter.Dhcpv4Server.iSockaddrLength >= 8
+                                {
+                                    let dhcp_sock =
+                                        adapter.Dhcpv4Server.lpSockaddr as *const SOCKADDR_IN;
+                                    if (*dhcp_sock).sin_family.0 == AF_INET_U16 {
+                                        let db = std::slice::from_raw_parts(
+                                            (adapter.Dhcpv4Server.lpSockaddr as *const u8).add(4),
+                                            4,
+                                        );
+                                        let dip = Ipv4Addr::new(db[0], db[1], db[2], db[3]);
+                                        if !dip.is_unspecified() {
+                                            out.dhcp_server = Some(dip.to_string());
+                                        }
+                                    }
+                                }
                             }
                         }
                         gw = g.Next;
@@ -157,6 +222,14 @@ fn adapter_route_details() -> AdapterRouteDetails {
                                     out.local_ipv6 = Some(v6.to_string());
                                 }
                             }
+                        } else if out.ipv4_prefix_len.is_none()
+                            && !u.Address.lpSockaddr.is_null()
+                            && u.Address.iSockaddrLength >= 8
+                            && (*(u.Address.lpSockaddr as *const SOCKADDR_IN)).sin_family.0
+                                == AF_INET_U16
+                            && u.OnLinkPrefixLength <= 32
+                        {
+                            out.ipv4_prefix_len = Some(u.OnLinkPrefixLength);
                         }
                         uni = u.Next;
                         usteps += 1;
@@ -230,6 +303,7 @@ pub fn query_network_info() -> Result<NetworkInfoSnapshot, PlatformError> {
     }
 
     let details = adapter_route_details();
+    let dhcp_enabled = details.dhcp_server.as_ref().map(|_| true);
     Ok(NetworkInfoSnapshot {
         hostname,
         os_description: sysinfo::System::long_os_version().unwrap_or_else(|_| "Windows".to_owned()),
@@ -238,6 +312,15 @@ pub fn query_network_info() -> Result<NetworkInfoSnapshot, PlatformError> {
         local_ipv4: local_ipv4_via_route_probe(),
         local_ipv6: details.local_ipv6,
         primary_adapter: details.primary_adapter,
+        adapter_description: details.adapter_description,
+        adapter_type: details.adapter_type,
+        mac_address: details.mac_address,
+        mtu: details.mtu,
+        link_speed_mbps: details.link_speed_mbps,
+        ipv4_prefix_len: details.ipv4_prefix_len,
+        dns_suffix: details.dns_suffix,
+        dhcp_enabled,
+        dhcp_server: details.dhcp_server,
     })
 }
 

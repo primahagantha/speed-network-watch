@@ -27,5 +27,6 @@ pub mod speedtest;
 pub mod speedtest_servers;
 pub mod stats;
 pub mod units;
+pub mod v06;
 pub mod wifi_analyzer;
 pub mod wifi_qr;

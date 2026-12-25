@@ -158,6 +158,17 @@ pub enum RuntimeEvent {
         is_svg: bool,
         summary: String,
     },
+    MarketAssetApplied {
+        is_theme: bool,
+        asset_id: String,
+        name: String,
+    },
+    GeoIpLoaded {
+        count: usize,
+        path: String,
+    },
+    ConnectionHistoryCount(usize),
+    AlertFired(String),
     Banner {
         text: String,
         is_error: bool,
@@ -180,6 +191,7 @@ pub struct AppRuntime {
     settings: Arc<Mutex<AppSettings>>,
     test_history: Arc<Mutex<TestHistory>>,
     outage_log: Arc<Mutex<OutageLog>>,
+    conn_history: Arc<Mutex<speed_network_watch_core::v06::ConnectionHistory>>,
     known_lan_macs: Arc<Mutex<std::collections::HashSet<String>>>,
     active_cancel: Arc<Mutex<Option<CancellationToken>>>,
     watching_processes: Arc<AtomicBool>,
@@ -213,6 +225,11 @@ impl AppRuntime {
         let outage_log = Arc::new(Mutex::new(OutageLog::load_from_file(
             &config_dir.join(OUTAGES_FILE),
         )));
+        let conn_history_path = config_dir.join("history").join("connection-history.json");
+        let initial_conn_history: speed_network_watch_core::v06::ConnectionHistory =
+            speed_network_watch_services::atomic_io::load_json_with_backup(&conn_history_path)
+                .unwrap_or_default();
+        let conn_history = Arc::new(Mutex::new(initial_conn_history));
         let known_lan_macs = Arc::new(Mutex::new(std::collections::HashSet::new()));
         let active_cancel = Arc::new(Mutex::new(None));
         let watching_processes = Arc::new(AtomicBool::new(false));
@@ -260,6 +277,7 @@ impl AppRuntime {
             settings,
             test_history,
             outage_log,
+            conn_history,
             known_lan_macs,
             active_cancel,
             watching_processes,
@@ -414,6 +432,11 @@ impl AppRuntime {
             }
             UiCommand::RefreshConnections => {
                 let tx = self.events_tx.clone();
+                let history_path = self
+                    .config_dir
+                    .join("history")
+                    .join("connection-history.json");
+                let conn_hist = Arc::clone(&self.conn_history);
                 thread::spawn(move || {
                     let mut rows =
                         speed_network_watch_platform::active_connections().unwrap_or_default();
@@ -431,6 +454,28 @@ impl AppRuntime {
                             .then_with(|| a.local_port.cmp(&b.local_port))
                     });
                     rows.truncate(250);
+                    let remotes: Vec<String> = rows
+                        .iter()
+                        .filter_map(|r| {
+                            if r.remote_addr.is_empty() {
+                                None
+                            } else {
+                                Some(format!("{}:{}", r.remote_addr, r.remote_port))
+                            }
+                        })
+                        .collect();
+                    let ts_secs = jiff::Timestamp::now().as_second().max(0) as u64;
+                    let count = {
+                        let mut h = conn_hist.lock();
+                        h.record(ts_secs, rows.len(), remotes);
+                        let _ =
+                            speed_network_watch_services::atomic_io::atomic_write_json_with_backup(
+                                &history_path,
+                                &*h,
+                            );
+                        h.len()
+                    };
+                    let _ = tx.try_send(RuntimeEvent::ConnectionHistoryCount(count));
                     let _ = tx.try_send(RuntimeEvent::ConnectionsUpdated(rows));
                 });
             }
@@ -1054,7 +1099,100 @@ impl AppRuntime {
             | UiCommand::CopyLocalIp
             | UiCommand::ClearCustomIcon(_)
             | UiCommand::ApplyThemeIconPack(_)
+            | UiCommand::ApplyProfile(_)
             | UiCommand::QuitApplication => {}
+            UiCommand::OpenNetworkSettings(kind) => {
+                let target = match kind.as_str() {
+                    "ncpa" => "ncpa.cpl",
+                    "wifi" => "ms-settings:network-wifi",
+                    "ethernet" => "ms-settings:network-ethernet",
+                    _ => "ms-settings:network-status",
+                };
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    if let Err(err) = speed_network_watch_platform::open_folder_or_url(target) {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: format!("Gagal membuka pengaturan jaringan: {err}"),
+                            is_error: true,
+                        });
+                    }
+                });
+            }
+            UiCommand::PickGeoIpFile => {
+                let tx = self.events_tx.clone();
+                let cfg_slot = Arc::clone(&self.settings);
+                let config_dir = self.config_dir.clone();
+                thread::spawn(
+                    move || match speed_network_watch_platform::pick_geoip_file() {
+                        Ok(None) => {}
+                        Ok(Some(path)) => match fs::read_to_string(&path) {
+                            Ok(text) => {
+                                let table =
+                                    speed_network_watch_core::v06::GeoIpTable::from_csv(&text);
+                                let count = table.len();
+                                let path_str = path.display().to_string();
+                                let mut cfg = cfg_slot.lock().clone();
+                                cfg.geoip_path = Some(path_str.clone());
+                                let _ = settings_store::save_to_dir(&config_dir, &cfg);
+                                *cfg_slot.lock() = cfg;
+                                let _ = tx.try_send(RuntimeEvent::GeoIpLoaded {
+                                    count,
+                                    path: path_str,
+                                });
+                            }
+                            Err(err) => {
+                                let _ = tx.try_send(RuntimeEvent::Banner {
+                                    text: format!("Gagal membaca file GeoIP: {err}"),
+                                    is_error: true,
+                                });
+                            }
+                        },
+                        Err(err) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Pemilih file GeoIP gagal: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    },
+                );
+            }
+            UiCommand::TestAlertWebhook => {
+                let url = self.settings.lock().alerts.webhook_url.clone();
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    match send_alert_webhook(&url, "test", "Speed Network Watch test alert") {
+                        Ok(()) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: "Webhook uji coba berhasil dikirim.".to_owned(),
+                                is_error: false,
+                            });
+                        }
+                        Err(err) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Webhook gagal: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    }
+                });
+            }
+            UiCommand::ClearConnectionHistory => {
+                let path = self
+                    .config_dir
+                    .join("history")
+                    .join("connection-history.json");
+                *self.conn_history.lock() =
+                    speed_network_watch_core::v06::ConnectionHistory::default();
+                let _ = fs::remove_file(&path);
+                let _ = fs::remove_file(path.with_extension("json.bak"));
+                let _ = self
+                    .events_tx
+                    .try_send(RuntimeEvent::ConnectionHistoryCount(0));
+                let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                    text: "Riwayat koneksi 24 jam dihapus.".to_owned(),
+                    is_error: false,
+                });
+            }
         }
     }
 
@@ -1217,6 +1355,7 @@ impl AppRuntime {
         let tx = self.events_tx.clone();
         let name = entry.name.clone();
         let current = self.settings.lock().clone();
+        let settings_slot = Arc::clone(&self.settings);
         thread::spawn(move || {
             let res = if is_theme {
                 entry.validated_theme().and_then(|mut theme| {
@@ -1251,11 +1390,17 @@ impl AppRuntime {
                         cfg.widget.custom_shape_id = Some(asset_id.clone());
                     }
                     let _ = settings_store::save_to_dir(&config_dir, &cfg);
+                    *settings_slot.lock() = cfg;
                     let (shapes, themes, errors) = load_custom_assets(&config_dir);
                     let _ = tx.try_send(RuntimeEvent::CustomAssetsLoaded {
                         shapes,
                         themes,
                         errors,
+                    });
+                    let _ = tx.try_send(RuntimeEvent::MarketAssetApplied {
+                        is_theme,
+                        asset_id,
+                        name: name.clone(),
                     });
                     let _ = tx.try_send(RuntimeEvent::Banner {
                         text: format!(
@@ -1483,6 +1628,10 @@ fn spawn_sampler(
             let mut plan = DataPlanUsage::new(initial_day, initial_billing);
             let mut last_selected: Vec<String> = Vec::new();
             let mut last_persist = Instant::now();
+            let mut prev_adapter_bytes: std::collections::HashMap<String, (u64, u64)> =
+                std::collections::HashMap::new();
+            let mut prev_sample_at: Option<Instant> = None;
+            let mut alert_eval = speed_network_watch_core::v06::AlertEvaluator::default();
 
             while !stop.load(Ordering::Relaxed) {
                 let current_seq = clear_usage_seq.load(Ordering::Acquire);
@@ -1569,12 +1718,57 @@ fn spawn_sampler(
                         last_persist = Instant::now();
                     }
 
+                    let now_inst = Instant::now();
+                    let elapsed_secs = prev_sample_at
+                        .map(|t| now_inst.duration_since(t).as_secs_f64())
+                        .unwrap_or(0.0);
+                    let mut adapter_rates: std::collections::HashMap<String, (u64, u64)> =
+                        std::collections::HashMap::with_capacity(outcome.adapters.len());
+                    for a in &outcome.adapters {
+                        if let Some(&(prx, ptx)) = prev_adapter_bytes.get(&a.id) {
+                            if elapsed_secs > 0.05 {
+                                let rx_bps = ((a.rx_bytes.saturating_sub(prx)) as f64
+                                    / elapsed_secs)
+                                    .round() as u64;
+                                let tx_bps = ((a.tx_bytes.saturating_sub(ptx)) as f64
+                                    / elapsed_secs)
+                                    .round() as u64;
+                                adapter_rates.insert(a.id.clone(), (rx_bps, tx_bps));
+                            }
+                        }
+                        prev_adapter_bytes.insert(a.id.clone(), (a.rx_bytes, a.tx_bytes));
+                    }
+                    prev_sample_at = Some(now_inst);
+
+                    if current_settings.alerts.enabled {
+                        let sample = speed_network_watch_core::v06::AlertSample {
+                            now_secs: jiff::Timestamp::now().as_second().max(0) as u64,
+                            download_bps: outcome.sample.download_bps,
+                            ping_ms: None,
+                            packet_loss_pct: None,
+                            ram_pct: None,
+                            gpu_pct: None,
+                        };
+                        for ev in alert_eval.evaluate(&current_settings.alerts, &sample) {
+                            let _ = tx.try_send(RuntimeEvent::AlertFired(ev.message.clone()));
+                            if current_settings.alerts.webhook_enabled {
+                                let wh_url = current_settings.alerts.webhook_url.clone();
+                                let kind = ev.kind;
+                                let msg = ev.message;
+                                thread::spawn(move || {
+                                    let _ = send_alert_webhook(&wh_url, &kind, &msg);
+                                });
+                            }
+                        }
+                    }
+
                     let evt = build_tick_event(
                         &outcome,
                         interval_ms,
                         &tracker,
                         crossed.into_iter().last(),
                         on_battery,
+                        &adapter_rates,
                     );
                     let _ = tx.try_send(evt);
                 }
@@ -1689,23 +1883,29 @@ fn build_tick_event(
     tracker: &UsageTracker,
     quota_alert_percent: Option<u32>,
     on_battery: Option<bool>,
+    adapter_rates: &std::collections::HashMap<String, (u64, u64)>,
 ) -> RuntimeEvent {
     let adapters: Vec<AdapterRow> = outcome
         .adapters
         .iter()
-        .map(|a| AdapterRow {
-            id: a.id.clone(),
-            index: a.index,
-            name: a.name.clone(),
-            description: a.description.clone(),
-            kind_label: a.kind.label().to_owned(),
-            is_up: a.is_up,
-            link_mbps: a.link_speed_bps / 1_000_000,
-            rx_bytes: a.rx_bytes,
-            tx_bytes: a.tx_bytes,
-            mac: a.mac.clone().unwrap_or_else(|| "-".to_owned()),
-            is_default_route: a.is_default_route,
-            is_selected: outcome.selection.selected_ids.contains(&a.id),
+        .map(|a| {
+            let (rx_bps, tx_bps) = adapter_rates.get(&a.id).copied().unwrap_or((0, 0));
+            AdapterRow {
+                id: a.id.clone(),
+                index: a.index,
+                name: a.name.clone(),
+                description: a.description.clone(),
+                kind_label: a.kind.label().to_owned(),
+                is_up: a.is_up,
+                link_mbps: a.link_speed_bps / 1_000_000,
+                rx_bytes: a.rx_bytes,
+                tx_bytes: a.tx_bytes,
+                rx_bps,
+                tx_bps,
+                mac: a.mac.clone().unwrap_or_else(|| "-".to_owned()),
+                is_default_route: a.is_default_route,
+                is_selected: outcome.selection.selected_ids.contains(&a.id),
+            }
         })
         .collect();
 
@@ -2392,6 +2592,15 @@ fn collect_network_and_wifi() -> RuntimeEvent {
             local_ipv4: ni.local_ipv4,
             local_ipv6: ni.local_ipv6,
             primary_adapter: ni.primary_adapter,
+            adapter_description: ni.adapter_description,
+            adapter_type: ni.adapter_type,
+            mac_address: ni.mac_address,
+            mtu: ni.mtu,
+            link_speed_mbps: ni.link_speed_mbps,
+            ipv4_prefix_len: ni.ipv4_prefix_len,
+            dns_suffix: ni.dns_suffix,
+            dhcp_enabled: ni.dhcp_enabled,
+            dhcp_server: ni.dhcp_server,
         });
     let (wifi, wifi_note) = match speed_network_watch_platform::wifi_status() {
         Ok(list) => {
@@ -2491,6 +2700,41 @@ fn write_export_report(dir: &Path, history: &[SpeedTestResult]) -> Result<PathBu
     }
     fs::write(&path, out)?;
     Ok(path)
+}
+
+/// Sends an opt-in user-configured alert JSON payload over HTTP(S) without credentials.
+fn send_alert_webhook(raw_url: &str, kind: &str, message: &str) -> Result<(), String> {
+    let url =
+        speed_network_watch_core::v06::validate_webhook_url(raw_url).map_err(|e| e.to_owned())?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let body = serde_json::json!({
+        "app": "speed-network-watch",
+        "version": env!("CARGO_PKG_VERSION"),
+        "kind": kind,
+        "message": message,
+        "ts_ms": jiff::Timestamp::now().as_millisecond(),
+    })
+    .to_string();
+    rt.block_on(async move {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {}", resp.status()));
+        }
+        Ok(())
+    })
 }
 
 /// Reads and validates a user-picked PNG/WebP (<= 64 KB, 16..=512 px) or SVG (<= 16 KB) icon.

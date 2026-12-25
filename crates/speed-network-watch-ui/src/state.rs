@@ -42,6 +42,8 @@ pub struct AdapterRow {
     pub link_mbps: u64,
     pub rx_bytes: u64,
     pub tx_bytes: u64,
+    pub rx_bps: u64,
+    pub tx_bps: u64,
     pub mac: String,
     pub is_default_route: bool,
     pub is_selected: bool,
@@ -78,6 +80,15 @@ pub struct NetworkInfoView {
     pub local_ipv4: Option<String>,
     pub local_ipv6: Option<String>,
     pub primary_adapter: Option<String>,
+    pub adapter_description: Option<String>,
+    pub adapter_type: Option<String>,
+    pub mac_address: Option<String>,
+    pub mtu: Option<u32>,
+    pub link_speed_mbps: Option<u64>,
+    pub ipv4_prefix_len: Option<u8>,
+    pub dns_suffix: Option<String>,
+    pub dhcp_enabled: Option<bool>,
+    pub dhcp_server: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -228,6 +239,9 @@ pub struct AppState {
     pub editor_shape_id: Option<String>,
     pub editor_theme_id: Option<String>,
     pub pending_nav: Option<crate::events::NavTarget>,
+    pub geoip_count: usize,
+    pub connection_history_count: usize,
+    pub last_alert: Option<String>,
     command_sink: CommandSink,
 }
 
@@ -310,6 +324,9 @@ impl AppState {
             editor_shape_id: None,
             editor_theme_id: None,
             pending_nav: None,
+            geoip_count: 0,
+            connection_history_count: 0,
+            last_alert: None,
             command_sink,
         }
     }
