@@ -54,17 +54,19 @@ Theme: make everyday monitoring proactive and complete custom icon workflows ins
 - **Shipped:** Desktop Studio custom icon file picker (`GetOpenFileNameW` / `zenity` / `kdialog`), 5 curated monochrome SVG icon packs, topmost ~480 ms re-assertion polish, `--status-json` NDJSON pipe (`--interval-ms`), Quick Profiles (`Gaming`, `Work`, `Battery Saver`, `Streaming`, `Minimal`), threshold alerts core + opt-in webhook validator (download threshold live in sampler), offline GeoIP CSV importer, atomic 24h connection history ring buffer, multi-monitor anchor model in `core`, live per-adapter speeds, Connection Details + OS **Edit** shortcuts, redesigned Usage/Data Plan/Stopwatch pages, Market instant-apply fix, `ShellExecuteW` crash fix, and collapsible crash report.
 - **Rolling into v0.6.1 / v0.7.0:** feed RAM/ping/loss/GPU metrics into `AlertEvaluator`, display offline GeoIP country codes inline in Active Connections, and wire `MultiMonitorAnchors` topology keys inside `app/src/win32.rs`.
 
-### v0.7.0: Continuous Diagnostics, Power Tools & Smarter Market
+### v0.7.0: Continuous Diagnostics, Power Tools & Smarter Market (KISS Plan)
 
-Theme: match PingPlotter-style troubleshooting depth and streamline community sharing.
+Theme: match PingPlotter, Sniffnet, NetWorx, TrafficMonitor, and GlassWire strengths with simple, non-Admin, zero-driver tools (no kernel drivers, no cloud accounts, no SNMPv3/IPFIX).
 
-- **Continuous Hop-by-Hop Latency Graph (Traceroute Timeline):** plot min/avg/loss per hop over time to pinpoint whether spikes occur on Wi-Fi, local router, ISP edge, or target host.
-- **Scheduled Outage & Low-Data Speed Tests (opt-in):** optional background ping or capped speed test interval (e.g., every 30 min) producing ISP-ready reliability CSV/Markdown reports.
+- **Offline GeoIP & Local IP Blocklist CSV (Sniffnet-inspired):** display inline country codes from imported local GeoIP CSV inside Active Connections, plus an optional local IP/CIDR blocklist CSV to flag suspicious remote endpoints (zero packet capture).
+- **Continuous Hop-by-Hop Traceroute Loop & ISP Report (PingPlotter-inspired):** periodically re-run ICMP TTL `1..20`, track min/avg/max/loss + sparkline per hop over time, and export ISP-ready CSV/Markdown reliability reports.
+- **Full AlertEvaluator & Opt-in Scheduled Ping (NetWorx-inspired):** feed `ping_ms`, `packet_loss_pct`, `ram_pct`, and `gpu_pct` into the existing `AlertEvaluator` alongside `download_bps`, plus optional low-data background ping/speed checks.
+- **Multi-Monitor Widget Anchors Wiring (TrafficMonitor-inspired):** connect existing `MultiMonitorAnchors` topology keys directly inside `app/src/win32.rs` so unplugging external monitors never strands the widget off-screen.
+- **Firewall Rule Export Helper (GlassWire-inspired, copy-only, no Admin):** generate reviewable Windows Firewall (`New-NetFirewallRule`) or Linux `nftables`/`ufw` commands for any remote IP/process shown in Active Connections. Speed Network Watch itself stays non-elevated.
 - **Wi-Fi Roaming & Signal History Log:** track BSSID transitions, link-speed drops, and RSSI fluctuations over hours to spot dead zones and mesh handoff bugs.
-- **Firewall Rule Export Helper (no Admin):** generate reviewable Windows Firewall (`New-NetFirewallRule`) or Linux `nftables`/`ufw` commands for any remote IP/process shown in Active Connections. Speed Network Watch itself stays non-elevated.
-- **Studio v3 Upgrades:** multi-select bounding box drag, snap-to-element smart guides, copy/paste element JSON, animated preview toggle (simulating live network bursts), and one-click contrast repair per failing token.
-- **Community Market v2:** author pages, schema-version compatibility tags, curated icon-pack category alongside themes & shapes, "Open in Studio" remix flow, and automated CI validation for PRs touching `community/catalog.json`.
-- **In-App Crash & Log Wizard:** guided 3-step plain-language report builder with `"Tidak tahu / Not sure"` defaults, automatic environment summary (OS version, app version, GPU renderer), and one-click redacted preview before opening GitHub.
+- **Studio v3 & Community Market v2 (staged carefully under KISS):** snap-to-element smart guides, copy/paste element JSON, one-click contrast repair, author pages, icon-pack category, and automated CI checks on `community/catalog.json` PRs.
+- **In-App Crash & Log Wizard:** guided 3-step plain-language report builder with `"Tidak tahu / Not sure"` defaults, automatic environment summary, and one-click redacted preview before opening GitHub.
+- **Native Markdown Release Notes (already landed on `master` ahead of v0.7.0):** pure-GPUI Markdown renderer in the About update card (`headings`, `pipe tables`, `blockquotes`, `bullets`, `bold`, `code`, repo-scoped links).
 
 ### v0.8.0: Trust, Distribution & Enterprise-Friendly Portability
 

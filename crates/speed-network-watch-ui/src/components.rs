@@ -216,6 +216,7 @@ pub fn section_header(
     subtitle: impl Into<gpui_kit::SharedString>,
 ) -> Div {
     div()
+        .flex()
         .flex_col()
         .gap_1()
         .mb_1()

@@ -165,6 +165,23 @@ pub fn t<'a>(lang: Language, id: &'a str, en: &'a str) -> &'a str {
     }
 }
 
+/// Renders the official full-color brand icon (`assets/icon.png`), cached once per process.
+pub fn brand_icon_png(size_px: f32) -> gpui_kit::Img {
+    use gpui_kit::{img, px, Image, ImageFormat, ImageSource, Styled};
+    use std::sync::{Arc, OnceLock};
+    static ICON: OnceLock<Arc<Image>> = OnceLock::new();
+    let image = ICON.get_or_init(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../../../assets/icon.png").to_vec(),
+        ))
+    });
+    img(ImageSource::Image(image.clone()))
+        .size(px(size_px))
+        .rounded(px(size_px * 0.22))
+        .flex_shrink_0()
+}
+
 /// Official brand logo SVG element (`assets/logo.svg`), or a validated theme `logo_svg` override.
 pub fn brand_logo(size_px: f32, custom_svg: &str) -> gpui_kit::Svg {
     use gpui_kit::{px, Styled};

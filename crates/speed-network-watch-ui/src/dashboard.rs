@@ -8176,8 +8176,12 @@ impl DashboardView {
                     .to_owned()
                 });
             card_shell(p)
+                .w_full()
+                .min_w_0()
+                .p_5()
+                .flex()
                 .flex_col()
-                .gap_3()
+                .gap_4()
                 .child(
                     div()
                         .flex()
@@ -8302,9 +8306,12 @@ impl DashboardView {
                 card_shell(p)
                     .w_full()
                     .min_w_0()
-                    .border_color(rgb(p.tag_info.fg))
+                    .p_5()
+                    .border_l_2()
+                    .border_color(rgb(p.accent))
+                    .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap_4()
                     .child(
                         div()
                             .flex()
@@ -8468,9 +8475,12 @@ impl DashboardView {
         };
 
         div()
+            .w_full()
+            .min_w_0()
+            .flex()
             .flex_col()
             .gap_5()
-            .max_w(px(860.))
+            .pb_6()
             .child(section_header(
                 p,
                 text(lang, StrKey::NavAbout),
@@ -8482,96 +8492,113 @@ impl DashboardView {
             ))
             .child(
                 card_shell(p)
-                    .p_5()
+                    .w_full()
+                    .min_w_0()
+                    .p_6()
+                    .flex()
                     .flex_col()
-                    .gap_4()
+                    .gap_5()
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_row()
+                            .flex_wrap()
+                            .justify_between()
                             .items_center()
                             .gap_4()
-                            .child(crate::brand_logo(48.0, ""))
                             .child(
                                 div()
-                                    .flex_col()
-                                    .gap_1()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_4()
+                                    .child(crate::brand_icon_png(52.0))
                                     .child(
                                         div()
-                                            .text_xl()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(rgb(p.text))
-                                            .child(format!(
-                                                "Speed Network Watch v{}",
-                                                env!("CARGO_PKG_VERSION")
-                                            )),
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .text_xl()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(rgb(p.text))
+                                                    .child(format!(
+                                                        "Speed Network Watch v{}",
+                                                        env!("CARGO_PKG_VERSION")
+                                                    )),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(rgb(p.text_muted))
+                                                    .child(format!(
+                                                        "{}  ·  {}",
+                                                        text(lang, StrKey::AppTagline),
+                                                        t(
+                                                            lang,
+                                                            "Windows & Linux · Rust + GPUI",
+                                                            "Windows & Linux · Rust + GPUI"
+                                                        )
+                                                    )),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("check-updates-btn")
+                                            .primary()
+                                            .compact()
+                                            .disabled(s.update_checking)
+                                            .label(if s.update_checking {
+                                                t(lang, "Memeriksa...", "Checking...")
+                                            } else {
+                                                t(lang, "Cek Pembaruan", "Check for Updates")
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let st = this.state.clone();
+                                                st.update(cx, |s, _| {
+                                                    s.update_checking = true;
+                                                    s.send(UiCommand::CheckForUpdates);
+                                                });
+                                            })),
                                     )
                                     .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(rgb(p.text_muted))
-                                            .child(format!(
-                                                "{}  ·  {}",
-                                                text(lang, StrKey::AppTagline),
-                                                t(
-                                                    lang,
-                                                    "Windows & Linux · Rust + GPUI",
-                                                    "Windows & Linux · Rust + GPUI"
-                                                )
-                                            )),
+                                        Button::new("open-repo-url")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Repositori GitHub", "GitHub Repository"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let st = this.state.clone();
+                                                st.update(cx, |s, _| {
+                                                    s.send(UiCommand::OpenRepoUrl)
+                                                });
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("report-bug-github")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Laporkan Masalah", "Report a Problem"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let st = this.state.clone();
+                                                st.update(cx, |s, _| {
+                                                    s.send(UiCommand::ReportCrashToGitHub)
+                                                });
+                                            })),
                                     ),
                             ),
                     )
                     .child(
                         div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                Button::new("check-updates-btn")
-                                    .primary()
-                                    .compact()
-                                    .disabled(s.update_checking)
-                                    .label(if s.update_checking {
-                                        t(lang, "Memeriksa...", "Checking...")
-                                    } else {
-                                        t(lang, "Cek Pembaruan", "Check for Updates")
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let st = this.state.clone();
-                                        st.update(cx, |s, _| {
-                                            s.update_checking = true;
-                                            s.send(UiCommand::CheckForUpdates);
-                                        });
-                                    })),
-                            )
-                            .child(
-                                Button::new("open-repo-url")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Repositori GitHub", "GitHub Repository"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let st = this.state.clone();
-                                        st.update(cx, |s, _| s.send(UiCommand::OpenRepoUrl));
-                                    })),
-                            )
-                            .child(
-                                Button::new("report-bug-github")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Laporkan Masalah", "Report a Problem"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let st = this.state.clone();
-                                        st.update(cx, |s, _| {
-                                            s.send(UiCommand::ReportCrashToGitHub)
-                                        });
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .pt_3()
+                            .pt_4()
                             .border_t_1()
                             .border_color(rgb(p.border_soft))
                             .flex()
@@ -8603,165 +8630,219 @@ impl DashboardView {
             .children(crash_section)
             .child(
                 div()
-                    .px_1()
-                    .flex_col()
-                    .gap_3()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_5()
                     .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(p.text))
-                            .child(t(lang, "Mengapa Proyek Ini Dibangun", "Why This Exists")),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(p.text_muted))
-                            .child(t(
-                                lang,
-                                "Banyak pemantau kecepatan jaringan mengunci tampilan di balik langganan, menyisipkan runtime browser berat, meminta hak Administrator, atau menggandakan angka saat VPN aktif. Speed Network Watch dibuat sebagai satu biner native Rust + GPUI yang ringan, bebas iklan, dan jujur pada batas sistem operasi.",
-                                "Most bandwidth meters lock layouts behind subscriptions, ship heavy embedded browsers, require Administrator rights, or double-count traffic behind VPNs. Speed Network Watch exists as one lightweight native Rust + GPUI binary that stays open, quiet, and honest about OS limits.",
-                            )),
-                    )
-                    .child(
-                        div()
-                            .pt_2()
+                        card_shell(p)
+                            .flex_1()
+                            .min_w(px(320.))
+                            .p_6()
                             .flex()
                             .flex_col()
-                            .gap_2()
-                            .child(bullet(
-                                p,
-                                t(
-                                    lang,
-                                    "Tanpa pelacakan, tanpa akun, dan tanpa langganan.",
-                                    "No telemetry, no accounts, and no subscriptions.",
-                                ),
-                            ))
-                            .child(bullet(
-                                p,
-                                t(
-                                    lang,
-                                    "Riwayat pemakaian dan catatan aktivitas hanya tersimpan lokal di perangkat Anda.",
-                                    "Usage history and activity logs remain strictly on your device.",
-                                ),
-                            ))
-                            .child(bullet(
-                                p,
-                                t(
-                                    lang,
-                                    "Laporan kendala hanya dikirim bila Anda sendiri membuka GitHub.",
-                                    "Crash reports never leave your machine unless you open GitHub.",
-                                ),
-                            )),
-                    ),
-            )
-            .child(
-                div()
-                    .pt_4()
-                    .border_t_1()
-                    .border_color(rgb(p.border_soft))
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(p.text))
-                            .child(t(lang, "Tautan & Kontributor", "Links & Contributors")),
+                            .gap_4()
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(p.text))
+                                    .child(t(
+                                        lang,
+                                        "Mengapa Proyek Ini Dibangun",
+                                        "Why This Exists",
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(p.text_muted))
+                                    .child(t(
+                                        lang,
+                                        "Banyak pemantau kecepatan jaringan mengunci tampilan di balik langganan, menyisipkan runtime browser berat, meminta hak Administrator, atau menggandakan angka saat VPN aktif. Speed Network Watch dibuat sebagai satu biner native Rust + GPUI yang ringan, bebas iklan, dan jujur pada batas sistem operasi.",
+                                        "Most bandwidth meters lock layouts behind subscriptions, ship heavy embedded browsers, require Administrator rights, or double-count traffic behind VPNs. Speed Network Watch exists as one lightweight native Rust + GPUI binary that stays open, quiet, and honest about OS limits.",
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_2()
+                                    .pt_1()
+                                    .child(bullet(
+                                        p,
+                                        t(
+                                            lang,
+                                            "Tanpa pelacakan, tanpa akun, dan tanpa langganan.",
+                                            "No telemetry, no accounts, and no subscriptions.",
+                                        ),
+                                    ))
+                                    .child(bullet(
+                                        p,
+                                        t(
+                                            lang,
+                                            "Riwayat pemakaian dan catatan aktivitas tersimpan lokal di perangkat Anda.",
+                                            "Usage history and activity logs stay strictly on your device.",
+                                        ),
+                                    ))
+                                    .child(bullet(
+                                        p,
+                                        t(
+                                            lang,
+                                            "Laporan kendala hanya dikirim bila Anda sendiri membuka GitHub.",
+                                            "Crash reports never leave your machine unless you open GitHub.",
+                                        ),
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .pt_3()
+                                    .border_t_1()
+                                    .border_color(rgb(p.border_soft))
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(badge("Rust 1.85+", p.tag_neutral))
+                                    .child(badge("GPUI Kit 1.1", p.tag_neutral))
+                                    .child(badge("MIT OR Apache-2.0", p.tag_info))
+                                    .child(badge(
+                                        t(lang, "Tanpa Admin", "No Admin"),
+                                        p.tag_ok,
+                                    )),
+                            ),
                     )
                     .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(p.text_muted))
-                            .child(t(
-                                lang,
-                                "Terima kasih kepada setiap kontributor kode, tema, terjemahan, dokumentasi, dan laporan bug.",
-                                "Thanks to everyone contributing code, themes, translations, documentation, and bug reports.",
-                            )),
-                    )
-                    .child(
-                        div()
+                        card_shell(p)
+                            .flex_1()
+                            .min_w(px(320.))
+                            .p_6()
                             .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_2()
+                            .flex_col()
+                            .gap_4()
                             .child(
-                                Button::new("about-author-profile")
-                                    .outline()
-                                    .compact()
-                                    .label("@primahagantha")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.read(cx).send(UiCommand::OpenAuthorProfile);
-                                    })),
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(p.text))
+                                    .child(t(
+                                        lang,
+                                        "Tautan & Kontributor",
+                                        "Links & Contributors",
+                                    )),
                             )
                             .child(
-                                Button::new("about-open-website")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Dokumentasi Web", "Web Docs"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.read(cx).send(UiCommand::OpenWebsiteUrl(
-                                            "https://primahagantha.github.io/speed-network-watch/"
-                                                .to_owned(),
-                                        ));
-                                    })),
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(p.text_muted))
+                                    .child(t(
+                                        lang,
+                                        "Terima kasih kepada setiap kontributor kode, tema, terjemahan, dokumentasi, dan laporan bug. Gunakan tautan di bawah untuk menjelajahi proyek atau ikut berkontribusi.",
+                                        "Thanks to everyone contributing code, themes, translations, documentation, and bug reports. Use the links below to explore the project or get involved.",
+                                    )),
                             )
                             .child(
-                                Button::new("about-open-community")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Komunitas & Market", "Community & Market"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.on_nav_clicked(Page::Community, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("about-contributors")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Kontributor", "Contributors"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.read(cx).send(UiCommand::OpenCommunityUrl(
-                                            "https://github.com/primahagantha/speed-network-watch/graphs/contributors"
-                                                .to_owned(),
-                                        ));
-                                    })),
-                            )
-                            .child(
-                                Button::new("about-changelog")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Catatan Rilis", "Changelog"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.read(cx).send(UiCommand::OpenCommunityUrl(
-                                            "https://github.com/primahagantha/speed-network-watch/blob/master/CHANGELOG.md"
-                                                .to_owned(),
-                                        ));
-                                    })),
-                            )
-                            .child(
-                                Button::new("about-contributing")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Berkontribusi", "Contribute"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.read(cx).send(UiCommand::OpenCommunityUrl(
-                                            "https://github.com/primahagantha/speed-network-watch/blob/master/CONTRIBUTING.md"
-                                                .to_owned(),
-                                        ));
-                                    })),
-                            )
-                            .child(
-                                Button::new("copy-repo-url")
-                                    .outline()
-                                    .compact()
-                                    .label(t(lang, "Salin URL", "Copy URL"))
-                                    .on_click(
-                                        move |_ev: &ClickEvent, _w: &mut Window, cx: &mut App| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                url.clone(),
-                                            ));
-                                        },
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("about-author-profile")
+                                            .outline()
+                                            .compact()
+                                            .label("@primahagantha")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state
+                                                    .read(cx)
+                                                    .send(UiCommand::OpenAuthorProfile);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("about-open-website")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Dokumentasi Web", "Web Docs"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::OpenWebsiteUrl(
+                                                        "https://primahagantha.github.io/speed-network-watch/"
+                                                            .to_owned(),
+                                                    ),
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("about-open-community")
+                                            .outline()
+                                            .compact()
+                                            .label(t(
+                                                lang,
+                                                "Komunitas & Market",
+                                                "Community & Market",
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.on_nav_clicked(Page::Community, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("about-contributors")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Kontributor", "Contributors"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::OpenCommunityUrl(
+                                                        "https://github.com/primahagantha/speed-network-watch/graphs/contributors"
+                                                            .to_owned(),
+                                                    ),
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("about-changelog")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Catatan Rilis", "Changelog"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::OpenCommunityUrl(
+                                                        "https://github.com/primahagantha/speed-network-watch/blob/master/CHANGELOG.md"
+                                                            .to_owned(),
+                                                    ),
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("about-contributing")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Berkontribusi", "Contribute"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::OpenCommunityUrl(
+                                                        "https://github.com/primahagantha/speed-network-watch/blob/master/CONTRIBUTING.md"
+                                                            .to_owned(),
+                                                    ),
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("copy-repo-url")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Salin URL", "Copy URL"))
+                                            .on_click(
+                                                move |_ev: &ClickEvent,
+                                                      _w: &mut Window,
+                                                      cx: &mut App| {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(url.clone()),
+                                                    );
+                                                },
+                                            ),
                                     ),
                             ),
                     ),
