@@ -17,6 +17,7 @@ pub mod community;
 pub mod components;
 pub mod dashboard;
 pub mod events;
+pub mod markdown;
 pub mod state;
 pub mod studio;
 pub mod theme;

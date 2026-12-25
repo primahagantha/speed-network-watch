@@ -8347,11 +8347,9 @@ impl DashboardView {
                         d.child(
                             div()
                                 .p_3()
-                                .rounded_sm()
+                                .rounded_md()
                                 .bg(rgb(p.card_alt))
-                                .text_xs()
-                                .text_color(rgb(p.text))
-                                .child(notes),
+                                .child(crate::markdown::render_markdown(p, &notes, s)),
                         )
                     })
                     .when(!info.asset_names.is_empty(), |d| {
