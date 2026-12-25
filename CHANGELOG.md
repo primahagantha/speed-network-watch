@@ -8,6 +8,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+> **"Meter, no matter."** This release completes the v0.7.0 KISS diagnostics wave, unifies custom fonts and PNG/WebP/SVG icons across all 34 widget shapes and app chrome, adds event-driven Win32 topmost z-order protection, fixes 131 missing flex-column spacing rules, and adds six competitor-inspired everyday tools with zero drivers and zero Admin.
+
+### Download
+
+| Platform | Download | Signing / Notes |
+| :--- | :--- | :--- |
+| Windows x64 - Installer | [Setup EXE](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.0/SpeedNetworkWatch-Setup-0.7.0-windows-x64.exe) | Unsigned: SmartScreen may warn, choose **More info -> Run anyway** |
+| Windows x64 - Portable | [ZIP](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.0/SpeedNetworkWatch-v0.7.0-windows-x64.zip) | Unsigned, no install, no Admin |
+| Windows x64 - Standalone | [EXE](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.0/SpeedNetworkWatch-v0.7.0-windows-x64-standalone.exe) | Unsigned, single binary |
+| Linux x64 - AppImage | [AppImage](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.0/SpeedNetworkWatch-v0.7.0-linux-x64.AppImage) | Not code-signed |
+| Linux x64 - Debian/Ubuntu | [deb](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.0/SpeedNetworkWatch-v0.7.0-linux-x64.deb) | Not code-signed |
+| Linux x64 - Portable | [tar.gz](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.0/SpeedNetworkWatch-v0.7.0-linux-x64.tar.gz) | Extract and run |
+| Linux x64 - Standalone | [binary](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.0/speed-network-watch-linux-x64) | Single executable |
+| Integrity | [SHA256SUMS.txt](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.0/SHA256SUMS.txt) | Verify checksums before running unsigned builds |
+
+### Highlights
+- **Event-Driven Topmost Widget (Windows)**: `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` + 120 ms follow-up timer + `SWP_ASYNCWINDOWPOS` + `WS_EX_TOOLWINDOW` keeps the widget cleanly above newly opened apps and the taskbar without stealing focus or flickering.
+- **Unified Fonts & Custom Icons (All 34 Shapes & App Chrome)**: choose UI and numeric/mono system font presets, weight (`W400-W800`), padding (`4-16 px`), 5 icon packs, custom PNG/WebP/SVG icons for download/upload/logo, and customizable double-click / middle-click widget actions.
+- **KISS Diagnostics Suite**: offline GeoIP `CC` + local IP/CIDR blocklist CSV, copy-only firewall rule commands (`New-NetFirewallRule` / `ufw`), continuous 15 s traceroute loop + ISP CSV/Markdown report, Wi-Fi roaming & RSSI drop history, opt-in scheduled background ping, and full `AlertEvaluator` wiring.
+- **Competitor-Inspired Extras (`core/v07_extras`, `ui/panels_v07`)**: TCP/UDP/IPv4/IPv6 + Top Countries/Hosts summary bar, plain-language `id`/`en` port & process glossary, Download ETA Calculator (`1-100 GB`) & billing cycle countdown, Voice/Gaming `MOS` grade (`A-F`) + bandwidth spike detector, and guided 3-step Crash & Log Wizard.
+- **Spacing, Brand Logo & Update Markdown Polish**: fixed 131 missing `.flex()` calls on `.flex_col()` containers, added bottom-right resize grip clearance, replaced placeholder sidebar/About logos with the official full-color app icon (`assets/icon.png`), and added pure-GPUI Markdown rendering for update release notes.
+
+### Added
+- `core/v07`, `ui/dashboard`, `app/runtime` - offline IP/CIDR blocklist CSV matching, copy-only firewall block rule generator (zero Admin), continuous traceroute ring buffer + CSV/Markdown ISP report export, full `AlertEvaluator` (`download_bps`, `ram_pct`, `gpu_pct`, `ping_ms`, `packet_loss_pct`), and `MultiMonitorAnchors` topology wiring (`win32::monitor_topology_key`).
+- `core/v07_extras`, `ui/panels_v07` - system font presets (`UI_FONT_PRESETS`, `NUMERIC_FONT_PRESETS`), bilingual port/process glossary, connection protocol/country/host summary bar, `MOS` Voice/Gaming grade (`A-F`), bandwidth spike detector, Download ETA Calculator, Wi-Fi roaming log, opt-in scheduled ping, and 3-step Crash & Log Wizard (`Not sure` default).
+- `ui/markdown` - pure-GPUI Markdown renderer in the About update card supporting headings, pipe tables, blockquotes, bullets, bold text, inline code, and repo-scoped links.
+- `ui/community`, `ui/studio`, `scripts/validate-catalog.py` - Market v2 author filter strip, built-in 5-icon-pack strip, CI parity/schema validator on `community/catalog.json` vs `website/catalog.json`, Studio v3 `Copy/Paste Element JSON`, 1-click `Auto Fix Contrast` AA, and `Snap to Guides`.
+
+### Fixed
+- **Floating widget buried behind new apps or taskbar** - added event-driven `EVENT_SYSTEM_FOREGROUND` hook in `tray.rs`, preserved `HWND_TOPMOST` during drag/resize/region/click-through updates, removed false-positive `QUNS_BUSY` fullscreen hiding, ignored maximized/shell Win11 windows, and switched restores to `SW_SHOWNOACTIVATE`.
+- **131 `.flex_col()` containers collapsed `gap_*` to `0 px`** - added explicit `.flex()` across `community.rs`, `components.rs`, `dashboard.rs`, `studio.rs`, and `widget.rs`, plus resize grip clearance next to `RAM %`.
+- **Sidebar & About brand icon showed placeholder / invisible SVG** - replaced the orange `"↕"` box in the sidebar, About hero, and `brand_logo_any` fallback with full-color `assets/icon.png` (honoring custom user/theme logos when set).
+
 ## [0.6.0] - 2026-12-25
 
 > **"Meter, no matter."** This release hardens desktop stability, finishes the first proactive monitoring wave, adds native custom icon pickers and 5 built-in icon packs, upgrades Connection Details and Usage/Data Plan/Stopwatch, and polishes the web portal with Modern Web Guidance.

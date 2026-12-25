@@ -143,5 +143,5 @@ Each change line states the **action** (*Added / Updated / Fixed / Deleted / Doc
 To preview the notes locally before opening a PR:
 
 ```bash
-python3 scripts/generate-release-notes.py v0.6.0 /tmp/release-notes.md
+python3 scripts/generate-release-notes.py v0.7.0 /tmp/release-notes.md
 ```

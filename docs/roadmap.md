@@ -1,6 +1,6 @@
 # Competitive Landscape, SEO Strategy, and Roadmap (v0.6.0 to v1.0.0)
 
-Last updated: 2026-12-25 (baseline: Speed Network Watch `v0.6.0`).
+Last updated: 2026-12-25 (baseline: Speed Network Watch `v0.7.0`).
 
 This document maps competing desktop network monitors and status-bar tools, defines our SEO and GEO (Generative Engine Optimization) positioning, and plans concrete releases from `v0.6.0` through `v1.0.0` without breaking our core rules: single native Rust binary, zero telemetry, zero paywalls, and no mandatory Administrator privileges.
 
@@ -54,19 +54,11 @@ Theme: make everyday monitoring proactive and complete custom icon workflows ins
 - **Shipped:** Desktop Studio custom icon file picker (`GetOpenFileNameW` / `zenity` / `kdialog`), 5 curated monochrome SVG icon packs, topmost ~480 ms re-assertion polish, `--status-json` NDJSON pipe (`--interval-ms`), Quick Profiles (`Gaming`, `Work`, `Battery Saver`, `Streaming`, `Minimal`), threshold alerts core + opt-in webhook validator (download threshold live in sampler), offline GeoIP CSV importer, atomic 24h connection history ring buffer, multi-monitor anchor model in `core`, live per-adapter speeds, Connection Details + OS **Edit** shortcuts, redesigned Usage/Data Plan/Stopwatch pages, Market instant-apply fix, `ShellExecuteW` crash fix, and collapsible crash report.
 - **Rolling into v0.6.1 / v0.7.0:** feed RAM/ping/loss/GPU metrics into `AlertEvaluator`, display offline GeoIP country codes inline in Active Connections, and wire `MultiMonitorAnchors` topology keys inside `app/src/win32.rs`.
 
-### v0.7.0: Continuous Diagnostics, Power Tools & Smarter Market (KISS Plan)
+### v0.7.0 (Shipped): Continuous Diagnostics, Unified Fonts/Icons & Competitor Extras
 
-Theme: match PingPlotter, Sniffnet, NetWorx, TrafficMonitor, and GlassWire strengths with simple, non-Admin, zero-driver tools (no kernel drivers, no cloud accounts, no SNMPv3/IPFIX).
+Theme: match PingPlotter, Sniffnet, NetWorx, TrafficMonitor, Little Snitch, and GlassWire strengths with simple, non-Admin, zero-driver tools (no kernel drivers, no cloud accounts, no SNMPv3/IPFIX).
 
-- **Offline GeoIP & Local IP Blocklist CSV (Sniffnet-inspired):** display inline country codes from imported local GeoIP CSV inside Active Connections, plus an optional local IP/CIDR blocklist CSV to flag suspicious remote endpoints (zero packet capture).
-- **Continuous Hop-by-Hop Traceroute Loop & ISP Report (PingPlotter-inspired):** periodically re-run ICMP TTL `1..20`, track min/avg/max/loss + sparkline per hop over time, and export ISP-ready CSV/Markdown reliability reports.
-- **Full AlertEvaluator & Opt-in Scheduled Ping (NetWorx-inspired):** feed `ping_ms`, `packet_loss_pct`, `ram_pct`, and `gpu_pct` into the existing `AlertEvaluator` alongside `download_bps`, plus optional low-data background ping/speed checks.
-- **Multi-Monitor Widget Anchors Wiring (TrafficMonitor-inspired):** connect existing `MultiMonitorAnchors` topology keys directly inside `app/src/win32.rs` so unplugging external monitors never strands the widget off-screen.
-- **Firewall Rule Export Helper (GlassWire-inspired, copy-only, no Admin):** generate reviewable Windows Firewall (`New-NetFirewallRule`) or Linux `nftables`/`ufw` commands for any remote IP/process shown in Active Connections. Speed Network Watch itself stays non-elevated.
-- **Wi-Fi Roaming & Signal History Log:** track BSSID transitions, link-speed drops, and RSSI fluctuations over hours to spot dead zones and mesh handoff bugs.
-- **Studio v3 & Community Market v2 (staged carefully under KISS):** snap-to-element smart guides, copy/paste element JSON, one-click contrast repair, author pages, icon-pack category, and automated CI checks on `community/catalog.json` PRs.
-- **In-App Crash & Log Wizard:** guided 3-step plain-language report builder with `"Tidak tahu / Not sure"` defaults, automatic environment summary, and one-click redacted preview before opening GitHub.
-- **Native Markdown Release Notes (already landed on `master` ahead of v0.7.0):** pure-GPUI Markdown renderer in the About update card (`headings`, `pipe tables`, `blockquotes`, `bullets`, `bold`, `code`, repo-scoped links).
+- **Shipped:** Offline GeoIP `CC` & local IP/CIDR blocklist CSV, copy-only firewall rule generator, continuous 15 s traceroute loop + ISP CSV/MD export, full `AlertEvaluator`, multi-monitor widget anchors, Wi-Fi roaming & signal history log, opt-in scheduled background ping, 3-step Crash & Log Wizard, Studio v3 (`Snap to Guides`, `Copy/Paste JSON`, `Auto Fix Contrast` AA), Market v2 (`Author Filter`, 5 Icon Packs, `validate-catalog.py`), pure-GPUI Markdown release notes, unified system fonts + custom PNG/WebP/SVG icons across all 34 shapes and app chrome, double/middle-click widget actions, event-driven Win32 topmost protection (`SetWinEventHook`), 131 `.flex_col()` gap fixes, full-color sidebar/About app icon, connection protocol/country/host summary bar, `id`/`en` port & process glossary, Download ETA Calculator, and Voice/Gaming `MOS` grade + spike markers.
 
 ### v0.8.0: Trust, Distribution & Enterprise-Friendly Portability
 
