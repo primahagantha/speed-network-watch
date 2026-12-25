@@ -3,7 +3,7 @@
 #[cfg(windows)]
 pub mod imp {
     use std::path::Path;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use speed_network_watch_core::settings::{PositionPreset, WidgetCorner};
     use windows::core::{w, PCWSTR};
@@ -20,20 +20,26 @@ pub mod imp {
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::Shell::{
-        SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN,
+        SHQueryUserNotificationState, ShellExecuteW, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow,
-        GetSystemMetrics, GetWindowLongW, GetWindowRect, IsWindowVisible, SetForegroundWindow,
-        SetWindowLongW, SetWindowPos, ShowWindow, SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE,
-        HWND_NOTOPMOST, HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-        SM_YVIRTUALSCREEN, SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WS_BORDER,
-        WS_CAPTION, WS_DLGFRAME, WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
+        FindWindowExW, FindWindowW, GetClassNameW, GetClientRect, GetCursorPos,
+        GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, IsIconic,
+        IsWindow, IsWindowVisible, IsZoomed, SetForegroundWindow, SetWindowLongW, SetWindowPos,
+        ShowWindow, SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV, HWND_NOTOPMOST,
+        HWND_TOPMOST, SET_WINDOW_POS_FLAGS, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_GETWORKAREA, SWP_ASYNCWINDOWPOS,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+        SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+        WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        WS_POPUP, WS_THICKFRAME,
     };
 
     static DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
     static RESIZE_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static TOPMOST_ENABLED: AtomicBool = AtomicBool::new(true);
+    static HIDDEN_FOR_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+    static WIDGET_HWND: AtomicUsize = AtomicUsize::new(0);
 
     fn wide_nul(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -111,6 +117,90 @@ pub mod imp {
         }
     }
 
+    pub fn show_window_noactivate(title: &str) {
+        if let Some(hwnd) = find_window_by_title(title) {
+            WIDGET_HWND.store(hwnd.0 as usize, Ordering::Release);
+            // SAFETY: `hwnd` came from `FindWindowW`; `SW_SHOWNOACTIVATE` restores visibility without stealing focus.
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+
+    pub fn set_fullscreen_hidden(hidden: bool) {
+        HIDDEN_FOR_FULLSCREEN.store(hidden, Ordering::Release);
+    }
+
+    fn cached_widget_hwnd(fallback_title: Option<&str>) -> Option<HWND> {
+        let raw = WIDGET_HWND.load(Ordering::Acquire);
+        if raw != 0 {
+            let hwnd = HWND(raw as *mut std::ffi::c_void);
+            // SAFETY: `IsWindow` safely validates whether a cached HWND is still alive.
+            if unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+                return Some(hwnd);
+            }
+            WIDGET_HWND.store(0, Ordering::Release);
+        }
+        let hwnd = find_window_by_title(fallback_title?)?;
+        WIDGET_HWND.store(hwnd.0 as usize, Ordering::Release);
+        Some(hwnd)
+    }
+
+    fn ensure_toolwindow_style(hwnd: HWND) {
+        // SAFETY: updates only taskbar/Alt+Tab visibility bits on our owned popup widget HWND.
+        unsafe {
+            let cur = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let desired = (cur | WS_EX_TOOLWINDOW.0) & !WS_EX_APPWINDOW.0;
+            if desired != cur {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, desired as i32);
+            }
+        }
+    }
+
+    fn z_order_args() -> (Option<HWND>, SET_WINDOW_POS_FLAGS) {
+        if TOPMOST_ENABLED.load(Ordering::Acquire) && !HIDDEN_FOR_FULLSCREEN.load(Ordering::Acquire)
+        {
+            (Some(HWND_TOPMOST), SWP_NOACTIVATE)
+        } else {
+            (None, SWP_NOZORDER | SWP_NOACTIVATE)
+        }
+    }
+
+    fn has_overlapping_window_above(hwnd: HWND) -> bool {
+        let mut wr = RECT::default();
+        // SAFETY: `wr` is valid writable stack storage for `GetWindowRect`.
+        if unsafe { GetWindowRect(hwnd, &mut wr) }.is_err() {
+            return false;
+        }
+        let mut cur = hwnd;
+        for _ in 0..64 {
+            // SAFETY: walks sibling z-order handles upward from our widget HWND.
+            let Ok(prev) = (unsafe { GetWindow(cur, GW_HWNDPREV) }) else {
+                return false;
+            };
+            if prev.0.is_null() {
+                return false;
+            }
+            cur = prev;
+            // SAFETY: `prev` is a live sibling HWND returned by `GetWindow`.
+            if !unsafe { IsWindowVisible(prev) }.as_bool() {
+                continue;
+            }
+            let mut pr = RECT::default();
+            // SAFETY: `pr` is valid writable stack storage for `GetWindowRect`.
+            if unsafe { GetWindowRect(prev, &mut pr) }.is_err() {
+                continue;
+            }
+            if super::rects_overlap(
+                (wr.left, wr.top, wr.right, wr.bottom),
+                (pr.left, pr.top, pr.right, pr.bottom),
+            ) {
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn is_window_visible(title: &str) -> bool {
         let Some(hwnd) = find_window_by_title(title) else {
             return false;
@@ -128,16 +218,54 @@ pub mod imp {
     }
 
     /// Keeps the widget strictly on the topmost layer (even above the Windows taskbar)
-    /// without stealing focus. Skipped while the user is actively dragging or resizing.
+    /// without stealing focus. Skipped while dragging, resizing, hidden, or menu-open.
     pub fn ensure_topmost(title: &str) {
-        if DRAG_ACTIVE.load(Ordering::Acquire) || RESIZE_ACTIVE.load(Ordering::Acquire) {
+        raise_topmost_if_needed(Some(title), false, false);
+    }
+
+    /// Re-asserts `HWND_TOPMOST` when enabled and visible. `async_pos` uses `SWP_ASYNCWINDOWPOS`
+    /// so cross-thread calls from `SetWinEventHook` on the tray thread never deadlock the UI loop.
+    pub fn raise_topmost_if_needed(fallback_title: Option<&str>, force: bool, async_pos: bool) {
+        if !TOPMOST_ENABLED.load(Ordering::Acquire)
+            || HIDDEN_FOR_FULLSCREEN.load(Ordering::Acquire)
+            || DRAG_ACTIVE.load(Ordering::Acquire)
+            || RESIZE_ACTIVE.load(Ordering::Acquire)
+            || crate::tray::is_context_menu_open()
+        {
             return;
         }
-        set_topmost(title, true);
+        let Some(hwnd) = cached_widget_hwnd(fallback_title) else {
+            return;
+        };
+        // SAFETY: `hwnd` was validated via `IsWindow` or `FindWindowW`.
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return;
+        }
+        // SAFETY: reads extended style bits on our validated widget HWND.
+        let has_topmost_bit =
+            (unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0) != 0;
+        if !force && has_topmost_bit && !has_overlapping_window_above(hwnd) {
+            return;
+        }
+        let flags = SWP_NOMOVE
+            | SWP_NOSIZE
+            | SWP_NOACTIVATE
+            | if async_pos {
+                SWP_ASYNCWINDOWPOS
+            } else {
+                SET_WINDOW_POS_FLAGS(0)
+            };
+        // SAFETY: updates only z-order of our owned widget HWND without stealing focus.
+        unsafe {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+        }
     }
 
     pub fn set_topmost(title: &str, topmost: bool) {
+        TOPMOST_ENABLED.store(topmost, Ordering::Release);
         if let Some(hwnd) = find_window_by_title(title) {
+            WIDGET_HWND.store(hwnd.0 as usize, Ordering::Release);
+            ensure_toolwindow_style(hwnd);
             let z = if topmost {
                 HWND_TOPMOST
             } else {
@@ -187,6 +315,7 @@ pub mod imp {
             return;
         }
         let mut dragging = false;
+        let mut raised_on_drag = false;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while std::time::Instant::now() < deadline {
             // SAFETY: `GetAsyncKeyState` queries the live physical left mouse button state.
@@ -214,17 +343,17 @@ pub mod imp {
                         nx = nx.clamp(area.left, (area.right - win_w).max(area.left));
                         ny = ny.clamp(area.top, (area.bottom - win_h).max(area.top));
                     }
+                    let want_raise = TOPMOST_ENABLED.load(Ordering::Acquire)
+                        && (!raised_on_drag || has_overlapping_window_above(hwnd));
+                    let (z_after, z_flags) = if want_raise {
+                        raised_on_drag = true;
+                        (Some(HWND_TOPMOST), SWP_NOSIZE | SWP_NOACTIVATE)
+                    } else {
+                        (None, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+                    };
                     // SAFETY: moves our owned widget HWND strictly within monitor/work-area bounds without resize or focus theft.
                     unsafe {
-                        let _ = SetWindowPos(
-                            hwnd,
-                            None,
-                            nx,
-                            ny,
-                            0,
-                            0,
-                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                        );
+                        let _ = SetWindowPos(hwnd, z_after, nx, ny, 0, 0, z_flags);
                     }
                 }
             }
@@ -301,17 +430,10 @@ pub mod imp {
         let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
         let w = (logical_w * scale).round() as i32;
         let h = (logical_h * scale).round() as i32;
-        // SAFETY: updates only width/height while keeping position and z-order unchanged.
+        let (z_after, z_flags) = z_order_args();
+        // SAFETY: updates width/height while preserving topmost layer when enabled.
         unsafe {
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                0,
-                0,
-                w,
-                h,
-                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
+            let _ = SetWindowPos(hwnd, z_after, 0, 0, w, h, SWP_NOMOVE | z_flags);
         }
     }
 
@@ -327,6 +449,8 @@ pub mod imp {
         let Some(hwnd) = find_window_by_title(title) else {
             return;
         };
+        WIDGET_HWND.store(hwnd.0 as usize, Ordering::Release);
+        ensure_toolwindow_style(hwnd);
         // SAFETY: `GetWindowLongW`/`SetWindowLongW` strip non-client frame bits on our owned popup HWND.
         unsafe {
             let cur = GetWindowLongW(hwnd, GWL_STYLE) as u32;
@@ -341,16 +465,17 @@ pub mod imp {
         let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
         let w = (logical_w * scale).round().max(1.0) as i32;
         let h = (logical_h * scale).round().max(1.0) as i32;
+        let (z_after, z_flags) = z_order_args();
         // SAFETY: re-applies exact frameless bounds with `SWP_FRAMECHANGED` so client area matches `(w, h)`.
         unsafe {
             let _ = SetWindowPos(
                 hwnd,
-                None,
+                z_after,
                 0,
                 0,
                 w,
                 h,
-                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                SWP_NOMOVE | SWP_FRAMECHANGED | z_flags,
             );
         }
         // Read actual client rect after `SWP_FRAMECHANGED` so region matches rendered pixels at every DPI.
@@ -498,17 +623,10 @@ pub mod imp {
             nx = nx.clamp(area.left, (area.right - w).max(area.left));
             ny = ny.clamp(area.top, (area.bottom - h).max(area.top));
         }
+        let (z_after, z_flags) = z_order_args();
         // SAFETY: moves window within valid monitor/work-area coordinates without changing size or focus.
         unsafe {
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                nx,
-                ny,
-                0,
-                0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
+            let _ = SetWindowPos(hwnd, z_after, nx, ny, 0, 0, SWP_NOSIZE | z_flags);
         }
     }
 
@@ -539,6 +657,9 @@ pub mod imp {
         else {
             return;
         };
+        TOPMOST_ENABLED.store(true, Ordering::Release);
+        WIDGET_HWND.store(hwnd.0 as usize, Ordering::Release);
+        ensure_toolwindow_style(hwnd);
         let Some(tb) = taskbar_rect() else {
             move_window_preset(title, PositionPreset::NearTaskbar, true);
             set_topmost(title, true);
@@ -610,31 +731,40 @@ pub mod imp {
                 cur & !WS_EX_TRANSPARENT.0
             };
             if desired != cur {
+                let (z_after, z_flags) = z_order_args();
                 SetWindowLongW(hwnd, GWL_EXSTYLE, desired as i32);
                 let _ = SetWindowPos(
                     hwnd,
-                    None,
+                    z_after,
                     0,
                     0,
                     0,
                     0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | z_flags,
                 );
             }
         }
     }
 
-    /// Returns true if another app occupies fullscreen (checked first via `SHQueryUserNotificationState`).
+    /// Returns true if another app occupies true fullscreen (D3D exclusive or non-maximized borderless monitor cover).
     pub fn is_fullscreen_other_app(main_title: &str, widget_title: &str) -> bool {
-        // SAFETY: parameterless query returning the Windows shell fullscreen/presentation state.
+        // SAFETY: parameterless query returning the Windows shell fullscreen state.
+        // Intentionally avoids `QUNS_BUSY`, which false-positives on normal Windows 11 transitions.
         if let Ok(state) = unsafe { SHQueryUserNotificationState() } {
-            if state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_BUSY {
+            if state == QUNS_RUNNING_D3D_FULL_SCREEN {
                 return true;
             }
         }
         // SAFETY: `GetForegroundWindow` returns the current foreground HWND or null.
         let fg = unsafe { GetForegroundWindow() };
         if fg.0.is_null() {
+            return false;
+        }
+        // Ignore hidden, minimized, or normal maximized windows (e.g., maximized browser with auto-hide taskbar).
+        // SAFETY: `fg` is a non-null HWND returned by `GetForegroundWindow`.
+        if unsafe {
+            !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() || IsZoomed(fg).as_bool()
+        } {
             return false;
         }
         if find_window_by_title(main_title) == Some(fg)
@@ -658,8 +788,6 @@ pub mod imp {
             return false;
         }
         let mr = mi.rcMonitor;
-        // Ignore the Windows desktop shell covering the screen by checking classic class equality isn't needed
-        // if we simply avoid matching tiny/off-screen windows and require exact full monitor coverage.
         let covers = wr.left <= mr.left
             && wr.top <= mr.top
             && wr.right >= mr.right
@@ -667,11 +795,20 @@ pub mod imp {
         let is_shell = {
             let mut buf = [0u16; 64];
             // SAFETY: `buf` holds 64 UTF-16 code units; `GetClassNameW` writes NUL-terminated text.
-            let len =
-                unsafe { windows::Win32::UI::WindowsAndMessaging::GetClassNameW(fg, &mut buf) };
+            let len = unsafe { GetClassNameW(fg, &mut buf) };
             if len > 0 {
                 let cls = String::from_utf16_lossy(&buf[..len as usize]);
-                matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd")
+                matches!(
+                    cls.as_str(),
+                    "Progman"
+                        | "WorkerW"
+                        | "Shell_TrayWnd"
+                        | "Shell_SecondaryTrayWnd"
+                        | "Windows.UI.Core.CoreWindow"
+                        | "XamlExplorerHostIslandWindow"
+                        | "TopLevelWindowForOverflowXamlIsland"
+                        | "NotifyIconOverflowWindow"
+                )
             } else {
                 false
             }
@@ -757,6 +894,8 @@ pub mod imp {
     }
     pub fn show_window(_title: &str) {}
     pub fn hide_window(_title: &str) {}
+    pub fn show_window_noactivate(_title: &str) {}
+    pub fn set_fullscreen_hidden(_hidden: bool) {}
     pub fn is_window_visible(_title: &str) -> bool {
         true
     }
@@ -808,6 +947,13 @@ pub mod imp {
 pub use imp::*;
 
 #[cfg(any(windows, test))]
+pub(crate) fn rects_overlap(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
+    let a_valid = a.2 > a.0 && a.3 > a.1;
+    let b_valid = b.2 > b.0 && b.3 > b.1;
+    a_valid && b_valid && a.0 < b.2 && a.2 > b.0 && a.1 < b.3 && a.3 > b.1
+}
+
+#[cfg(any(windows, test))]
 pub(crate) fn is_allowed_community_url(url: &str) -> bool {
     const ALLOWED_PREFIXES: [&str; 2] = [
         "https://github.com/primahagantha/speed-network-watch/",
@@ -820,7 +966,15 @@ pub(crate) fn is_allowed_community_url(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_allowed_community_url;
+    use super::{is_allowed_community_url, rects_overlap};
+
+    #[test]
+    fn rects_overlap_ignores_empty_and_disjoint_rects() {
+        assert!(rects_overlap((10, 10, 100, 50), (80, 40, 200, 90)));
+        assert!(!rects_overlap((10, 10, 100, 50), (100, 10, 200, 50)));
+        assert!(!rects_overlap((10, 10, 100, 50), (0, 0, 0, 0)));
+        assert!(!rects_overlap((50, 50, 50, 90), (0, 0, 200, 200)));
+    }
 
     #[test]
     fn community_url_allowlist_accepts_only_repo_and_pages_origins() {

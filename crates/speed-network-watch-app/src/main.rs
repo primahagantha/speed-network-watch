@@ -416,12 +416,12 @@ fn main() -> anyhow::Result<()> {
                             win_ops.push(Win32Op::Topmost(desired_topmost));
                             last_topmost = desired_topmost;
                         } else if desired_topmost
-                            && tick_counter.is_multiple_of(6)
+                            && tick_counter.is_multiple_of(4)
                             && !hidden_for_fullscreen
                             && widget_flag.get()
                         {
-                            // Re-assert topmost ~every 480 ms so clicking the taskbar or Start menu
-                            // cannot permanently bury the floating speed meter (skipped during drag/resize).
+                            // Lightweight safety net (~320 ms): raises only if an overlapping window sits above us.
+                            // Primary instant response is handled by `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` in `tray.rs`.
                             win_ops.push(Win32Op::EnsureTopmost);
                         }
                         if desired_click_through != last_click_through {
@@ -454,19 +454,23 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
 
-                    // Check fullscreen apps about once per second so games/videos never get overlapped.
+                    // Check true fullscreen apps about once per second so games/videos never get overlapped.
                     if hide_fs && check_fullscreen {
                         if fs_now && !hidden_for_fullscreen {
                             win_ops.push(Win32Op::Hide(WIDGET_TITLE));
                             hidden_for_fullscreen = true;
+                            win32::set_fullscreen_hidden(true);
                         } else if !fs_now && hidden_for_fullscreen {
-                            win_ops.push(Win32Op::Show(WIDGET_TITLE));
-                            win_ops.push(Win32Op::Topmost(desired_topmost));
                             hidden_for_fullscreen = false;
+                            win32::set_fullscreen_hidden(false);
+                            win_ops.push(Win32Op::ShowWidget);
+                            win_ops.push(Win32Op::Topmost(desired_topmost));
                         }
                     } else if !hide_fs && hidden_for_fullscreen && widget_flag.get() {
-                        win_ops.push(Win32Op::Show(WIDGET_TITLE));
                         hidden_for_fullscreen = false;
+                        win32::set_fullscreen_hidden(false);
+                        win_ops.push(Win32Op::ShowWidget);
+                        win_ops.push(Win32Op::Topmost(desired_topmost));
                     }
 
                     let mut changed = false;
@@ -596,13 +600,15 @@ fn main() -> anyhow::Result<()> {
                                     win_ops.push(Win32Op::Hide(WIDGET_TITLE));
                                     widget_flag.set(false);
                                     hidden_for_fullscreen = false;
+                                    win32::set_fullscreen_hidden(false);
                                 } else if widget_hwnd_exists {
-                                    win_ops.push(Win32Op::Show(WIDGET_TITLE));
+                                    hidden_for_fullscreen = false;
+                                    win32::set_fullscreen_hidden(false);
+                                    win_ops.push(Win32Op::ShowWidget);
                                     win_ops.push(Win32Op::Topmost(
                                         state_pump.read(cx).settings.widget.always_on_top,
                                     ));
                                     widget_flag.set(true);
-                                    hidden_for_fullscreen = false;
                                 } else {
                                     let (w, h, _, _) = resolve_widget_geometry(state_pump.read(cx));
                                     open_floating_widget(&state_pump, &widget_flag, w, h, cx);
@@ -756,8 +762,10 @@ fn main() -> anyhow::Result<()> {
                             }
                             UiCommand::MoveWidgetTo(preset) => {
                                 if !widget_flag.get() {
+                                    hidden_for_fullscreen = false;
+                                    win32::set_fullscreen_hidden(false);
                                     if widget_hwnd_exists {
-                                        win_ops.push(Win32Op::Show(WIDGET_TITLE));
+                                        win_ops.push(Win32Op::ShowWidget);
                                     } else {
                                         let (w, h, _, _) =
                                             resolve_widget_geometry(state_pump.read(cx));
@@ -777,8 +785,10 @@ fn main() -> anyhow::Result<()> {
                             }
                             UiCommand::SnapWidgetToTaskbar => {
                                 if !widget_flag.get() {
+                                    hidden_for_fullscreen = false;
+                                    win32::set_fullscreen_hidden(false);
                                     if widget_hwnd_exists {
-                                        win_ops.push(Win32Op::Show(WIDGET_TITLE));
+                                        win_ops.push(Win32Op::ShowWidget);
                                     } else {
                                         let (w, h, _, _) =
                                             resolve_widget_geometry(state_pump.read(cx));
@@ -1167,6 +1177,7 @@ fn main() -> anyhow::Result<()> {
                 for op in win_ops {
                     match op {
                         Win32Op::Show(title) => win32::show_window(title),
+                        Win32Op::ShowWidget => win32::show_window_noactivate(WIDGET_TITLE),
                         Win32Op::Hide(title) => win32::hide_window(title),
                         Win32Op::TrimWorkingSet => win32::trim_working_set(),
                         Win32Op::Topmost(on) => win32::set_topmost(WIDGET_TITLE, on),
@@ -1225,6 +1236,7 @@ fn main() -> anyhow::Result<()> {
 
 enum Win32Op {
     Show(&'static str),
+    ShowWidget,
     Hide(&'static str),
     TrimWorkingSet,
     Topmost(bool),

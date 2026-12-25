@@ -45,7 +45,7 @@ impl Default for TrayMenuState {
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::OnceLock;
     use std::thread::{self, JoinHandle};
 
@@ -59,6 +59,7 @@ mod imp {
     use windows::core::w;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
     };
@@ -67,17 +68,19 @@ mod imp {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-        DispatchMessageW, GetCursorPos, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW,
-        SetForegroundWindow, TrackPopupMenu, TranslateMessage, CW_USEDEFAULT, HICON, HMENU,
-        HWND_MESSAGE, IDI_APPLICATION, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
-        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_HOTKEY,
-        WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+        DispatchMessageW, GetCursorPos, KillTimer, LoadIconW, PostMessageW, PostQuitMessage,
+        RegisterClassW, SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage,
+        CW_USEDEFAULT, EVENT_SYSTEM_FOREGROUND, HICON, HMENU, HWND_MESSAGE, IDI_APPLICATION,
+        MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        TPM_RETURNCMD, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_DESTROY,
+        WM_HOTKEY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
     };
 
     use super::TrayMenuState;
 
     const WM_TRAY_ICON: u32 = WM_APP + 42;
     const WM_OPEN_MENU: u32 = WM_APP + 43;
+    const TIMER_REASSERT_TOPMOST: usize = 9101;
     const TRAY_UID: u32 = 1;
 
     const CMD_TOGGLE_WIDGET: usize = 1001;
@@ -137,7 +140,42 @@ mod imp {
 
     static TRAY_TX: OnceLock<Sender<UiCommand>> = OnceLock::new();
     static TRAY_HWND: AtomicUsize = AtomicUsize::new(0);
+    static MENU_OPEN: AtomicBool = AtomicBool::new(false);
     static MENU_STATE: OnceLock<Mutex<TrayMenuState>> = OnceLock::new();
+
+    pub fn is_context_menu_open() -> bool {
+        MENU_OPEN.load(Ordering::Acquire)
+    }
+
+    // SAFETY: WinEvent callback registered with `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS`
+    // on the tray message thread; triggers an async non-blocking topmost re-assert.
+    unsafe extern "system" fn foreground_event_proc(
+        _hook: HWINEVENTHOOK,
+        event: u32,
+        _hwnd: HWND,
+        _id_object: i32,
+        _id_child: i32,
+        _id_event_thread: u32,
+        _event_time: u32,
+    ) {
+        if event != EVENT_SYSTEM_FOREGROUND {
+            return;
+        }
+        crate::win32::raise_topmost_if_needed(None, true, true);
+        let raw = TRAY_HWND.load(Ordering::Acquire);
+        if raw != 0 {
+            // One-shot follow-up catches newly opened windows that finish raising shortly after focus.
+            // SAFETY: `raw` is the live tray message-only HWND on this thread.
+            unsafe {
+                let _ = SetTimer(
+                    Some(HWND(raw as *mut c_void)),
+                    TIMER_REASSERT_TOPMOST,
+                    120,
+                    None,
+                );
+            }
+        }
+    }
 
     pub fn update_menu_state(state: TrayMenuState) {
         let cell = MENU_STATE.get_or_init(|| Mutex::new(TrayMenuState::default()));
@@ -244,6 +282,16 @@ mod imp {
                 }
                 LRESULT(0)
             }
+            WM_TIMER => {
+                if wparam.0 == TIMER_REASSERT_TOPMOST {
+                    // SAFETY: kills the one-shot timer owned by this tray HWND and checks z-order asynchronously.
+                    unsafe {
+                        let _ = KillTimer(Some(hwnd), TIMER_REASSERT_TOPMOST);
+                    }
+                    crate::win32::raise_topmost_if_needed(None, false, true);
+                }
+                LRESULT(0)
+            }
             WM_DESTROY => {
                 let nid = NOTIFYICONDATAW {
                     cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -253,6 +301,7 @@ mod imp {
                 };
                 // SAFETY: `hwnd` and `TRAY_UID` match the icon and hotkey registered by this thread.
                 unsafe {
+                    let _ = KillTimer(Some(hwnd), TIMER_REASSERT_TOPMOST);
                     let _ = UnregisterHotKey(Some(hwnd), HOTKEY_TOGGLE_WIDGET);
                     let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
                     PostQuitMessage(0);
@@ -650,6 +699,7 @@ mod imp {
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
             let _ = SetForegroundWindow(hwnd);
+            MENU_OPEN.store(true, Ordering::Release);
             let picked = TrackPopupMenu(
                 menu,
                 TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD,
@@ -659,6 +709,7 @@ mod imp {
                 hwnd,
                 None,
             );
+            MENU_OPEN.store(false, Ordering::Release);
             // `DestroyMenu` recursively destroys attached child submenus.
             let _ = DestroyMenu(HMENU(menu.0));
 
@@ -837,12 +888,26 @@ mod imp {
                 u32::from(b'W'),
             );
 
+            // Hook foreground changes (new apps, taskbar clicks, Alt+Tab) to re-assert topmost instantaneously.
+            let fg_hook = SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(foreground_event_proc),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            );
+
             let mut msg = MSG::default();
             while windows::Win32::UI::WindowsAndMessaging::GetMessageW(&mut msg, None, 0, 0)
                 .as_bool()
             {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+            }
+            if !fg_hook.is_invalid() {
+                let _ = UnhookWinEvent(fg_hook);
             }
             let _ = DestroyWindow(hwnd);
         }
@@ -855,6 +920,9 @@ mod imp {
     use crossbeam_channel::Sender;
     use speed_network_watch_ui::events::UiCommand;
 
+    pub fn is_context_menu_open() -> bool {
+        false
+    }
     pub fn update_menu_state(_state: TrayMenuState) {}
     pub fn open_context_menu_at_cursor() {}
 
@@ -867,4 +935,4 @@ mod imp {
     }
 }
 
-pub use imp::{open_context_menu_at_cursor, update_menu_state, TrayIcon};
+pub use imp::{is_context_menu_open, open_context_menu_at_cursor, update_menu_state, TrayIcon};
