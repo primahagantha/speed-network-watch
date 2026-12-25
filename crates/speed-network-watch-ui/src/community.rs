@@ -150,7 +150,41 @@ pub fn render_community(
         ),
     ];
 
-    // ---- Market catalog browser ----
+    // ---- Market catalog browser (includes built-in Icon Packs strip) ----
+    let icon_pack_strip = card_shell(p)
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+            lang,
+            "Paket Ikon Bawaan (5)",
+            "Built-in Icon Packs (5)",
+        )))
+        .child(
+            div().flex().flex_row().flex_wrap().gap_2().children(
+                speed_network_watch_core::custom_assets::builtin_icon_packs()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, pack)| {
+                        let pid = pack.id;
+                        Button::new(("market-icon-pack", i))
+                            .outline()
+                            .compact()
+                            .label(format!(
+                                "{}  {} / {}",
+                                pack.label, pack.download_glyph, pack.upload_glyph
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.state
+                                    .read(cx)
+                                    .send(UiCommand::ApplyThemeIconPack(pid.to_owned()));
+                            }))
+                    }),
+            ),
+        );
+
     let entries: Vec<AnyElement> = s
         .market_entries
         .iter()
@@ -341,8 +375,10 @@ pub fn render_community(
     let market_card = card_shell(p)
         .w_full()
         .min_w_0()
+        .flex()
         .flex_col()
         .gap_3()
+        .child(icon_pack_strip)
         .child(
             div()
                 .flex()

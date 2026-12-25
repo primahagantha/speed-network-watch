@@ -469,6 +469,21 @@ pub mod imp {
         Some(rc)
     }
 
+    /// Returns a compact topology signature for multi-monitor widget anchor persistence.
+    pub fn monitor_topology_key() -> String {
+        if let Some(v) = virtual_screen_bounds() {
+            format!(
+                "{}x{}@{},{}",
+                v.right - v.left,
+                v.bottom - v.top,
+                v.left,
+                v.top
+            )
+        } else {
+            "default".to_owned()
+        }
+    }
+
     pub fn move_window_to(title: &str, x: i32, y: i32, allow_taskbar_overlap: bool) {
         let Some(hwnd) = find_window_by_title(title) else {
             return;
@@ -758,6 +773,9 @@ pub mod imp {
     }
     pub fn get_window_rect(_title: &str) -> Option<(i32, i32, i32, i32)> {
         None
+    }
+    pub fn monitor_topology_key() -> String {
+        "linux".to_owned()
     }
     pub fn resize_window(_title: &str, _logical_w: f32, _logical_h: f32) {}
     pub fn apply_widget_region(

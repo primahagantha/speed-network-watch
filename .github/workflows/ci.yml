@@ -163,6 +163,9 @@ jobs:
           print(f"Validated {len(json_files)} example JSON file(s) and Scoop manifest(s).")
           PY
 
+      - name: Validate community catalog parity
+        run: python scripts/validate-catalog.py
+
   rust-windows:
     name: Rust CI (Windows x64)
     runs-on: windows-latest

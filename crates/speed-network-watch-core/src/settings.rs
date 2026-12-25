@@ -673,6 +673,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub geoip_path: Option<String>,
     #[serde(default)]
+    pub blocklist_path: Option<String>,
+    #[serde(default)]
     pub connection_alias: String,
 }
 
@@ -715,6 +717,7 @@ impl Default for AppSettings {
             monitor_anchors: crate::v06::MultiMonitorAnchors::default(),
             active_profile: None,
             geoip_path: None,
+            blocklist_path: None,
             connection_alias: String::new(),
         }
     }

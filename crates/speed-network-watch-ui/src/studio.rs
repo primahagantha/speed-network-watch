@@ -969,6 +969,60 @@ impl DashboardView {
                             }),
                     )
                 })
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .pt_1()
+                        .child({
+                            let el_json = serde_json::to_string_pretty(&el).unwrap_or_default();
+                            Button::new("studio-copy-el-json")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Salin JSON Elemen", "Copy Element JSON"))
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                                        el_json.clone(),
+                                    ));
+                                })
+                        })
+                        .child(
+                            Button::new("studio-paste-el-json")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Tempel JSON Elemen", "Paste Element JSON"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(txt) =
+                                        cx.read_from_clipboard().and_then(|c| c.text())
+                                    {
+                                        if let Ok(mut parsed) =
+                                            serde_json::from_str::<ShapeElement>(&txt)
+                                        {
+                                            let st = this.state.clone();
+                                            st.update(cx, |s, _| {
+                                                if let Some(sh) = s.editor_shape_mut() {
+                                                    if sh.elements.len() < 64 {
+                                                        parsed.id =
+                                                            format!("el-{}", sh.elements.len() + 1);
+                                                        parsed.x =
+                                                            (parsed.x + 8.0).clamp(0.0, 560.0);
+                                                        parsed.y =
+                                                            (parsed.y + 8.0).clamp(0.0, 300.0);
+                                                        sh.elements.push(parsed);
+                                                        s.set_banner(
+                                                            BannerKind::Info,
+                                                            "Elemen JSON ditempel.",
+                                                        );
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }
+                                })),
+                        ),
+                )
         });
 
         div()
@@ -1806,17 +1860,78 @@ impl DashboardView {
                 )
                 .into_any_element(),
         );
+        let tid_contrast = tid.clone();
         cards.push(
             card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
-                    lang,
-                    "Palet Warna Tema",
-                    "Theme Color Palette",
-                )))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .justify_between()
+                        .items_center()
+                        .gap_2()
+                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+                            lang,
+                            "Palet Warna Tema",
+                            "Theme Color Palette",
+                        )))
+                        .child(
+                            Button::new("studio-auto-fix-contrast")
+                                .outline()
+                                .compact()
+                                .label(t(lang, "Perbaiki Kontras AA", "Auto Fix Contrast"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let st = this.state.clone();
+                                    let id = tid_contrast.clone();
+                                    let updated = st.update(cx, |s, _| {
+                                        let mut out = None;
+                                        if let Some(th) =
+                                            s.custom_themes.iter_mut().find(|x| x.id == id)
+                                        {
+                                            let bg = th.card_bg.clone();
+                                            if let Some(f) =
+                                                speed_network_watch_core::v07::auto_fix_contrast(
+                                                    &th.text, &bg, 4.5,
+                                                )
+                                            {
+                                                th.text = f;
+                                            }
+                                            if let Some(f) =
+                                                speed_network_watch_core::v07::auto_fix_contrast(
+                                                    &th.text_muted,
+                                                    &bg,
+                                                    4.5,
+                                                )
+                                            {
+                                                th.text_muted = f;
+                                            }
+                                            if let Some(f) =
+                                                speed_network_watch_core::v07::auto_fix_contrast(
+                                                    &th.accent, &bg, 4.5,
+                                                )
+                                            {
+                                                th.accent = f;
+                                            }
+                                            out = Some(th.clone());
+                                        }
+                                        s.set_banner(
+                                            BannerKind::Info,
+                                            "Kontras teks & aksen disesuaikan ke WCAG AA (>= 4.5:1).",
+                                        );
+                                        out
+                                    });
+                                    if let Some(t) = updated {
+                                        apply_skin(AppSkin::Custom, Some(&t), Some(window), cx);
+                                    }
+                                })),
+                        ),
+                )
                 .children(color_cards)
                 .into_any_element(),
         );

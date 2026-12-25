@@ -389,3 +389,8 @@ pub fn pick_icon_file() -> Result<Option<std::path::PathBuf>, PlatformError> {
 pub fn pick_geoip_file() -> Result<Option<std::path::PathBuf>, PlatformError> {
     crate::file_dialog::pick_geoip_file()
 }
+
+/// Opens a native OS file picker for a local IP/CIDR blocklist CSV file. Run off the UI thread.
+pub fn pick_blocklist_file() -> Result<Option<std::path::PathBuf>, PlatformError> {
+    crate::file_dialog::pick_blocklist_file()
+}

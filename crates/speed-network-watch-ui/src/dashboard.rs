@@ -183,21 +183,32 @@ enum UiConnFilter {
     Udp,
     Established,
     Listen,
+    Flagged,
 }
 
 impl UiConnFilter {
-    fn matches(self, c: &SocketEntry) -> bool {
+    fn matches(
+        self,
+        c: &SocketEntry,
+        flagged_map: &std::collections::HashMap<String, String>,
+    ) -> bool {
         match self {
             UiConnFilter::All => true,
             UiConnFilter::Tcp => c.proto.is_tcp(),
             UiConnFilter::Udp => c.proto.is_udp(),
             UiConnFilter::Established => c.state == Some(TcpState::Established),
             UiConnFilter::Listen => c.state == Some(TcpState::Listen),
+            UiConnFilter::Flagged => flagged_map.contains_key(&c.remote_addr),
         }
     }
 
-    fn matches_search(self, c: &SocketEntry, query: &str) -> bool {
-        if !self.matches(c) {
+    fn matches_search(
+        self,
+        c: &SocketEntry,
+        query: &str,
+        flagged_map: &std::collections::HashMap<String, String>,
+    ) -> bool {
+        if !self.matches(c, flagged_map) {
             return false;
         }
         if query.is_empty() {
@@ -5219,7 +5230,10 @@ impl DashboardView {
             let matching_all: Vec<_> = s
                 .connections
                 .iter()
-                .filter(|c| self.conn_filter.matches_search(c, &query))
+                .filter(|c| {
+                    self.conn_filter
+                        .matches_search(c, &query, &s.blocklist_hits)
+                })
                 .collect();
             let total_matches = matching_all.len();
             let filtered: Vec<_> = matching_all.into_iter().take(250).collect();
@@ -5250,6 +5264,7 @@ impl DashboardView {
                                         t(lang, "Terhubung", "Established"),
                                     ),
                                     (UiConnFilter::Listen, t(lang, "Menunggu", "Listen")),
+                                    (UiConnFilter::Flagged, t(lang, "Ditandai", "Flagged")),
                                 ]
                                 .into_iter()
                                 .enumerate()
@@ -5331,6 +5346,14 @@ impl DashboardView {
                     } else {
                         c.local_addr.clone()
                     };
+                    let country_code = s
+                        .geoip_lookup
+                        .get(&c.remote_addr)
+                        .cloned()
+                        .unwrap_or_else(|| "-".to_owned());
+                    let flagged_label = s.blocklist_hits.get(&c.remote_addr).cloned();
+                    let block_ip = c.remote_addr.clone();
+                    let block_proc = c.process_name.clone();
                     div()
                         .id(("conn-row", i))
                         .w_full()
@@ -5387,35 +5410,115 @@ impl DashboardView {
                         )
                         .child(
                             div()
+                                .w(px(40.))
+                                .flex_shrink_0()
+                                .font_family(NUMERIC_FONT)
+                                .text_xs()
+                                .text_color(rgb(p.text_muted))
+                                .child(country_code),
+                        )
+                        .child(
+                            div()
                                 .w(px(92.))
                                 .flex_shrink_0()
                                 .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(rgb(p.text_muted))
-                                .child(state_txt),
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .when_some(flagged_label, |d, lbl| {
+                                    d.child(badge(lbl, p.tag_err))
+                                })
+                                .when(!s.blocklist_hits.contains_key(&c.remote_addr), |d| {
+                                    d.child(
+                                        div()
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(rgb(p.text_muted))
+                                            .child(state_txt),
+                                    )
+                                }),
                         )
                         .child(
-                            div().w(px(72.)).flex_shrink_0().flex().justify_end().child(
-                                Button::new(("copy-conn-ip", i))
-                                    .ghost()
-                                    .compact()
-                                    .label(t(lang, "Salin IP", "Copy IP"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            copy_ip.clone(),
-                                        ));
-                                        this.state.update(cx, |s, cx| {
-                                            let msg = format!(
-                                                "{}: {}",
-                                                t(s.settings.language, "IP disalin", "Copied IP"),
-                                                copy_ip
-                                            );
-                                            s.set_banner(BannerKind::Info, msg);
-                                            cx.notify();
-                                        });
-                                    })),
-                            ),
+                            div()
+                                .w(px(142.))
+                                .flex_shrink_0()
+                                .flex()
+                                .flex_row()
+                                .justify_end()
+                                .gap_1()
+                                .child(
+                                    Button::new(("copy-conn-ip", i))
+                                        .ghost()
+                                        .compact()
+                                        .label(t(lang, "Salin IP", "Copy IP"))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                copy_ip.clone(),
+                                            ));
+                                            this.state.update(cx, |s, cx| {
+                                                let msg = format!(
+                                                    "{}: {}",
+                                                    t(
+                                                        s.settings.language,
+                                                        "IP disalin",
+                                                        "Copied IP"
+                                                    ),
+                                                    copy_ip
+                                                );
+                                                s.set_banner(BannerKind::Info, msg);
+                                                cx.notify();
+                                            });
+                                        })),
+                                )
+                                .when(
+                                    !block_ip.is_empty()
+                                        && block_ip != "0.0.0.0"
+                                        && block_ip != "::"
+                                        && block_ip != "127.0.0.1",
+                                    |d| {
+                                        d.child(
+                                            Button::new(("copy-block-rule", i))
+                                                .ghost()
+                                                .compact()
+                                                .label(t(lang, "Blokir", "Rule"))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let is_win = cfg!(windows);
+                                                    match speed_network_watch_core::v07::format_firewall_block_rule(
+                                                        &block_ip,
+                                                        &block_proc,
+                                                        is_win,
+                                                    ) {
+                                                        Ok(cmd) => {
+                                                            cx.write_to_clipboard(
+                                                                ClipboardItem::new_string(cmd),
+                                                            );
+                                                            this.state.update(cx, |s, cx| {
+                                                                s.set_banner(
+                                                                    BannerKind::Info,
+                                                                    t(
+                                                                        s.settings.language,
+                                                                        "Perintah firewall disalin (tanpa Admin).",
+                                                                        "Firewall block command copied (no Admin).",
+                                                                    ),
+                                                                );
+                                                                cx.notify();
+                                                            });
+                                                        }
+                                                        Err(err) => {
+                                                            this.state.update(cx, |s, cx| {
+                                                                s.set_banner(
+                                                                    BannerKind::Warning,
+                                                                    err,
+                                                                );
+                                                                cx.notify();
+                                                            });
+                                                        }
+                                                    }
+                                                })),
+                                        )
+                                    },
+                                ),
                         )
                         .into_any_element()
                 })
@@ -5459,6 +5562,7 @@ impl DashboardView {
                                 )
                                 .child(div().flex_1().min_w_0().child(t(lang, "Lokal", "Local")))
                                 .child(div().flex_1().min_w_0().child(t(lang, "Tujuan", "Remote")))
+                                .child(div().w(px(40.)).flex_shrink_0().child("CC"))
                                 .child(
                                     div()
                                         .w(px(92.))
@@ -5467,7 +5571,7 @@ impl DashboardView {
                                 )
                                 .child(
                                     div()
-                                        .w(px(72.))
+                                        .w(px(142.))
                                         .flex_shrink_0()
                                         .flex()
                                         .justify_end()
@@ -6077,26 +6181,149 @@ impl DashboardView {
                                 t(lang, "Lacak rute menuju", "Trace route to")
                             )))
                             .child(
-                                Button::new("run-trace-btn")
-                                    .primary()
-                                    .compact()
-                                    .disabled(s.trace_running)
-                                    .label(if s.trace_running {
-                                        t(lang, "Melacak...", "Tracing...")
-                                    } else {
-                                        t(lang, "Mulai Lacak", "Start Trace")
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let st = this.state.clone();
-                                        let t_ip = target.clone();
-                                        st.update(cx, |s, _| {
-                                            s.trace_running = true;
-                                            s.trace_hops.clear();
-                                            s.send(UiCommand::RunTraceroute(t_ip));
-                                        });
-                                    })),
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("run-trace-btn")
+                                            .primary()
+                                            .compact()
+                                            .disabled(s.trace_running)
+                                            .label(if s.trace_running {
+                                                t(lang, "Melacak...", "Tracing...")
+                                            } else {
+                                                t(lang, "Lacak 1x", "Single Trace")
+                                            })
+                                            .on_click(cx.listener({
+                                                let t_ip = target.clone();
+                                                move |this, _, _, cx| {
+                                                    let st = this.state.clone();
+                                                    let t_ip = t_ip.clone();
+                                                    st.update(cx, |s, _| {
+                                                        s.trace_running = true;
+                                                        s.trace_hops.clear();
+                                                        s.send(UiCommand::RunTraceroute(t_ip));
+                                                    });
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("toggle-cont-trace")
+                                            .outline()
+                                            .when(s.continuous_trace_running, |b| b.danger())
+                                            .compact()
+                                            .label(if s.continuous_trace_running {
+                                                t(lang, "Stop Loop", "Stop Loop")
+                                            } else {
+                                                t(lang, "Loop 15d", "Loop 15s")
+                                            })
+                                            .on_click(cx.listener({
+                                                let t_ip = target.clone();
+                                                let running = s.continuous_trace_running;
+                                                move |this, _, _, cx| {
+                                                    let st = this.state.clone();
+                                                    let t_ip = t_ip.clone();
+                                                    st.update(cx, |s, _| {
+                                                        if running {
+                                                            s.continuous_trace_running = false;
+                                                            s.send(UiCommand::StopContinuousTrace);
+                                                        } else {
+                                                            s.continuous_trace_running = true;
+                                                            s.send(UiCommand::StartContinuousTrace {
+                                                                target: t_ip,
+                                                                interval_secs: 15,
+                                                            });
+                                                        }
+                                                    });
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("export-trace-report")
+                                            .outline()
+                                            .compact()
+                                            .disabled(s.continuous_trace.hops.is_empty())
+                                            .label(t(lang, "Ekspor Laporan ISP", "Export ISP Report"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state
+                                                    .read(cx)
+                                                    .send(UiCommand::ExportTraceReport);
+                                            })),
+                                    ),
                             ),
                     )
+                    .when(!s.continuous_trace.hops.is_empty(), |d| {
+                        let cont_rows: Vec<AnyElement> = s
+                            .continuous_trace
+                            .hops
+                            .values()
+                            .take(20)
+                            .map(|h| {
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .justify_between()
+                                    .items_center()
+                                    .gap_3()
+                                    .py(px(4.))
+                                    .border_b_1()
+                                    .border_color(rgb(p.border_soft))
+                                    .font_family(NUMERIC_FONT)
+                                    .text_xs()
+                                    .child(div().w(px(52.)).child(format!("Hop {}", h.ttl)))
+                                    .child(div().flex_1().min_w_0().truncate().child(h.ip.clone()))
+                                    .child(
+                                        div()
+                                            .w(px(64.))
+                                            .text_color(rgb(if h.loss_pct() > 5.0 {
+                                                p.danger
+                                            } else {
+                                                p.text_muted
+                                            }))
+                                            .child(format!("{:.0}% loss", h.loss_pct())),
+                                    )
+                                    .child(div().w(px(160.)).text_color(rgb(p.text_muted)).child(
+                                        format!(
+                                            "{}/{}/{} ms",
+                                            h.min_ms.map_or("-".to_owned(), |v| format!("{v:.0}")),
+                                            h.avg_ms.map_or("-".to_owned(), |v| format!("{v:.0}")),
+                                            h.max_ms.map_or("-".to_owned(), |v| format!("{v:.0}")),
+                                        ),
+                                    ))
+                                    .into_any_element()
+                            })
+                            .collect();
+                        d.child(
+                            card_shell(p)
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .justify_between()
+                                        .items_center()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(t(
+                                                    lang,
+                                                    "Riwayat Loop Traceroute (min/avg/max)",
+                                                    "Continuous Trace Stats (min/avg/max)",
+                                                )),
+                                        )
+                                        .child(badge(
+                                            format!("{} rounds", s.continuous_trace.rounds),
+                                            p.tag_info,
+                                        )),
+                                )
+                                .children(cont_rows),
+                        )
+                    })
                     .child(
                         card_shell(p)
                             .flex_col()
@@ -8001,6 +8228,57 @@ impl DashboardView {
                                             this.state.read(cx).send(UiCommand::PickGeoIpFile);
                                         })),
                                 )
+                                .child(
+                                    Button::new("import-blocklist-btn")
+                                        .outline()
+                                        .compact()
+                                        .label(t(
+                                            lang,
+                                            "Impor Blocklist CSV...",
+                                            "Import Blocklist CSV...",
+                                        ))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.state.read(cx).send(UiCommand::PickBlocklistFile);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("paste-webhook-btn")
+                                        .outline()
+                                        .compact()
+                                        .label(t(
+                                            lang,
+                                            "Tempel URL Webhook",
+                                            "Paste Webhook URL",
+                                        ))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(txt) =
+                                                cx.read_from_clipboard().and_then(|c| c.text())
+                                            {
+                                                this.state
+                                                    .read(cx)
+                                                    .send(UiCommand::SetAlertWebhookUrl(txt));
+                                            }
+                                        })),
+                                )
+                                .when(st.alerts.webhook_enabled, |d| {
+                                    d.child(
+                                        Button::new("clear-webhook-btn")
+                                            .outline()
+                                            .compact()
+                                            .label(t(lang, "Hapus Webhook", "Clear Webhook"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.read(cx).send(
+                                                    UiCommand::SetAlertWebhookUrl(String::new()),
+                                                );
+                                            })),
+                                    )
+                                })
+                                .when(s.blocklist_count > 0, |d| {
+                                    d.child(badge(
+                                        format!("Blocklist: {}", s.blocklist_count),
+                                        p.tag_warn,
+                                    ))
+                                })
                                 .child(
                                     Button::new("clear-conn-history-btn")
                                         .outline()

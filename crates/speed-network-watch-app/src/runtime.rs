@@ -167,6 +167,16 @@ pub enum RuntimeEvent {
         count: usize,
         path: String,
     },
+    BlocklistLoaded {
+        count: usize,
+        path: String,
+    },
+    ConnectionLookupUpdated {
+        geoip: std::collections::HashMap<String, String>,
+        flagged: std::collections::HashMap<String, String>,
+    },
+    ContinuousTraceUpdated(speed_network_watch_core::v07::ContinuousTrace),
+    ContinuousTraceStopped,
     ConnectionHistoryCount(usize),
     AlertFired(String),
     Banner {
@@ -192,6 +202,11 @@ pub struct AppRuntime {
     test_history: Arc<Mutex<TestHistory>>,
     outage_log: Arc<Mutex<OutageLog>>,
     conn_history: Arc<Mutex<speed_network_watch_core::v06::ConnectionHistory>>,
+    geoip_table: Arc<Mutex<speed_network_watch_core::v06::GeoIpTable>>,
+    blocklist: Arc<Mutex<speed_network_watch_core::v07::IpBlocklist>>,
+    continuous_trace: Arc<Mutex<speed_network_watch_core::v07::ContinuousTrace>>,
+    cont_trace_stop: Arc<AtomicBool>,
+    latest_ping: Arc<Mutex<(Option<f64>, Option<f64>)>>,
     known_lan_macs: Arc<Mutex<std::collections::HashSet<String>>>,
     active_cancel: Arc<Mutex<Option<CancellationToken>>>,
     watching_processes: Arc<AtomicBool>,
@@ -230,6 +245,28 @@ impl AppRuntime {
             speed_network_watch_services::atomic_io::load_json_with_backup(&conn_history_path)
                 .unwrap_or_default();
         let conn_history = Arc::new(Mutex::new(initial_conn_history));
+        let geoip_table = Arc::new(Mutex::new(
+            initial_settings
+                .geoip_path
+                .as_deref()
+                .and_then(|p| fs::read_to_string(p).ok())
+                .map(|t| speed_network_watch_core::v06::GeoIpTable::from_csv(&t))
+                .unwrap_or_default(),
+        ));
+        let blocklist = Arc::new(Mutex::new(
+            initial_settings
+                .blocklist_path
+                .as_deref()
+                .and_then(|p| fs::read_to_string(p).ok())
+                .map(|t| speed_network_watch_core::v07::IpBlocklist::from_csv(&t))
+                .unwrap_or_default(),
+        ));
+        let continuous_trace = Arc::new(Mutex::new(
+            speed_network_watch_core::v07::ContinuousTrace::default(),
+        ));
+        let cont_trace_stop = Arc::new(AtomicBool::new(true));
+        let latest_hw = Arc::new(Mutex::new((None, None)));
+        let latest_ping = Arc::new(Mutex::new((None, None)));
         let known_lan_macs = Arc::new(Mutex::new(std::collections::HashSet::new()));
         let active_cancel = Arc::new(Mutex::new(None));
         let watching_processes = Arc::new(AtomicBool::new(false));
@@ -246,6 +283,8 @@ impl AppRuntime {
                 Arc::clone(&settings),
                 Arc::clone(&paused),
                 Arc::clone(&clear_usage_seq),
+                Arc::clone(&latest_hw),
+                Arc::clone(&latest_ping),
                 events_tx.clone(),
                 Arc::clone(&stop),
             ),
@@ -256,7 +295,7 @@ impl AppRuntime {
                 events_tx.clone(),
                 Arc::clone(&stop),
             ),
-            spawn_hardware_worker(events_tx.clone(), Arc::clone(&stop)),
+            spawn_hardware_worker(events_tx.clone(), Arc::clone(&latest_hw), Arc::clone(&stop)),
         ];
         let update_asset = Arc::new(Mutex::new(None));
         let market_entries = Arc::new(Mutex::new(
@@ -278,6 +317,11 @@ impl AppRuntime {
             test_history,
             outage_log,
             conn_history,
+            geoip_table,
+            blocklist,
+            continuous_trace,
+            cont_trace_stop,
+            latest_ping,
             known_lan_macs,
             active_cancel,
             watching_processes,
@@ -437,6 +481,8 @@ impl AppRuntime {
                     .join("history")
                     .join("connection-history.json");
                 let conn_hist = Arc::clone(&self.conn_history);
+                let geo_tbl = Arc::clone(&self.geoip_table);
+                let bl_tbl = Arc::clone(&self.blocklist);
                 thread::spawn(move || {
                     let mut rows =
                         speed_network_watch_platform::active_connections().unwrap_or_default();
@@ -475,6 +521,26 @@ impl AppRuntime {
                             );
                         h.len()
                     };
+                    let mut geoip_map = std::collections::HashMap::new();
+                    let mut flagged_map = std::collections::HashMap::new();
+                    {
+                        let g = geo_tbl.lock();
+                        let b = bl_tbl.lock();
+                        for r in &rows {
+                            if !r.remote_addr.is_empty() {
+                                if let Some(cc) = g.lookup_str(&r.remote_addr) {
+                                    geoip_map.insert(r.remote_addr.clone(), cc);
+                                }
+                                if let Some(lbl) = b.lookup(&r.remote_addr) {
+                                    flagged_map.insert(r.remote_addr.clone(), lbl.to_owned());
+                                }
+                            }
+                        }
+                    }
+                    let _ = tx.try_send(RuntimeEvent::ConnectionLookupUpdated {
+                        geoip: geoip_map,
+                        flagged: flagged_map,
+                    });
                     let _ = tx.try_send(RuntimeEvent::ConnectionHistoryCount(count));
                     let _ = tx.try_send(RuntimeEvent::ConnectionsUpdated(rows));
                 });
@@ -743,9 +809,11 @@ impl AppRuntime {
             }
             UiCommand::RunPing(target) => {
                 let tx = self.events_tx.clone();
+                let ping_slot = Arc::clone(&self.latest_ping);
                 tracing::info!("running connection check");
                 thread::spawn(move || {
                     let ping = execute_ping(&target);
+                    *ping_slot.lock() = (ping.avg_ms, Some(ping.loss_percent));
                     tracing::info!(
                         received = ping.received,
                         sent = ping.sent,
@@ -1121,6 +1189,7 @@ impl AppRuntime {
             UiCommand::PickGeoIpFile => {
                 let tx = self.events_tx.clone();
                 let cfg_slot = Arc::clone(&self.settings);
+                let geo_slot = Arc::clone(&self.geoip_table);
                 let config_dir = self.config_dir.clone();
                 thread::spawn(
                     move || match speed_network_watch_platform::pick_geoip_file() {
@@ -1130,6 +1199,7 @@ impl AppRuntime {
                                 let table =
                                     speed_network_watch_core::v06::GeoIpTable::from_csv(&text);
                                 let count = table.len();
+                                *geo_slot.lock() = table;
                                 let path_str = path.display().to_string();
                                 let mut cfg = cfg_slot.lock().clone();
                                 cfg.geoip_path = Some(path_str.clone());
@@ -1155,6 +1225,162 @@ impl AppRuntime {
                         }
                     },
                 );
+            }
+            UiCommand::PickBlocklistFile => {
+                let tx = self.events_tx.clone();
+                let cfg_slot = Arc::clone(&self.settings);
+                let bl_slot = Arc::clone(&self.blocklist);
+                let config_dir = self.config_dir.clone();
+                thread::spawn(
+                    move || match speed_network_watch_platform::pick_blocklist_file() {
+                        Ok(None) => {}
+                        Ok(Some(path)) => match fs::read_to_string(&path) {
+                            Ok(text) => {
+                                let table =
+                                    speed_network_watch_core::v07::IpBlocklist::from_csv(&text);
+                                let count = table.len();
+                                *bl_slot.lock() = table;
+                                let path_str = path.display().to_string();
+                                let mut cfg = cfg_slot.lock().clone();
+                                cfg.blocklist_path = Some(path_str.clone());
+                                let _ = settings_store::save_to_dir(&config_dir, &cfg);
+                                *cfg_slot.lock() = cfg;
+                                let _ = tx.try_send(RuntimeEvent::BlocklistLoaded {
+                                    count,
+                                    path: path_str,
+                                });
+                            }
+                            Err(err) => {
+                                let _ = tx.try_send(RuntimeEvent::Banner {
+                                    text: format!("Gagal membaca blocklist: {err}"),
+                                    is_error: true,
+                                });
+                            }
+                        },
+                        Err(err) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Pemilih blocklist gagal: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    },
+                );
+            }
+            UiCommand::SetAlertWebhookUrl(raw) => {
+                let trimmed = raw.trim().to_owned();
+                let mut cfg = self.settings.lock().clone();
+                if trimmed.is_empty() {
+                    cfg.alerts.webhook_url.clear();
+                    cfg.alerts.webhook_enabled = false;
+                    self.save_current_settings(cfg);
+                    let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                        text: "URL webhook dihapus dan dinonaktifkan.".to_owned(),
+                        is_error: false,
+                    });
+                } else {
+                    match speed_network_watch_core::v06::validate_webhook_url(&trimmed) {
+                        Ok(valid) => {
+                            cfg.alerts.webhook_url = valid;
+                            cfg.alerts.webhook_enabled = true;
+                            self.save_current_settings(cfg);
+                            let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                                text: "URL webhook tersimpan dan aktif.".to_owned(),
+                                is_error: false,
+                            });
+                        }
+                        Err(err) => {
+                            let _ = self.events_tx.try_send(RuntimeEvent::Banner {
+                                text: format!("URL webhook ditolak: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    }
+                }
+            }
+            UiCommand::StartContinuousTrace {
+                target,
+                interval_secs,
+            } => {
+                self.cont_trace_stop.store(false, Ordering::Release);
+                let loop_stop = Arc::clone(&self.cont_trace_stop);
+                let app_stop = Arc::clone(&self.stop);
+                let trace_slot = Arc::clone(&self.continuous_trace);
+                let ping_slot = Arc::clone(&self.latest_ping);
+                let tx = self.events_tx.clone();
+                let secs = interval_secs.clamp(5, 60);
+                trace_slot.lock().reset(target.clone());
+                thread::spawn(move || {
+                    while !loop_stop.load(Ordering::Acquire) && !app_stop.load(Ordering::Relaxed) {
+                        if let Ok(hops) =
+                            speed_network_watch_platform::traceroute_host(&target, 20, 800)
+                        {
+                            let round: Vec<(u8, Option<String>, Option<f64>)> = hops
+                                .iter()
+                                .map(|h| (h.ttl, h.ip.clone(), h.rtt_ms))
+                                .collect();
+                            if let Some(last) = hops.iter().rev().find(|h| h.rtt_ms.is_some()) {
+                                let loss = hops.iter().filter(|h| h.rtt_ms.is_none()).count()
+                                    as f64
+                                    * 100.0
+                                    / hops.len().max(1) as f64;
+                                *ping_slot.lock() = (last.rtt_ms, Some(loss));
+                            }
+                            let snap = {
+                                let mut tr = trace_slot.lock();
+                                tr.push_round(&round);
+                                tr.clone()
+                            };
+                            let _ = tx.try_send(RuntimeEvent::ContinuousTraceUpdated(snap));
+                        }
+                        let mut rem = secs * 1000;
+                        while rem > 0
+                            && !loop_stop.load(Ordering::Acquire)
+                            && !app_stop.load(Ordering::Relaxed)
+                        {
+                            let s = rem.min(200);
+                            thread::sleep(Duration::from_millis(s));
+                            rem -= s;
+                        }
+                    }
+                    let _ = tx.try_send(RuntimeEvent::ContinuousTraceStopped);
+                });
+            }
+            UiCommand::StopContinuousTrace => {
+                self.cont_trace_stop.store(true, Ordering::Release);
+            }
+            UiCommand::ExportTraceReport => {
+                let dir = self.config_dir.join("reports");
+                let snap = self.continuous_trace.lock().clone();
+                let tx = self.events_tx.clone();
+                thread::spawn(move || {
+                    if snap.hops.is_empty() {
+                        let _ = tx.try_send(RuntimeEvent::Banner {
+                            text: "Belum ada data traceroute untuk diekspor.".to_owned(),
+                            is_error: true,
+                        });
+                        return;
+                    }
+                    let _ = fs::create_dir_all(&dir);
+                    let stamp = jiff::Timestamp::now().as_second();
+                    let csv_path = dir.join(format!("isp-trace-{stamp}.csv"));
+                    let md_path = dir.join(format!("isp-trace-{stamp}.md"));
+                    let res = fs::write(&csv_path, snap.to_csv())
+                        .and_then(|_| fs::write(&md_path, snap.to_markdown()));
+                    match res {
+                        Ok(()) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Laporan ISP diekspor ke {}", dir.display()),
+                                is_error: false,
+                            });
+                        }
+                        Err(err) => {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!("Ekspor laporan ISP gagal: {err}"),
+                                is_error: true,
+                            });
+                        }
+                    }
+                });
             }
             UiCommand::TestAlertWebhook => {
                 let url = self.settings.lock().alerts.webhook_url.clone();
@@ -1611,6 +1837,8 @@ fn spawn_sampler(
     settings: Arc<Mutex<AppSettings>>,
     paused: Arc<AtomicBool>,
     clear_usage_seq: Arc<AtomicU64>,
+    latest_hw: Arc<Mutex<(Option<f32>, Option<f32>)>>,
+    latest_ping: Arc<Mutex<(Option<f64>, Option<f64>)>>,
     tx: Sender<RuntimeEvent>,
     stop: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
@@ -1741,13 +1969,15 @@ fn spawn_sampler(
                     prev_sample_at = Some(now_inst);
 
                     if current_settings.alerts.enabled {
+                        let (ram_pct, gpu_pct) = *latest_hw.lock();
+                        let (ping_ms, packet_loss_pct) = *latest_ping.lock();
                         let sample = speed_network_watch_core::v06::AlertSample {
                             now_secs: jiff::Timestamp::now().as_second().max(0) as u64,
                             download_bps: outcome.sample.download_bps,
-                            ping_ms: None,
-                            packet_loss_pct: None,
-                            ram_pct: None,
-                            gpu_pct: None,
+                            ping_ms,
+                            packet_loss_pct,
+                            ram_pct,
+                            gpu_pct,
                         };
                         for ev in alert_eval.evaluate(&current_settings.alerts, &sample) {
                             let _ = tx.try_send(RuntimeEvent::AlertFired(ev.message.clone()));
@@ -2122,6 +2352,7 @@ fn spawn_automatic_update_check(
 
 fn spawn_hardware_worker(
     tx: Sender<RuntimeEvent>,
+    latest_hw: Arc<Mutex<(Option<f32>, Option<f32>)>>,
     stop: Arc<AtomicBool>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
@@ -2135,6 +2366,7 @@ fn spawn_hardware_worker(
             }
             let mut hw = sampler.sample();
             hw.battery_percent = speed_network_watch_platform::battery_percent().map(|v| v as f32);
+            *latest_hw.lock() = (Some(hw.ram_percent), hw.gpu_percent);
             let _ = tx.try_send(RuntimeEvent::HardwareUpdated(hw.clone()));
         }
     })

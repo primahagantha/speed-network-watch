@@ -384,10 +384,20 @@ fn main() -> anyhow::Result<()> {
                         } else if taskbar_dock {
                             win_ops.push(Win32Op::SnapToTaskbar);
                         } else {
-                            win_ops.push(Win32Op::MovePreset {
-                                preset: PositionPreset::NearTaskbar,
-                                allow_overlap,
-                            });
+                            let topo = win32::monitor_topology_key();
+                            let anchored = state_pump.read(cx).settings.monitor_anchors.by_topology.get(&topo).copied();
+                            if let Some(a) = anchored {
+                                win_ops.push(Win32Op::MoveTo {
+                                    x: a.x,
+                                    y: a.y,
+                                    allow_overlap,
+                                });
+                            } else {
+                                win_ops.push(Win32Op::MovePreset {
+                                    preset: PositionPreset::NearTaskbar,
+                                    allow_overlap,
+                                });
+                            }
                         }
                         win_ops.push(Win32Op::Topmost(desired_topmost));
                         last_topmost = desired_topmost;
@@ -1190,11 +1200,13 @@ fn main() -> anyhow::Result<()> {
                     }
                 }
                 if let Some((x, y)) = persist_coords {
+                    let topo = win32::monitor_topology_key();
                     cx.update(|cx| {
                         state_pump.update(cx, |st, cx| {
                             st.update_settings(cx, |s| {
                                 s.widget.position.locked_x = Some(x);
                                 s.widget.position.locked_y = Some(y);
+                                s.monitor_anchors.save(topo.clone(), x, y);
                             });
                         });
                     });
@@ -1735,6 +1747,25 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
                 BannerKind::Info,
                 format!("GeoIP offline dimuat: {count} rentang IPv4."),
             );
+        }
+        RuntimeEvent::BlocklistLoaded { count, path } => {
+            st.blocklist_count = count;
+            st.settings.blocklist_path = Some(path);
+            st.set_banner(
+                BannerKind::Info,
+                format!("IP Blocklist dimuat: {count} aturan."),
+            );
+        }
+        RuntimeEvent::ConnectionLookupUpdated { geoip, flagged } => {
+            st.geoip_lookup = geoip;
+            st.blocklist_hits = flagged;
+        }
+        RuntimeEvent::ContinuousTraceUpdated(snap) => {
+            st.continuous_trace_running = true;
+            st.continuous_trace = snap;
+        }
+        RuntimeEvent::ContinuousTraceStopped => {
+            st.continuous_trace_running = false;
         }
         RuntimeEvent::ConnectionHistoryCount(count) => {
             st.connection_history_count = count;

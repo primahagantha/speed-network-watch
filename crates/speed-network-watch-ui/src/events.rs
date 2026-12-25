@@ -159,8 +159,16 @@ pub enum UiCommand {
     ApplyProfile(speed_network_watch_core::v06::AppProfile),
     OpenNetworkSettings(String),
     PickGeoIpFile,
+    PickBlocklistFile,
     TestAlertWebhook,
     ClearConnectionHistory,
+    StartContinuousTrace {
+        target: String,
+        interval_secs: u64,
+    },
+    StopContinuousTrace,
+    ExportTraceReport,
+    SetAlertWebhookUrl(String),
 }
 
 /// Type-erased sender so `ui` crate stays free of channel-library and runtime dependencies.

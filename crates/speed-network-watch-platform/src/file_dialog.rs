@@ -26,6 +26,15 @@ pub fn pick_geoip_file() -> Result<Option<PathBuf>, PlatformError> {
     )
 }
 
+/// Opens a native file dialog filtered to local IP/CIDR blocklist CSV files.
+pub fn pick_blocklist_file() -> Result<Option<PathBuf>, PlatformError> {
+    pick_file_with_filter(
+        "IP Blocklist CSV (*.csv;*.txt)\0*.csv;*.txt\0All Files (*.*)\0*.*\0\0",
+        "Select offline IP/CIDR blocklist CSV file",
+        "*.csv *.txt",
+    )
+}
+
 fn pick_file_with_filter(
     win_filter: &str,
     title: &str,
