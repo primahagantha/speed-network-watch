@@ -587,6 +587,17 @@ impl DashboardView {
             }
         });
         apply_skin(skin, resolved_custom.as_ref(), Some(window), cx);
+        let (uf, nf, fsc, logo, pack) = {
+            let s_now = state.read(cx);
+            (
+                s_now.settings.app_font_family.clone(),
+                s_now.settings.app_numeric_font_family.clone(),
+                s_now.settings.app_font_scale_percent,
+                s_now.settings.app_logo_image.clone(),
+                s_now.settings.app_icon_pack_id.clone(),
+            )
+        };
+        crate::apply_chrome_overrides(&uf, &nf, fsc, &logo, &pack, cx);
     }
 }
 
@@ -699,7 +710,7 @@ impl Render for DashboardView {
         let mut nav_sections: Vec<AnyElement> = Vec::new();
         let mut nav_idx = 0usize;
         for (group_id, group_en, pages) in NAV_GROUPS {
-            let mut section = div().flex_col().gap(px(2.)).child(
+            let mut section = div().flex().flex_col().gap(px(2.)).child(
                 div()
                     .px_3()
                     .pt_2()
@@ -802,6 +813,7 @@ impl Render for DashboardView {
                     )
                     .child(
                         div()
+                            .flex()
                             .flex_col()
                             .child(
                                 div()
@@ -923,6 +935,7 @@ impl Render for DashboardView {
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
+                    .flex()
                     .flex_col()
                     .gap(px(2.))
                     .child(
@@ -1041,7 +1054,7 @@ impl Render for DashboardView {
                     ),
             );
 
-        let mut body_col = div().w_full().min_w_0().flex_col().gap_4();
+        let mut body_col = div().w_full().min_w_0().flex().flex_col().gap_4();
         if let Some(banner) = &s.banner {
             let tag = match banner.kind {
                 BannerKind::Info => p.tag_info,
@@ -1378,7 +1391,7 @@ impl DashboardView {
                         ),
                 );
             }
-            div().flex_col().gap_1().child(bars).child(
+            div().flex().flex_col().gap_1().child(bars).child(
                 div()
                     .font_family(NUMERIC_FONT)
                     .text_xs()
@@ -1405,6 +1418,7 @@ impl DashboardView {
                 card_shell(p)
                     .flex_1()
                     .min_w(px(280.))
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(metric_readout(
@@ -1426,6 +1440,7 @@ impl DashboardView {
                 card_shell(p)
                     .flex_1()
                     .min_w(px(280.))
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(metric_readout(
@@ -1470,6 +1485,7 @@ impl DashboardView {
                 card_shell(p)
                     .flex_1()
                     .min_w(px(260.))
+                    .flex()
                     .flex_col()
                     .justify_between()
                     .gap_2()
@@ -1514,6 +1530,7 @@ impl DashboardView {
                     )
                     .child(
                         div()
+                            .flex()
                             .flex_col()
                             .child(kv_row(
                                 p,
@@ -1539,6 +1556,7 @@ impl DashboardView {
                 card_shell(p)
                     .flex_1()
                     .min_w(px(260.))
+                    .flex()
                     .flex_col()
                     .justify_between()
                     .gap_2()
@@ -1569,6 +1587,7 @@ impl DashboardView {
                     )
                     .child(
                         div()
+                            .flex()
                             .flex_col()
                             .child(
                                 div()
@@ -1586,6 +1605,7 @@ impl DashboardView {
                     )
                     .child(
                         div()
+                            .flex()
                             .flex_col()
                             .gap_2()
                             .child(progress_bar(
@@ -1630,6 +1650,7 @@ impl DashboardView {
                 card_shell(p)
                     .flex_1()
                     .min_w(px(260.))
+                    .flex()
                     .flex_col()
                     .justify_between()
                     .gap_2()
@@ -1712,6 +1733,7 @@ impl DashboardView {
                     )
                     .child(
                         div()
+                            .flex()
                             .flex_col()
                             .child(kv_row(
                                 p,
@@ -1811,6 +1833,7 @@ impl DashboardView {
             );
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(health_strip)
@@ -2070,6 +2093,7 @@ impl DashboardView {
                     card_shell(p)
                         .flex_1()
                         .min_w(px(170.))
+                        .flex()
                         .flex_col()
                         .gap_1()
                         .child(
@@ -2107,6 +2131,7 @@ impl DashboardView {
                 card_shell(p)
                     .flex_1()
                     .min_w(px(260.))
+                    .flex()
                     .flex_col()
                     .gap_1()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -2160,6 +2185,7 @@ impl DashboardView {
                 card_shell(p)
                     .flex_1()
                     .min_w(px(260.))
+                    .flex()
                     .flex_col()
                     .gap_1()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -2198,6 +2224,7 @@ impl DashboardView {
         div()
             .w_full()
             .min_w_0()
+            .flex()
             .flex_col()
             .gap_4()
             .child(
@@ -2341,6 +2368,7 @@ impl DashboardView {
                         card_shell(p)
                             .flex_1()
                             .min_w(px(260.))
+                            .flex()
                             .flex_col()
                             .gap_2()
                             .child(metric_readout(
@@ -2370,6 +2398,7 @@ impl DashboardView {
                         card_shell(p)
                             .flex_1()
                             .min_w(px(260.))
+                            .flex()
                             .flex_col()
                             .gap_2()
                             .child(metric_readout(
@@ -2448,6 +2477,7 @@ impl DashboardView {
         let visible: Vec<_> = s.adapters.iter().filter(|a| !up_only || a.is_up).collect();
 
         let controls = card_shell(p)
+            .flex()
             .flex_col()
             .gap_3()
             .child(section_header(
@@ -2606,6 +2636,7 @@ impl DashboardView {
                 };
                 div()
                     .id(("adapter-row", idx))
+                    .flex()
                     .flex_col()
                     .gap_1()
                     .py_3()
@@ -2748,7 +2779,7 @@ impl DashboardView {
             })
             .collect();
 
-        div().flex_col().gap_4().child(controls).child(
+        div().flex().flex_col().gap_4().child(controls).child(
             card_shell(p)
                 .flex_col()
                 .when(rows.is_empty(), |d| {
@@ -2844,6 +2875,7 @@ impl DashboardView {
             .collect();
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(
@@ -2910,6 +2942,7 @@ impl DashboardView {
             )
             .child(
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .child(
                         div()
@@ -3048,6 +3081,7 @@ impl DashboardView {
                         let sel = self.usage_hover_idx == Some(idx);
                         div()
                             .id(("usage-hr-bar", idx))
+                            .flex()
                             .flex_col()
                             .flex_1()
                             .items_center()
@@ -3074,6 +3108,7 @@ impl DashboardView {
                     })
                     .collect();
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -3150,6 +3185,7 @@ impl DashboardView {
                     })
                     .collect();
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .gap_2()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -3208,6 +3244,7 @@ impl DashboardView {
                         let sel = self.usage_hover_idx == Some(idx);
                         div()
                             .id(("usage-day-bar", idx))
+                            .flex()
                             .flex_col()
                             .flex_1()
                             .items_center()
@@ -3241,6 +3278,7 @@ impl DashboardView {
                     })
                     .collect();
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -3287,6 +3325,7 @@ impl DashboardView {
         };
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -3336,6 +3375,7 @@ impl DashboardView {
             .child(
                 div()
                     .w_full()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -3401,6 +3441,7 @@ impl DashboardView {
                     )
                     .child(
                         card_shell(p)
+                            .flex()
                             .flex_col()
                             .gap_2()
                             .child(
@@ -3448,6 +3489,7 @@ impl DashboardView {
                     .bg(rgb(p.card_alt))
                     .border_l_2()
                     .border_color(rgb(p.accent))
+                    .flex()
                     .flex_col()
                     .gap_1()
                     .text_xs()
@@ -3529,6 +3571,7 @@ impl DashboardView {
         let projected_cycle = avg_daily_bytes.saturating_mul(30);
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -3541,6 +3584,7 @@ impl DashboardView {
             ))
             .child(
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .gap_4()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -3645,6 +3689,7 @@ impl DashboardView {
             )
             .child(
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -3718,6 +3763,9 @@ impl DashboardView {
                             })),
                     ),
             )
+            .child(crate::panels_v07::render_eta_calculator_card(
+                p, lang, s, cx,
+            ))
     }
 
     fn render_test_history(
@@ -3735,6 +3783,7 @@ impl DashboardView {
             .map(|(idx, r)| {
                 div()
                     .id(("hist-row", idx))
+                    .flex()
                     .flex_col()
                     .gap_1()
                     .py_2()
@@ -3792,6 +3841,7 @@ impl DashboardView {
             .collect();
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -3804,6 +3854,7 @@ impl DashboardView {
             ))
             .child(
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .gap_2()
                     .child(
@@ -3905,6 +3956,7 @@ impl DashboardView {
             let bssid_copy = w.bssid.clone();
 
             let mut card = card_shell(p)
+                .flex()
                 .flex_col()
                 .gap_2()
                 .child(
@@ -4001,6 +4053,7 @@ impl DashboardView {
             if qr_open {
                 cards.push(
                     card_shell(p)
+                        .flex()
                         .flex_col()
                         .items_center()
                         .gap_2()
@@ -4198,6 +4251,7 @@ impl DashboardView {
                         card_shell(p)
                             .flex_1()
                             .min_w(px(240.))
+                            .flex()
                             .flex_col()
                             .gap_2()
                             .child(
@@ -4250,6 +4304,7 @@ impl DashboardView {
                         .bg(rgb(p.card_alt))
                         .border_l_2()
                         .border_color(rgb(p.warning))
+                        .flex()
                         .flex_col()
                         .gap_3()
                         .text_xs()
@@ -4301,6 +4356,7 @@ impl DashboardView {
                 div()
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -4313,6 +4369,7 @@ impl DashboardView {
                             .gap_2()
                             .child(
                                 div()
+                                    .flex()
                                     .flex_col()
                                     .gap_1()
                                     .child(div().text_sm().child(format!(
@@ -4391,6 +4448,7 @@ impl DashboardView {
                         card_shell(p)
                             .w_full()
                             .min_w_0()
+                            .flex()
                             .flex_col()
                             .child(
                                 div()
@@ -4486,6 +4544,7 @@ impl DashboardView {
                     })
                     .collect();
                 div()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -4524,6 +4583,7 @@ impl DashboardView {
                     )
                     .child(
                         card_shell(p)
+                            .flex()
                             .flex_col()
                             .when(rows.is_empty(), |d| {
                                 d.child(div().py_3().text_sm().text_color(rgb(p.text_muted)).child(t(
@@ -4562,6 +4622,7 @@ impl DashboardView {
                         let mut card = card_shell(p)
                             .w_full()
                             .min_w_0()
+                            .flex()
                             .flex_col()
                             .gap_2()
                             .child(
@@ -4576,6 +4637,7 @@ impl DashboardView {
                                         div()
                                             .flex_1()
                                             .min_w_0()
+                                            .flex()
                                             .flex_col()
                                             .child(
                                                 div()
@@ -4729,6 +4791,7 @@ impl DashboardView {
                             card = card.child(
                                 div()
                                     .pt_2()
+                                    .flex()
                                     .flex_col()
                                     .items_center()
                                     .gap_2()
@@ -4752,6 +4815,7 @@ impl DashboardView {
                 div()
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -4845,6 +4909,7 @@ impl DashboardView {
                     .into_any_element()
             }
             _ => div()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .when(cards.is_empty(), |d| {
@@ -4861,6 +4926,7 @@ impl DashboardView {
         };
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(
@@ -4882,6 +4948,9 @@ impl DashboardView {
                     ),
             )
             .child(extra_body)
+            .when(self.wifi_tab == 0, |d| {
+                d.child(crate::panels_v07::render_wifi_roaming_card(p, lang, s, cx))
+            })
     }
 
     fn render_network_info(
@@ -5022,7 +5091,7 @@ impl DashboardView {
                     })
                     .collect();
 
-                card_shell(p).flex_col().gap_2().children(row_els).child(
+                card_shell(p).flex().flex_col().gap_2().children(row_els).child(
                     div()
                         .flex()
                         .flex_row()
@@ -5085,6 +5154,7 @@ impl DashboardView {
                             .bg(rgb(p.card_alt))
                             .border_l_2()
                             .border_color(rgb(p.accent))
+                            .flex()
                             .flex_col()
                             .gap_2()
                             .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
@@ -5172,6 +5242,7 @@ impl DashboardView {
         div()
             .w_full()
             .min_w_0()
+            .flex()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -5241,6 +5312,7 @@ impl DashboardView {
             let filter_bar = div()
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(
@@ -5354,6 +5426,17 @@ impl DashboardView {
                     let flagged_label = s.blocklist_hits.get(&c.remote_addr).cloned();
                     let block_ip = c.remote_addr.clone();
                     let block_proc = c.process_name.clone();
+                    let glossary = speed_network_watch_core::v07_extras::describe_port(
+                        c.remote_port,
+                        c.proto.label(),
+                        lang,
+                    )
+                    .or_else(|| {
+                        speed_network_watch_core::v07_extras::describe_process(
+                            &c.process_name,
+                            lang,
+                        )
+                    });
                     div()
                         .id(("conn-row", i))
                         .w_full()
@@ -5372,12 +5455,28 @@ impl DashboardView {
                                 .w(px(164.))
                                 .flex_shrink_0()
                                 .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(format!("{} ({})", c.process_name, c.pid)),
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(format!("{} ({})", c.process_name, c.pid)),
+                                )
+                                .when_some(glossary, |d, note| {
+                                    d.child(
+                                        div()
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .whitespace_nowrap()
+                                            .text_xs()
+                                            .text_color(rgb(p.text_muted))
+                                            .child(note),
+                                    )
+                                }),
                         )
                         .child(
                             div()
@@ -5526,13 +5625,18 @@ impl DashboardView {
             div()
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_3()
+                .child(crate::panels_v07::render_connections_summary_bar(
+                    p, lang, s,
+                ))
                 .child(card_shell(p).child(filter_bar))
                 .child(
                     card_shell(p)
                         .w_full()
                         .min_w_0()
+                        .flex()
                         .flex_col()
                         .child(
                             div()
@@ -5653,10 +5757,12 @@ impl DashboardView {
                 })
                 .collect();
             div()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(
                     card_shell(p)
+                        .flex()
                         .flex_col()
                         .gap_2()
                         .child(kv_row(
@@ -5672,6 +5778,7 @@ impl DashboardView {
                 )
                 .child(
                     card_shell(p)
+                        .flex()
                         .flex_col()
                         .child(
                             div()
@@ -5708,6 +5815,7 @@ impl DashboardView {
         };
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(tabs)
@@ -5958,6 +6066,7 @@ impl DashboardView {
                 card_shell(p)
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_2()
                     .child(
@@ -6017,6 +6126,7 @@ impl DashboardView {
         let ping_detail = match &s.ping_result {
             Some(r) => {
                 let mut col = card_shell(p)
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -6168,6 +6278,7 @@ impl DashboardView {
                     .collect();
                 let target = s.ping_target.clone();
                 div()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -6326,6 +6437,7 @@ impl DashboardView {
                     })
                     .child(
                         card_shell(p)
+                            .flex()
                             .flex_col()
                             .when(hops.is_empty(), |d| {
                                 d.child(div().py_3().text_sm().text_color(rgb(p.text_muted)).child(t(
@@ -6376,6 +6488,7 @@ impl DashboardView {
                     })
                     .collect();
                 div()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -6410,6 +6523,7 @@ impl DashboardView {
                     )
                     .child(
                         card_shell(p)
+                            .flex()
                             .flex_col()
                             .when(rows.is_empty(), |d| {
                                 d.child(div().py_3().text_sm().text_color(rgb(p.text_muted)).child(t(
@@ -6450,6 +6564,7 @@ impl DashboardView {
                     })
                     .collect();
                 div()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(
@@ -6494,6 +6609,7 @@ impl DashboardView {
                     })
                     .child(
                         card_shell(p)
+                            .flex()
                             .flex_col()
                             .when(rows.is_empty(), |d| {
                                 d.child(div().py_3().text_sm().text_color(rgb(p.text_muted)).child(t(
@@ -6509,12 +6625,14 @@ impl DashboardView {
             _ => div()
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_4()
                 .child(
                     card_shell(p)
                         .w_full()
                         .min_w_0()
+                        .flex()
                         .flex_col()
                         .gap_3()
                         .child(
@@ -6613,6 +6731,7 @@ impl DashboardView {
         };
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -6714,6 +6833,7 @@ impl DashboardView {
             .collect();
 
         div()
+            .flex()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -6726,6 +6846,7 @@ impl DashboardView {
             ))
             .child(
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .items_center()
                     .gap_4()
@@ -6841,6 +6962,7 @@ impl DashboardView {
             )
             .child(
                 card_shell(p)
+                    .flex()
                     .flex_col()
                     .gap_2()
                     .child(
@@ -6991,6 +7113,7 @@ impl DashboardView {
         div()
             .w_full()
             .min_w_0()
+            .flex()
             .flex_col()
             .gap_4()
             .child(
@@ -7009,7 +7132,16 @@ impl DashboardView {
                             .flex_row()
                             .items_center()
                             .gap_3()
-                            .child(crate::brand_logo(34.0, "").into_any_element())
+                            .child(crate::active_brand_logo(
+                                34.0,
+                                s.active_custom_theme()
+                                    .map(|th| th.logo_svg.as_str())
+                                    .unwrap_or(""),
+                                s.active_custom_theme()
+                                    .map(|th| th.logo_image.as_str())
+                                    .unwrap_or(""),
+                                cx,
+                            ))
                             .child(page_intro(
                                 p,
                                 t(
@@ -7143,6 +7275,7 @@ impl DashboardView {
                 card_shell(p)
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .when(rows.is_empty(), |d| {
                         d.child(div().py_4().text_sm().text_color(rgb(p.text_muted)).child(
@@ -7693,6 +7826,7 @@ impl DashboardView {
             0 => card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(
@@ -7708,6 +7842,7 @@ impl DashboardView {
                         .child(
                             div()
                                 .min_w_0()
+                                .flex()
                                 .flex_col()
                                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
                                     lang,
@@ -7894,6 +8029,7 @@ impl DashboardView {
             1 => card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -7954,6 +8090,7 @@ impl DashboardView {
             2 => card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -8004,7 +8141,7 @@ impl DashboardView {
                     indicator_buttons,
                 ))
                 .child(
-                    div().pt_2().flex_col().gap_1().children([
+                    div().pt_2().flex().flex_col().gap_1().children([
                         switch_row("set-download-first", t(lang, "Unduh tampil terlebih dahulu", "Show download first"), st.widget.download_first, "download_first", cx),
                         switch_row("set-show-units", t(lang, "Tampilkan satuan (Mbps/KB)", "Show unit labels"), st.widget.show_units, "show_units", cx),
                         switch_row("set-font-bold", t(lang, "Tebalkan angka", "Bold numbers"), st.widget.font_bold, "font_bold", cx),
@@ -8047,6 +8184,7 @@ impl DashboardView {
             3 => card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(
@@ -8142,6 +8280,7 @@ impl DashboardView {
                         .pt_3()
                         .border_t_1()
                         .border_color(rgb(p.border_soft))
+                        .flex()
                         .flex_col()
                         .gap_2()
                         .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -8181,6 +8320,7 @@ impl DashboardView {
                         .pt_3()
                         .border_t_1()
                         .border_color(rgb(p.border_soft))
+                        .flex()
                         .flex_col()
                         .gap_2()
                         .child(
@@ -8335,6 +8475,7 @@ impl DashboardView {
             _ => card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -8414,6 +8555,7 @@ impl DashboardView {
         div()
             .w_full()
             .min_w_0()
+            .flex()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -8426,6 +8568,12 @@ impl DashboardView {
             ))
             .child(tabs)
             .child(tab_body)
+            .child(crate::panels_v07::render_font_icon_actions_card(
+                p, lang, s, cx,
+            ))
+            .child(crate::panels_v07::render_scheduled_ping_card(
+                p, lang, s, cx,
+            ))
     }
 
     fn render_about(
@@ -8647,6 +8795,7 @@ impl DashboardView {
                     .when(s.update_downloading, |d| {
                         d.child(
                             div()
+                                .flex()
                                 .flex_col()
                                 .gap_1()
                                 .child(div().text_xs().text_color(rgb(p.text_muted)).child(
@@ -8792,7 +8941,16 @@ impl DashboardView {
                                     .flex_row()
                                     .items_center()
                                     .gap_4()
-                                    .child(crate::brand_icon_png(52.0))
+                                    .child(crate::active_brand_logo(
+                                        52.0,
+                                        s.active_custom_theme()
+                                            .map(|th| th.logo_svg.as_str())
+                                            .unwrap_or(""),
+                                        s.active_custom_theme()
+                                            .map(|th| th.logo_image.as_str())
+                                            .unwrap_or(""),
+                                        cx,
+                                    ))
                                     .child(
                                         div()
                                             .flex()
@@ -9125,6 +9283,10 @@ impl DashboardView {
                             ),
                     ),
             )
+            .child(crate::panels_v07::render_quality_and_spike_strip(p, lang, s))
+            .child(crate::panels_v07::render_crash_wizard_card(
+                p, lang, s, cx,
+            ))
     }
 }
 
@@ -9233,6 +9395,7 @@ fn bloat_label(lang: Language, g: BufferbloatGrade) -> &'static str {
 fn quality_card(p: &Palette, lang: Language, s: &AppState) -> impl IntoElement {
     let Some(ping) = s.ping_result.as_ref().filter(|r| r.received > 0) else {
         return card_shell(p)
+            .flex()
             .flex_col()
             .gap_1()
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -9272,6 +9435,7 @@ fn quality_card(p: &Palette, lang: Language, s: &AppState) -> impl IntoElement {
                 .join(", ");
             card_shell(p)
                 .flex_1()
+                .flex()
                 .flex_col()
                 .gap_2()
                 .child(
@@ -9299,6 +9463,7 @@ fn quality_card(p: &Palette, lang: Language, s: &AppState) -> impl IntoElement {
         .collect();
 
     div()
+        .flex()
         .flex_col()
         .gap_2()
         .child(

@@ -185,9 +185,62 @@ pub fn render_community(
             ),
         );
 
+    let mut authors: Vec<String> = s
+        .market_entries
+        .iter()
+        .map(|e| e.author.trim().to_owned())
+        .filter(|a| !a.is_empty())
+        .collect();
+    authors.sort();
+    authors.dedup();
+    let author_filter_strip = div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(div().text_xs().text_color(rgb(p.text_muted)).child(t(
+            lang,
+            "Filter Author:",
+            "Author Filter:",
+        )))
+        .child(
+            Button::new("market-author-all")
+                .outline()
+                .compact()
+                .label(t(lang, "Semua", "All"))
+                .when(s.market_author_filter.is_none(), |b| b.primary())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.state.update(cx, |s, cx| {
+                        s.market_author_filter = None;
+                        cx.notify();
+                    });
+                })),
+        )
+        .children(authors.into_iter().take(12).enumerate().map(|(ai, auth)| {
+            let active = s.market_author_filter.as_deref() == Some(auth.as_str());
+            let lbl = format!("@{auth}");
+            Button::new(("market-author-chip", ai))
+                .outline()
+                .compact()
+                .label(lbl)
+                .when(active, |b| b.primary())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let a = auth.clone();
+                    this.state.update(cx, |s, cx| {
+                        s.market_author_filter = Some(a);
+                        cx.notify();
+                    });
+                }))
+        }));
+
     let entries: Vec<AnyElement> = s
         .market_entries
         .iter()
+        .filter(|e| match s.market_author_filter.as_deref() {
+            Some(af) => e.author.eq_ignore_ascii_case(af),
+            None => true,
+        })
         .take(60)
         .enumerate()
         .map(|(i, entry)| {
@@ -255,6 +308,7 @@ pub fn render_community(
                             div()
                                 .flex_1()
                                 .min_w_0()
+                                .flex()
                                 .flex_col()
                                 .child(
                                     div()
@@ -379,6 +433,7 @@ pub fn render_community(
         .flex_col()
         .gap_3()
         .child(icon_pack_strip)
+        .child(author_filter_strip)
         .child(
             div()
                 .flex()
@@ -389,6 +444,7 @@ pub fn render_community(
                 .gap_3()
                 .child(
                     div()
+                        .flex()
                         .flex_col()
                         .gap_1()
                         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -448,6 +504,7 @@ pub fn render_community(
     let approval_card = card_shell(p)
         .w_full()
         .min_w_0()
+        .flex()
         .flex_col()
         .gap_2()
         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -541,6 +598,7 @@ pub fn render_community(
                     div()
                         .flex_1()
                         .min_w_0()
+                        .flex()
                         .flex_col()
                         .child(
                             div()
@@ -651,6 +709,7 @@ pub fn render_community(
                             div()
                                 .flex_1()
                                 .min_w_0()
+                                .flex()
                                 .flex_col()
                                 .child(
                                     div()
@@ -729,6 +788,7 @@ pub fn render_community(
             card_shell(p)
                 .flex_1()
                 .min_w(px(260.))
+                .flex()
                 .flex_col()
                 .gap_2()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -749,6 +809,7 @@ pub fn render_community(
             card_shell(p)
                 .flex_1()
                 .min_w(px(260.))
+                .flex()
                 .flex_col()
                 .gap_2()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -771,6 +832,7 @@ pub fn render_community(
             .w_full()
             .min_w_0()
             .border_color(rgb(p.danger))
+            .flex()
             .flex_col()
             .gap_2()
             .child(
@@ -848,6 +910,7 @@ pub fn render_community(
             card_shell(p)
                 .flex_1()
                 .min_w(px(300.))
+                .flex()
                 .flex_col()
                 .gap_2()
                 .child(
@@ -886,6 +949,7 @@ pub fn render_community(
             card_shell(p)
                 .flex_1()
                 .min_w(px(300.))
+                .flex()
                 .flex_col()
                 .gap_2()
                 .child(
@@ -924,6 +988,7 @@ pub fn render_community(
     let links_card = card_shell(p)
         .w_full()
         .min_w_0()
+        .flex()
         .flex_col()
         .gap_3()
         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -961,6 +1026,7 @@ pub fn render_community(
     div()
         .w_full()
         .min_w_0()
+        .flex()
         .flex_col()
         .gap_4()
         .child(page_intro(

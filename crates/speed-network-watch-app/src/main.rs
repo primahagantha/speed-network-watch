@@ -502,7 +502,8 @@ fn main() -> anyhow::Result<()> {
                             RuntimeEvent::CustomIconPicked {
                                 target: IconTarget::ThemeLogo
                                     | IconTarget::ThemeDownload
-                                    | IconTarget::ThemeUpload,
+                                    | IconTarget::ThemeUpload
+                                    | IconTarget::AppLogo,
                                 ..
                             }
                         );
@@ -891,6 +892,66 @@ fn main() -> anyhow::Result<()> {
                                     st.update_settings(cx, |s| s.widget.lock_position = v);
                                 });
                             }
+                            UiCommand::CycleWidgetLayout => {
+                                let (lay, w, h, corner, radius) =
+                                    state_pump.update(cx, |st, cx| {
+                                        let idx = WidgetLayout::ALL
+                                            .iter()
+                                            .position(|&l| l == st.settings.widget.layout)
+                                            .unwrap_or(0);
+                                        let next =
+                                            WidgetLayout::ALL[(idx + 1) % WidgetLayout::ALL.len()];
+                                        st.update_settings(cx, |s| s.widget.layout = next);
+                                        let (w, h, corner, radius) = resolve_widget_geometry(st);
+                                        (next, w, h, corner, radius)
+                                    });
+                                win_ops.push(Win32Op::ResizeAndRegion {
+                                    w,
+                                    h,
+                                    corner,
+                                    custom_radius_px: radius,
+                                });
+                                last_layout = lay;
+                                last_corner = corner;
+                                last_custom_radius = radius;
+                            }
+                            UiCommand::CycleAppSkin => {
+                                let (next_skin, custom) = state_pump.update(cx, |st, cx| {
+                                    let idx = AppSkin::ALL
+                                        .iter()
+                                        .position(|&s| s == st.settings.app_skin)
+                                        .unwrap_or(0);
+                                    let next = AppSkin::ALL[(idx + 1) % AppSkin::ALL.len()];
+                                    st.update_settings(cx, |s| s.app_skin = next);
+                                    (next, active_custom_theme(st))
+                                });
+                                apply_skin(next_skin, custom.as_ref(), None, cx);
+                                let (uf, nf, fsc, logo, pack) = {
+                                    let st_now = state_pump.read(cx);
+                                    (
+                                        st_now.settings.app_font_family.clone(),
+                                        st_now.settings.app_numeric_font_family.clone(),
+                                        st_now.settings.app_font_scale_percent,
+                                        st_now.settings.app_logo_image.clone(),
+                                        st_now.settings.app_icon_pack_id.clone(),
+                                    )
+                                };
+                                speed_network_watch_ui::apply_chrome_overrides(
+                                    &uf, &nf, fsc, &logo, &pack, cx,
+                                );
+                            }
+                            UiCommand::ClearWifiRoamingLog => {
+                                state_pump.update(cx, |st, cx| {
+                                    st.wifi_roaming.events.clear();
+                                    st.wifi_roaming.samples.clear();
+                                    cx.notify();
+                                });
+                            }
+                            UiCommand::ClearAppLogo => {
+                                state_pump.update(cx, |st, cx| {
+                                    st.update_settings(cx, |s| s.app_logo_image.clear());
+                                });
+                            }
                             UiCommand::ResetWidgetDefaults => {
                                 let (w, h, corner, radius, hdr, sys, sp, sc, allow_overlap) =
                                     state_pump.update(cx, |st, cx| {
@@ -1061,6 +1122,23 @@ fn main() -> anyhow::Result<()> {
                                                     el.icon_svg.clear();
                                                 }
                                             }
+                                        }
+                                        IconTarget::AppLogo => {
+                                            st.update_settings(cx, |cfg| {
+                                                cfg.app_logo_image.clear();
+                                            });
+                                        }
+                                        IconTarget::WidgetDownload => {
+                                            st.update_settings(cx, |cfg| {
+                                                cfg.widget.download_icon_image.clear();
+                                                cfg.widget.download_icon_svg.clear();
+                                            });
+                                        }
+                                        IconTarget::WidgetUpload => {
+                                            st.update_settings(cx, |cfg| {
+                                                cfg.widget.upload_icon_image.clear();
+                                                cfg.widget.upload_icon_svg.clear();
+                                            });
                                         }
                                     }
                                     st.set_banner(BannerKind::Info, "Ikon kustom dihapus.");
@@ -1278,6 +1356,14 @@ fn apply_initial_appearance(
     } else {
         apply_theme(settings.app_theme, None, cx);
     }
+    speed_network_watch_ui::apply_chrome_overrides(
+        &settings.app_font_family,
+        &settings.app_numeric_font_family,
+        settings.app_font_scale_percent,
+        &settings.app_logo_image,
+        &settings.app_icon_pack_id,
+        cx,
+    );
 }
 
 fn clear_profile_secrets(
@@ -1441,6 +1527,13 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
             wifi,
             wifi_note,
         } => {
+            if let Some(conn) = wifi.iter().find(|w| w.is_connected && !w.bssid.is_empty()) {
+                let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string();
+                let rssi = conn.signal_quality_pct.map(|q| (q as i32 / 2) - 100);
+                let link = (conn.rx_rate_mbps > 0.0).then_some(conn.rx_rate_mbps.round() as u32);
+                st.wifi_roaming
+                    .record(ts, &conn.ssid, &conn.bssid, rssi, link);
+            }
             st.network_info = info;
             st.wifi = wifi;
             st.wifi_note = wifi_note;
@@ -1691,6 +1784,35 @@ fn apply_event(st: &mut AppState, evt: RuntimeEvent) {
                             }
                         }
                     }
+                }
+                IconTarget::AppLogo => {
+                    if !is_svg {
+                        st.settings.app_logo_image = content;
+                        st.settings.validate();
+                        st.send(UiCommand::SaveSettings(Box::new(st.settings.clone())));
+                    }
+                }
+                IconTarget::WidgetDownload => {
+                    if is_svg {
+                        st.settings.widget.download_icon_svg = content;
+                        st.settings.widget.download_icon_image.clear();
+                    } else {
+                        st.settings.widget.download_icon_image = content;
+                        st.settings.widget.download_icon_svg.clear();
+                    }
+                    st.settings.validate();
+                    st.send(UiCommand::SaveSettings(Box::new(st.settings.clone())));
+                }
+                IconTarget::WidgetUpload => {
+                    if is_svg {
+                        st.settings.widget.upload_icon_svg = content;
+                        st.settings.widget.upload_icon_image.clear();
+                    } else {
+                        st.settings.widget.upload_icon_image = content;
+                        st.settings.widget.upload_icon_svg.clear();
+                    }
+                    st.settings.validate();
+                    st.send(UiCommand::SaveSettings(Box::new(st.settings.clone())));
                 }
             }
             st.set_banner(

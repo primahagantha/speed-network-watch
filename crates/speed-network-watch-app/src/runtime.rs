@@ -1419,6 +1419,73 @@ impl AppRuntime {
                     is_error: false,
                 });
             }
+            UiCommand::SubmitCrashWizard(_) => {
+                std::thread::spawn(|| {
+                    let _ = crate::win32::open_github_url(
+                        "https://github.com/primahagantha/speed-network-watch/issues/new",
+                    );
+                });
+            }
+            UiCommand::SetScheduledPing {
+                enabled,
+                target,
+                interval_secs,
+                alert_ms,
+            } => {
+                static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let my_gen = GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+                if !enabled {
+                    return;
+                }
+                let tx = self.events_tx.clone();
+                let secs = u64::from(interval_secs.clamp(15, 3600));
+                let tgt = if target.trim().is_empty() {
+                    "1.1.1.1".to_owned()
+                } else {
+                    target
+                };
+                std::thread::spawn(move || loop {
+                    if GEN.load(std::sync::atomic::Ordering::Acquire) != my_gen {
+                        break;
+                    }
+                    if let Ok(stats) = speed_network_watch_platform::ping_host(&tgt, 2, 1_500) {
+                        let avg_ms = stats.avg_ms;
+                        if avg_ms.is_some_and(|ms| ms > f64::from(alert_ms)) {
+                            let _ = tx.try_send(RuntimeEvent::Banner {
+                                text: format!(
+                                    "Ping terjadwal {tgt} tinggi: {:.1} ms (> {alert_ms} ms).",
+                                    avg_ms.unwrap_or(0.0)
+                                ),
+                                is_error: false,
+                            });
+                        }
+                        let _ = tx.try_send(RuntimeEvent::PingFinished(
+                            speed_network_watch_ui::state::PingView {
+                                target: tgt.clone(),
+                                sent: stats.sent,
+                                received: stats.received,
+                                loss_percent: stats.loss_percent,
+                                min_ms: stats.min_ms,
+                                avg_ms: stats.avg_ms,
+                                max_ms: stats.max_ms,
+                                jitter_ms: stats.jitter_ms,
+                                samples_ms: stats.samples_ms,
+                                error: None,
+                            },
+                        ));
+                    }
+                    for _ in 0..secs {
+                        if GEN.load(std::sync::atomic::Ordering::Acquire) != my_gen {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(1));
+                    }
+                });
+            }
+            UiCommand::CycleWidgetLayout
+            | UiCommand::CycleAppSkin
+            | UiCommand::ClearWifiRoamingLog
+            | UiCommand::ClearAppLogo => {}
         }
     }
 

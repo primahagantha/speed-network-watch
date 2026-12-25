@@ -252,6 +252,7 @@ impl DashboardView {
         div()
             .w_full()
             .min_w_0()
+            .flex()
             .flex_col()
             .gap_4()
             .child(page_intro(
@@ -278,6 +279,7 @@ impl DashboardView {
                 .into_any_element()
         } else {
             card_shell(p)
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -841,6 +843,7 @@ impl DashboardView {
             card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_2()
                 .child(
@@ -1028,6 +1031,7 @@ impl DashboardView {
         div()
             .w_full()
             .min_w_0()
+            .flex()
             .flex_col()
             .gap_4()
             .child(shape_selector)
@@ -1035,6 +1039,7 @@ impl DashboardView {
                 card_shell(p)
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -1097,6 +1102,7 @@ impl DashboardView {
                 card_shell(p)
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -1167,6 +1173,7 @@ impl DashboardView {
                 card_shell(p)
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_2()
                     .child(
@@ -1211,8 +1218,49 @@ impl DashboardView {
                 )),
             )
             .child(
-                div().child(
-                    Button::new("studio-save-shape-bottom")
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        Button::new("studio-snap-guides")
+                            .outline()
+                            .compact()
+                            .label(t(lang, "Snap ke Garis Bantu", "Snap to Guides"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let st = this.state.clone();
+                                st.update(cx, |s, cx| {
+                                    let sel = s.editor_selected_element.clone();
+                                    if let Some(sh) = s.editor_shape_mut() {
+                                        let idx = sel
+                                            .as_deref()
+                                            .and_then(|id| {
+                                                sh.elements.iter().position(|e| e.id == id)
+                                            })
+                                            .unwrap_or(0);
+                                        let (cw, ch) = sh.window_size();
+                                        if let Some(snap) =
+                                            speed_network_watch_core::v07_extras::compute_snap_guides(
+                                                idx,
+                                                &sh.elements,
+                                                cw,
+                                                ch,
+                                                10.0,
+                                            )
+                                        {
+                                            if let Some(el) = sh.elements.get_mut(idx) {
+                                                el.x = snap.x;
+                                                el.y = snap.y;
+                                            }
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            })),
+                    )
+                    .child(
+                        Button::new("studio-save-shape-bottom")
                         .primary()
                         .compact()
                         .label(t(lang, "Simpan & Aktifkan Bentuk", "Save & Activate Shape"))
@@ -1246,6 +1294,7 @@ impl DashboardView {
                 card_shell(p)
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -1309,7 +1358,13 @@ impl DashboardView {
                     )
                     .into_any_element(),
             );
-            return div().w_full().min_w_0().flex_col().gap_4().children(cards);
+            return div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .children(cards);
         };
 
         let tid = th.id.clone();
@@ -1529,6 +1584,7 @@ impl DashboardView {
             card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_3()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -1674,6 +1730,7 @@ impl DashboardView {
             card_shell(p)
                 .w_full()
                 .min_w_0()
+                .flex()
                 .flex_col()
                 .gap_2()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -1935,7 +1992,13 @@ impl DashboardView {
                 .children(color_cards)
                 .into_any_element(),
         );
-        div().w_full().min_w_0().flex_col().gap_4().children(cards)
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .children(cards)
     }
 
     fn render_json_studio(
@@ -1948,12 +2011,14 @@ impl DashboardView {
         div()
             .w_full()
             .min_w_0()
+            .flex()
             .flex_col()
             .gap_4()
             .child(
                 card_shell(p)
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_3()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
@@ -2002,6 +2067,7 @@ impl DashboardView {
                 card_shell(p)
                     .w_full()
                     .min_w_0()
+                    .flex()
                     .flex_col()
                     .gap_2()
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(

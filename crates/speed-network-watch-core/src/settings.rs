@@ -974,7 +974,8 @@ impl AppSettings {
         }
         self.scheduled_ping_interval_secs = self.scheduled_ping_interval_secs.clamp(15, 3_600);
         self.scheduled_ping_alert_ms = self.scheduled_ping_alert_ms.clamp(20, 5_000);
-        let clean_ping = sanitize_ping_targets(&[self.scheduled_ping_target.clone()], 1);
+        let clean_ping =
+            sanitize_ping_targets(std::slice::from_ref(&self.scheduled_ping_target), 1);
         self.scheduled_ping_target = clean_ping
             .into_iter()
             .next()

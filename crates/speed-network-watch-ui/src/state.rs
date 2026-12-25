@@ -247,6 +247,11 @@ pub struct AppState {
     pub continuous_trace_running: bool,
     pub continuous_trace: speed_network_watch_core::v07::ContinuousTrace,
     pub last_alert: Option<String>,
+    pub wifi_roaming: speed_network_watch_core::v07_extras::WifiRoamingLog,
+    pub crash_wizard: speed_network_watch_core::v07_extras::CrashWizardState,
+    pub market_author_filter: Option<String>,
+    pub eta_size_gb: u64,
+    pub scheduled_ping_last: Option<PingView>,
     command_sink: CommandSink,
 }
 
@@ -337,6 +342,11 @@ impl AppState {
             continuous_trace_running: false,
             continuous_trace: speed_network_watch_core::v07::ContinuousTrace::default(),
             last_alert: None,
+            wifi_roaming: speed_network_watch_core::v07_extras::WifiRoamingLog::default(),
+            crash_wizard: speed_network_watch_core::v07_extras::CrashWizardState::default(),
+            market_author_filter: None,
+            eta_size_gb: 10,
+            scheduled_ping_last: None,
             command_sink,
         }
     }
