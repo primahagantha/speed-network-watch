@@ -167,10 +167,10 @@ pub fn render_eta_calculator_card(
                 .gap_2()
                 .children(presets.into_iter().map(|gb| {
                     Button::new(("eta-gb", gb as usize))
-                        .outline()
                         .compact()
                         .label(format!("{gb} GB"))
-                        .when(s.eta_size_gb == gb, |b| b.primary())
+                        .when(s.eta_size_gb == gb, |b| b.info().aria_selected(true))
+                        .when(s.eta_size_gb != gb, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let st = this.state.clone();
                             st.update(cx, |state, cx| {
@@ -448,10 +448,10 @@ pub fn render_scheduled_ping_card(
                 .children([30u32, 60, 120, 300].into_iter().map(|secs| {
                     let tgt = target.clone();
                     Button::new(("sping-int", secs as usize))
-                        .outline()
                         .compact()
                         .label(format!("{secs}s"))
-                        .when(interval == secs, |b| b.primary())
+                        .when(interval == secs, |b| b.info().aria_selected(true))
+                        .when(interval != secs, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let state = this.state.clone();
                             let tgt = tgt.clone();
@@ -474,10 +474,10 @@ pub fn render_scheduled_ping_card(
                         .enumerate()
                         .map(|(i, host)| {
                             Button::new(("sping-host", i))
-                                .outline()
                                 .compact()
                                 .label(host)
-                                .when(target == host, |b| b.primary())
+                                .when(target == host, |b| b.info().aria_selected(true))
+                                .when(target != host, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let state = this.state.clone();
                                     state.update(cx, |s, cx| {
@@ -555,10 +555,10 @@ pub fn render_font_icon_actions_card(
                         .children(UI_FONT_PRESETS.iter().take(6).enumerate().map(|(i, f)| {
                             let f_owned = (*f).to_owned();
                             Button::new(("app-ui-font", i))
-                                .outline()
                                 .compact()
                                 .label(*f)
-                                .when(active_app_font == *f, |b| b.primary())
+                                .when(active_app_font == *f, |b| b.info().aria_selected(true))
+                                .when(active_app_font != *f, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let state = this.state.clone();
                                     let fo = f_owned.clone();
@@ -590,10 +590,10 @@ pub fn render_font_icon_actions_card(
                         .children(NUMERIC_FONT_PRESETS.iter().take(5).enumerate().map(|(i, f)| {
                             let f_owned = (*f).to_owned();
                             Button::new(("app-num-font", i))
-                                .outline()
                                 .compact()
                                 .label(*f)
-                                .when(active_app_num == *f, |b| b.primary())
+                                .when(active_app_num == *f, |b| b.info().aria_selected(true))
+                                .when(active_app_num != *f, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let state = this.state.clone();
                                     let fo = f_owned.clone();
@@ -681,10 +681,10 @@ pub fn render_font_icon_actions_card(
                             let active = w.numeric_font_family == *f
                                 || (w.numeric_font_family.is_empty() && *f == "Consolas");
                             Button::new(("w-num-font", i))
-                                .outline()
                                 .compact()
                                 .label(*f)
-                                .when(active, |b| b.primary())
+                                .when(active, |b| b.info().aria_selected(true))
+                                .when(!active, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let state = this.state.clone();
                                     let fo = f_owned.clone();
@@ -704,10 +704,10 @@ pub fn render_font_icon_actions_card(
                         .gap_2()
                         .children([400u16, 500, 600, 700, 800].into_iter().map(|wt| {
                             Button::new(("w-weight", wt as usize))
-                                .outline()
                                 .compact()
                                 .label(format!("W{wt}"))
-                                .when(w.font_weight == wt, |b| b.primary())
+                                .when(w.font_weight == wt, |b| b.info().aria_selected(true))
+                                .when(w.font_weight != wt, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let state = this.state.clone();
                                     state.update(cx, |s, cx| {
@@ -717,10 +717,10 @@ pub fn render_font_icon_actions_card(
                         }))
                         .children([4u8, 8, 12, 16].into_iter().map(|pad| {
                             Button::new(("w-pad", pad as usize))
-                                .outline()
                                 .compact()
                                 .label(format!("Pad {pad}px"))
-                                .when(w.padding_px == pad, |b| b.primary())
+                                .when(w.padding_px == pad, |b| b.info().aria_selected(true))
+                                .when(w.padding_px != pad, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let state = this.state.clone();
                                     state.update(cx, |s, cx| {
@@ -753,13 +753,13 @@ pub fn render_font_icon_actions_card(
                         .children(builtin_icon_packs().iter().enumerate().map(|(i, pack)| {
                             let pid = pack.id;
                             Button::new(("w-icon-pack", i))
-                                .outline()
                                 .compact()
                                 .label(format!(
                                     "{} {} {}",
                                     pack.label, pack.download_glyph, pack.upload_glyph
                                 ))
-                                .when(w.icon_pack_id == pid, |b| b.primary())
+                                .when(w.icon_pack_id == pid, |b| b.info().aria_selected(true))
+                                .when(w.icon_pack_id != pid, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let state = this.state.clone();
                                     state.update(cx, |s, cx| {
@@ -951,10 +951,10 @@ pub fn render_crash_wizard_card(
                 .child(div().flex().flex_row().flex_wrap().gap_2().children(
                     CrashCategory::ALL.into_iter().enumerate().map(|(i, cat)| {
                         Button::new(("wiz-cat", i))
-                            .outline()
                             .compact()
                             .label(cat.label(lang))
-                            .when(wiz.category == cat, |b| b.primary())
+                            .when(wiz.category == cat, |b| b.info().aria_selected(true))
+                            .when(wiz.category != cat, |b| b.outline())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let state = this.state.clone();
                                 state.update(cx, |s, cx| {
@@ -969,7 +969,7 @@ pub fn render_crash_wizard_card(
                         Button::new("wiz-next-1")
                             .primary()
                             .compact()
-                            .label(t(lang, "Lanjut: Pratinjau ->", "Next: Preview ->"))
+                            .label(t(lang, "Lanjut ke Pratinjau", "Next: Preview"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let state = this.state.clone();
                                 state.update(cx, |s, cx| {
@@ -1011,7 +1011,7 @@ pub fn render_crash_wizard_card(
                             Button::new("wiz-back-2")
                                 .outline()
                                 .compact()
-                                .label(t(lang, "<- Kembali", "<- Back"))
+                                .label(t(lang, "Kembali", "Back"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let state = this.state.clone();
                                     state.update(cx, |s, cx| {
@@ -1024,7 +1024,7 @@ pub fn render_crash_wizard_card(
                             Button::new("wiz-next-2")
                                 .primary()
                                 .compact()
-                                .label(t(lang, "Lanjut: Kirim ->", "Next: Submit ->"))
+                                .label(t(lang, "Lanjut ke Kirim", "Next: Submit"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let state = this.state.clone();
                                     state.update(cx, |s, cx| {
@@ -1057,7 +1057,7 @@ pub fn render_crash_wizard_card(
                             Button::new("wiz-back-3")
                                 .outline()
                                 .compact()
-                                .label(t(lang, "<- Kembali", "<- Back"))
+                                .label(t(lang, "Kembali", "Back"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let state = this.state.clone();
                                     state.update(cx, |s, cx| {

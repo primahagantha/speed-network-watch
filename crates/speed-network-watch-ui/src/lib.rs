@@ -122,11 +122,13 @@ fn sync_theme_tokens(p: theme::Palette, cx: &mut App) {
     let prim = Hsla::from(rgb(p.accent));
     let prim_hover = Hsla::from(rgb(theme::blend_rgb(p.accent, shift_target, 0.14)));
     let prim_active = Hsla::from(rgb(theme::blend_rgb(p.accent, 0x000000, 0.16)));
-    let prim_fg = Hsla::from(rgb(if theme::relative_luminance(p.accent) > 0.35 {
-        0x0A0F14
-    } else {
-        0xFFFFFF
-    }));
+    let prim_fg = Hsla::from(rgb(
+        if theme::contrast_ratio(0x0A0F14, p.accent) >= theme::contrast_ratio(0xFFFFFF, p.accent) {
+            0x0A0F14
+        } else {
+            0xFFFFFF
+        },
+    ));
     c.primary = prim;
     c.primary_hover = prim_hover;
     c.primary_active = prim_active;
@@ -135,6 +137,21 @@ fn sync_theme_tokens(p: theme::Palette, cx: &mut App) {
     c.button_primary_hover = prim_hover;
     c.button_primary_active = prim_active;
     c.button_primary_foreground = prim_fg;
+
+    // Info variant powers selected filter chips, tabs, and toggle options cleanly without
+    // competing with the single solid `.primary()` CTA per screen/card (Von Restorff).
+    let chip_bg = Hsla::from(rgb(p.active_bg));
+    let chip_hover = Hsla::from(rgb(theme::blend_rgb(p.active_bg, shift_target, 0.08)));
+    let chip_active = Hsla::from(rgb(theme::blend_rgb(p.active_bg, shift_target, 0.14)));
+    let chip_fg = Hsla::from(rgb(p.active_fg));
+    c.info = Hsla::from(rgb(p.accent));
+    c.info_hover = chip_hover;
+    c.info_active = chip_active;
+    c.info_foreground = chip_fg;
+    c.button_info = chip_bg;
+    c.button_info_hover = chip_hover;
+    c.button_info_active = chip_active;
+    c.button_info_foreground = chip_fg;
 
     // Crisp accessible danger button across dark and light skins.
     let dang = Hsla::from(rgb(if is_dark { 0xDC2626 } else { 0xB91C1C }));

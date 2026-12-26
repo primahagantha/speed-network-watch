@@ -266,7 +266,7 @@ fn render_widget_surface_with_header(
     } else {
         0x2D3748
     };
-    let track_hex = if bg_hex > 0x808080 {
+    let track_hex = if crate::theme::relative_luminance(bg_hex) > 0.4 {
         0xDCE3EA
     } else {
         0x2A3441
@@ -708,8 +708,8 @@ fn render_widget_surface_with_header(
                 ));
         }
         WidgetLayout::RingGauge => {
-            let ring_sz = (40.0 * scale).clamp(26.0, 60.0);
-            let inner_sz = (ring_sz - 10.0 * scale).max(16.0);
+            let ring_sz = (44.0 * scale).clamp(30.0, 64.0);
+            let inner_sz = (ring_sz - 10.0 * scale).max(20.0);
             let dom_down = s.tick.download_bps >= s.tick.upload_bps;
             let ring_color = if dom_down { down_hex } else { up_hex };
             let pct_val = ((s.tick.download_bps.saturating_add(s.tick.upload_bps) as f64
@@ -734,13 +734,26 @@ fn render_widget_surface_with_header(
                         .rounded(px(inner_sz / 2.0))
                         .bg(rgb(bg_hex))
                         .flex()
+                        .flex_col()
                         .items_center()
                         .justify_center()
-                        .font_family(num_font.clone())
-                        .text_size(px((9.0 * scale).clamp(7.0, 12.0)))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(ring_color))
-                        .child(format!("{pct_val:.0}%")),
+                        .child(
+                            div()
+                                .font_family(num_font.clone())
+                                .text_size(px((9.0 * scale).clamp(7.0, 12.0)))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(ring_color))
+                                .line_height(relative(1.0))
+                                .child(format!("{pct_val:.0}%")),
+                        )
+                        .child(
+                            div()
+                                .font_family(ui_font.clone())
+                                .text_size(px((6.5 * scale).clamp(5.5, 8.5)))
+                                .text_color(rgb(muted_hex))
+                                .line_height(relative(1.0))
+                                .child("LOAD"),
+                        ),
                 );
             body = body.px(px(pad_x)).py(px(pad_y)).child(
                 div()
@@ -775,8 +788,8 @@ fn render_widget_surface_with_header(
             );
         }
         WidgetLayout::BarMeter => {
-            let dl_ratio = s.tick.download_bps as f64 / dl_peak as f64;
-            let ul_ratio = s.tick.upload_bps as f64 / ul_peak as f64;
+            let dl_ratio = s.tick.download_bps as f64 / combined_peak as f64;
+            let ul_ratio = s.tick.upload_bps as f64 / combined_peak as f64;
             let bar_h = (5.0 * scale).clamp(3.0, 8.0);
             let sz = (font_size - 0.8).max(8.5);
             body = body
@@ -825,7 +838,7 @@ fn render_widget_surface_with_header(
                         .font_family(num_font.clone())
                         .text_size(px((8.5 * scale).clamp(7.0, 12.0)))
                         .text_color(rgb(muted_hex))
-                        .child(format!("PK {pk_num} {pk_unit}")),
+                        .child(format!("Peak {pk_num} {pk_unit}")),
                 )
                 .when(w.show_sys_metrics, |d| {
                     d.child(div().w(px(1.)).h(px(11.0 * scale)).bg(rgb(border_hex)))
@@ -885,10 +898,13 @@ fn render_widget_surface_with_header(
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px((10.0 * scale).clamp(8.0, 14.0)))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(col))
-                            .child(if sym.is_empty() { "↕" } else { sym }),
+                            .child(dir_icon_element(
+                                dom_down,
+                                w,
+                                (10.0 * scale).clamp(8.0, 14.0),
+                                col,
+                                if sym.is_empty() { "↕" } else { sym },
+                            )),
                     )
                     .child(make_speed_pair("", num, u, col, (font_size - 0.5).max(8.5))),
             );
@@ -953,13 +969,14 @@ fn render_widget_surface_with_header(
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(6.0 * scale))
-                    .pr(px(pad_x))
+                    .justify_between()
+                    .gap(px(gap_sm + 2.0))
+                    .px(px(pad_x))
                     .child(
                         div()
-                            .ml(px((5.0 * scale).max(3.0)))
-                            .w(px((3.0 * scale).max(2.0)))
-                            .h(px((ph * 0.56).max(16.0)))
+                            .flex_shrink_0()
+                            .w(px((5.0 * scale).max(4.0)))
+                            .h(px((5.0 * scale).max(4.0)))
                             .rounded_full()
                             .bg(rgb(p.accent)),
                     )

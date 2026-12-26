@@ -118,23 +118,23 @@ impl Page {
 
     pub fn glyph(self) -> &'static str {
         match self {
-            Page::Dashboard => "◈",
+            Page::Dashboard => "■",
             Page::AdapterConfig => "⇌",
-            Page::NetworkInterface => "≡",
-            Page::SpeedTest => "⚡",
+            Page::NetworkInterface => "⋮",
+            Page::SpeedTest => "▲",
             Page::TestHistory => "◷",
             Page::NetworkTools => "◎",
-            Page::WiFi => "◉",
-            Page::NetworkInfo => "ⓘ",
+            Page::WiFi => "≈",
+            Page::NetworkInfo => "i",
             Page::ActiveProcess => "▤",
             Page::UsageStats => "◔",
             Page::DataPlan => "◫",
             Page::StopWatch => "◴",
             Page::Logs => "☰",
-            Page::Settings => "⚙",
+            Page::Settings => "⊞",
             Page::Community => "◇",
-            Page::Studio => "✦",
-            Page::About => "★",
+            Page::Studio => "◩",
+            Page::About => "○",
         }
     }
 }
@@ -710,11 +710,11 @@ impl Render for DashboardView {
         let mut nav_sections: Vec<AnyElement> = Vec::new();
         let mut nav_idx = 0usize;
         for (group_id, group_en, pages) in NAV_GROUPS {
-            let mut section = div().flex().flex_col().gap(px(2.)).child(
+            let mut section = div().flex().flex_col().gap(px(1.)).child(
                 div()
                     .px_3()
-                    .pt_2()
-                    .pb_1()
+                    .pt(px(6.))
+                    .pb(px(2.))
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.text_muted))
@@ -733,8 +733,8 @@ impl Render for DashboardView {
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .px_2()
-                        .py(px(4.))
+                        .px_3()
+                        .py(px(3.))
                         .rounded_md()
                         .bg(rgb(bg))
                         .text_color(rgb(fg))
@@ -746,16 +746,11 @@ impl Render for DashboardView {
                                 this.on_nav_clicked(target, cx);
                             }),
                         )
-                        .child(if active {
-                            div().w(px(3.)).h(px(16.)).bg(rgb(p.accent)).rounded_sm()
-                        } else {
-                            div().w(px(3.)).h(px(16.))
-                        })
                         .child(
                             div()
                                 .w(px(16.))
                                 .text_xs()
-                                .text_color(rgb(if active { p.accent } else { p.text_muted }))
+                                .text_color(rgb(if active { p.active_fg } else { p.text_muted }))
                                 .child(target.glyph()),
                         )
                         .child(
@@ -997,9 +992,9 @@ impl Render for DashboardView {
                             .outline()
                             .compact()
                             .label(if s.monitoring_paused {
-                                t(lang, "▶ Lanjut", "▶ Resume")
+                                t(lang, "Lanjut", "Resume")
                             } else {
-                                t(lang, "❚❚ Jeda", "❚❚ Pause")
+                                t(lang, "Jeda", "Pause")
                             })
                             .on_click(cx.listener(|this, _ev: &ClickEvent, _w, cx| {
                                 let st = this.state.clone();
@@ -1023,7 +1018,11 @@ impl Render for DashboardView {
                         Button::new("cycle-skin-btn")
                             .outline()
                             .compact()
-                            .label(format!("◈ {}", skin_label(s.settings.app_skin)))
+                            .label(format!(
+                                "{}: {}",
+                                t(lang, "Skin", "Skin"),
+                                skin_label(s.settings.app_skin)
+                            ))
                             .on_click(cx.listener(|this, _ev: &ClickEvent, window, cx| {
                                 let cur = this.state.read(cx).settings.app_skin;
                                 let builtins = &AppSkin::ALL[..AppSkin::ALL.len() - 1];
@@ -1387,7 +1386,6 @@ impl DashboardView {
             }
             div().flex().flex_col().gap_1().child(bars).child(
                 div()
-                    .font_family(NUMERIC_FONT)
                     .text_xs()
                     .text_color(rgb(if hover_idx.is_some() {
                         color_hex
@@ -1465,7 +1463,7 @@ impl DashboardView {
                     bloat_label(lang, bufferbloat_grade(idle, loaded))
                 ))
             })
-            .unwrap_or_else(|| "-".to_owned());
+            .unwrap_or_else(|| "N/A".to_owned());
 
         let bento3 = div()
             .w_full()
@@ -1519,8 +1517,16 @@ impl DashboardView {
                             .font_family(NUMERIC_FONT)
                             .text_2xl()
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(p.text))
-                            .child(format_ms(s.ping_result.as_ref().and_then(|r| r.avg_ms))),
+                            .text_color(rgb(if s.ping_result.is_some() {
+                                p.text
+                            } else {
+                                p.text_muted
+                            }))
+                            .child(if s.ping_result.is_some() {
+                                format_ms(s.ping_result.as_ref().and_then(|r| r.avg_ms))
+                            } else {
+                                t(lang, "Belum diuji", "Not tested").to_owned()
+                            }),
                     )
                     .child(
                         div()
@@ -1529,7 +1535,11 @@ impl DashboardView {
                             .child(kv_row(
                                 p,
                                 t(lang, "Variasi", "Jitter"),
-                                format_ms(s.ping_result.as_ref().and_then(|r| r.jitter_ms)),
+                                s.ping_result
+                                    .as_ref()
+                                    .and_then(|r| r.jitter_ms)
+                                    .map(|v| format!("{v:.1} ms"))
+                                    .unwrap_or_else(|| "N/A".to_owned()),
                             ))
                             .child(kv_row(
                                 p,
@@ -1537,7 +1547,7 @@ impl DashboardView {
                                 s.ping_result
                                     .as_ref()
                                     .map(|r| format!("{:.1}%", r.loss_percent))
-                                    .unwrap_or_else(|| "-".to_owned()),
+                                    .unwrap_or_else(|| "N/A".to_owned()),
                             ))
                             .child(kv_row(
                                 p,
@@ -1602,15 +1612,6 @@ impl DashboardView {
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(progress_bar(
-                                p.card_alt,
-                                if quota_pct >= 90.0 {
-                                    p.danger
-                                } else {
-                                    p.accent
-                                },
-                                quota_pct,
-                            ))
                             .child(kv_row(
                                 p,
                                 t(lang, "Bulan ini / batas", "Month / limit"),
@@ -1624,6 +1625,15 @@ impl DashboardView {
                                     }
                                 ),
                             ))
+                            .child(progress_bar(
+                                p.card_alt,
+                                if quota_pct >= 90.0 {
+                                    p.danger
+                                } else {
+                                    p.accent
+                                },
+                                quota_pct,
+                            ))
                             .child(kv_row(
                                 p,
                                 t(lang, "Perkiraan 30 hari", "30-day estimate"),
@@ -1633,7 +1643,7 @@ impl DashboardView {
                                 p,
                                 t(lang, "Hari ini", "Today"),
                                 format!(
-                                    "{} / {}",
+                                    "↓ {} / ↑ {}",
                                     format_bytes_decimal(today_down),
                                     format_bytes_decimal(today_up)
                                 ),
@@ -1670,7 +1680,7 @@ impl DashboardView {
                                     .flex_shrink_0()
                                     .text_xs()
                                     .text_color(rgb(p.text_muted))
-                                    .child(t(lang, "Tanpa Admin", "No Admin")),
+                                    .child(t(lang, "Tanpa Admin", "No admin needed")),
                             ),
                     )
                     .child(
@@ -1733,7 +1743,7 @@ impl DashboardView {
                                 p,
                                 t(lang, "Koneksi aktif", "Open sockets"),
                                 if s.connections.is_empty() {
-                                    "-".to_owned()
+                                    t(lang, "Buka tab", "View tab").to_owned()
                                 } else {
                                     s.connections.len().to_string()
                                 },
@@ -1742,7 +1752,7 @@ impl DashboardView {
                                 p,
                                 t(lang, "Perangkat LAN", "LAN devices"),
                                 if s.lan_devices.is_empty() {
-                                    "-".to_owned()
+                                    t(lang, "Belum dipindai", "Not scanned").to_owned()
                                 } else {
                                     s.lan_devices.len().to_string()
                                 },
@@ -1783,9 +1793,11 @@ impl DashboardView {
                     .gap_1()
                     .child(
                         Button::new("dash-w-sm")
-                            .outline()
                             .compact()
-                            .when(s.settings.widget.scale_percent <= 80, |b| b.primary())
+                            .when(s.settings.widget.scale_percent <= 80, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(s.settings.widget.scale_percent > 80, |b| b.outline())
                             .label("XS")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.read(cx).send(UiCommand::SetWidgetScale(75));
@@ -1793,11 +1805,14 @@ impl DashboardView {
                     )
                     .child(
                         Button::new("dash-w-md")
-                            .outline()
                             .compact()
                             .when(
                                 (81..=95).contains(&s.settings.widget.scale_percent),
-                                |b| b.primary(),
+                                |b| b.info().aria_selected(true),
+                            )
+                            .when(
+                                !(81..=95).contains(&s.settings.widget.scale_percent),
+                                |b| b.outline(),
                             )
                             .label("S")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -1806,9 +1821,11 @@ impl DashboardView {
                     )
                     .child(
                         Button::new("dash-w-lg")
-                            .outline()
                             .compact()
-                            .when(s.settings.widget.scale_percent > 95, |b| b.primary())
+                            .when(s.settings.widget.scale_percent > 95, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(s.settings.widget.scale_percent <= 95, |b| b.outline())
                             .label("M")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.read(cx).send(UiCommand::SetWidgetScale(100));
@@ -2492,10 +2509,12 @@ impl DashboardView {
                     .gap_2()
                     .child(
                         Button::new("mode-auto")
-                            .outline()
                             .compact()
                             .label(t(lang, "Otomatis", "Automatic"))
-                            .when(current_mode == AdapterMode::Auto, |b| b.primary())
+                            .when(current_mode == AdapterMode::Auto, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(current_mode != AdapterMode::Auto, |b| b.outline())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let st = this.state.clone();
                                 st.update(cx, |s, cx| {
@@ -2505,10 +2524,12 @@ impl DashboardView {
                     )
                     .child(
                         Button::new("mode-manual")
-                            .outline()
                             .compact()
                             .label(t(lang, "Pilih sendiri", "Manual"))
-                            .when(current_mode == AdapterMode::Manual, |b| b.primary())
+                            .when(current_mode == AdapterMode::Manual, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(current_mode != AdapterMode::Manual, |b| b.outline())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let st = this.state.clone();
                                 st.update(cx, |s, cx| {
@@ -2520,10 +2541,12 @@ impl DashboardView {
                     )
                     .child(
                         Button::new("mode-all")
-                            .outline()
                             .compact()
                             .label(t(lang, "Gabung semua", "All active"))
-                            .when(current_mode == AdapterMode::All, |b| b.primary())
+                            .when(current_mode == AdapterMode::All, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(current_mode != AdapterMode::All, |b| b.outline())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let st = this.state.clone();
                                 st.update(cx, |s, cx| {
@@ -2587,10 +2610,10 @@ impl DashboardView {
                     .gap_2()
                     .child(
                         Button::new("filter-up")
-                            .outline()
                             .compact()
                             .label(t(lang, "Hanya yang aktif", "Connected only"))
-                            .when(up_only, |b| b.primary())
+                            .when(up_only, |b| b.info().aria_selected(true))
+                            .when(!up_only, |b| b.outline())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.adapters_up_only = true;
                                 cx.notify();
@@ -2598,10 +2621,10 @@ impl DashboardView {
                     )
                     .child(
                         Button::new("filter-all")
-                            .outline()
                             .compact()
                             .label(t(lang, "Semua", "All"))
-                            .when(!up_only, |b| b.primary())
+                            .when(!up_only, |b| b.info().aria_selected(true))
+                            .when(up_only, |b| b.outline())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.adapters_up_only = false;
                                 cx.notify();
@@ -2894,10 +2917,10 @@ impl DashboardView {
                             .gap_2()
                             .child(
                                 Button::new("if-filter-up")
-                                    .outline()
                                     .compact()
                                     .label(t(lang, "Aktif saja", "Connected"))
-                                    .when(up_only, |b| b.primary())
+                                    .when(up_only, |b| b.info().aria_selected(true))
+                                    .when(!up_only, |b| b.outline())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.adapters_up_only = true;
                                         cx.notify();
@@ -2905,10 +2928,10 @@ impl DashboardView {
                             )
                             .child(
                                 Button::new("if-filter-all")
-                                    .outline()
                                     .compact()
                                     .label(t(lang, "Semua", "All"))
-                                    .when(!up_only, |b| b.primary())
+                                    .when(!up_only, |b| b.info().aria_selected(true))
+                                    .when(up_only, |b| b.outline())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.adapters_up_only = false;
                                         cx.notify();
@@ -3021,10 +3044,10 @@ impl DashboardView {
             .into_iter()
             .map(|(tab_id, lbl)| {
                 Button::new(("usage-tab", tab_id as usize))
-                    .outline()
                     .compact()
                     .label(lbl)
-                    .when(self.usage_tab == tab_id, |b| b.primary())
+                    .when(self.usage_tab == tab_id, |b| b.info().aria_selected(true))
+                    .when(self.usage_tab != tab_id, |b| b.outline())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.usage_tab = tab_id;
                         this.usage_hover_idx = None;
@@ -3481,8 +3504,8 @@ impl DashboardView {
                     .p_3()
                     .rounded_md()
                     .bg(rgb(p.card_alt))
-                    .border_l_2()
-                    .border_color(rgb(p.accent))
+                    .border_1()
+                    .border_color(rgb(p.border_soft))
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -3732,9 +3755,9 @@ impl DashboardView {
                             .children([50u32, 75, 80, 90, 95, 100].into_iter().map(|t_pct| {
                                 let enabled = dp.thresholds_percent.contains(&t_pct);
                                 Button::new(("dp-thresh", t_pct as usize))
-                                    .outline()
                                     .compact()
-                                    .when(enabled, |b| b.primary())
+                                    .when(enabled, |b| b.info().aria_selected(true))
+                                    .when(!enabled, |b| b.outline())
                                     .label(format!("{t_pct}%"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let st = this.state.clone();
@@ -4071,10 +4094,10 @@ impl DashboardView {
             .into_iter()
             .map(|(tab_id, lbl)| {
                 Button::new(("wifi-tab", tab_id as usize))
-                    .outline()
                     .compact()
                     .label(lbl)
-                    .when(self.wifi_tab == tab_id, |b| b.primary())
+                    .when(self.wifi_tab == tab_id, |b| b.info().aria_selected(true))
+                    .when(self.wifi_tab != tab_id, |b| b.outline())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.wifi_tab = tab_id;
                         let st = this.state.clone();
@@ -4296,7 +4319,7 @@ impl DashboardView {
                         .p_4()
                         .rounded_md()
                         .bg(rgb(p.card_alt))
-                        .border_l_2()
+                        .border_1()
                         .border_color(rgb(p.warning))
                         .flex()
                         .flex_col()
@@ -5115,8 +5138,8 @@ impl DashboardView {
                         )
                         .child(
                             Button::new("edit-netinfo-btn")
-                                .outline()
-                                .when(editing, |b| b.primary())
+                                .when(editing, |b| b.info().aria_selected(true))
+                                .when(!editing, |b| b.outline())
                                 .compact()
                                 .label(if editing {
                                     t(lang, "Tutup Edit", "Close Edit")
@@ -5130,7 +5153,8 @@ impl DashboardView {
                         )
                         .child(
                             Button::new("refresh-netinfo")
-                                .primary()
+                                .when(!editing, |b| b.primary())
+                                .when(editing, |b| b.outline())
                                 .compact()
                                 .label(text(lang, StrKey::Refresh))
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -5146,8 +5170,8 @@ impl DashboardView {
                             .p_3()
                             .rounded_md()
                             .bg(rgb(p.card_alt))
-                            .border_l_2()
-                            .border_color(rgb(p.accent))
+                            .border_1()
+                            .border_color(rgb(p.border_soft))
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -5272,10 +5296,10 @@ impl DashboardView {
             .into_iter()
             .map(|(tab_id, lbl)| {
                 Button::new(("proc-tab", tab_id as usize))
-                    .outline()
                     .compact()
                     .label(lbl)
-                    .when(self.proc_tab == tab_id, |b| b.primary())
+                    .when(self.proc_tab == tab_id, |b| b.info().aria_selected(true))
+                    .when(self.proc_tab != tab_id, |b| b.outline())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.proc_tab = tab_id;
                         if tab_id == 1 {
@@ -5336,10 +5360,12 @@ impl DashboardView {
                                 .enumerate()
                                 .map(|(i, (f, lbl))| {
                                     Button::new(("conn-f", i))
-                                        .outline()
                                         .compact()
                                         .label(lbl)
-                                        .when(self.conn_filter == f, |b| b.primary())
+                                        .when(self.conn_filter == f, |b| {
+                                            b.info().aria_selected(true)
+                                        })
+                                        .when(self.conn_filter != f, |b| b.outline())
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.conn_filter = f;
                                             cx.notify();
@@ -5878,10 +5904,10 @@ impl DashboardView {
                 div()
                     .child(
                         Button::new(("ping-target", idx))
-                            .outline()
                             .compact()
                             .label(btn_label)
-                            .when(active, |b| b.primary())
+                            .when(active, |b| b.info().aria_selected(true))
+                            .when(!active, |b| b.outline())
                             .disabled(s.ping_running)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let st = this.state.clone();
@@ -6212,10 +6238,10 @@ impl DashboardView {
             .into_iter()
             .map(|(tab_id, lbl)| {
                 Button::new(("tools-tab", tab_id as usize))
-                    .outline()
                     .compact()
                     .label(lbl)
-                    .when(self.tools_tab == tab_id, |b| b.primary())
+                    .when(self.tools_tab == tab_id, |b| b.info().aria_selected(true))
+                    .when(self.tools_tab != tab_id, |b| b.outline())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.tools_tab = tab_id;
                         cx.notify();
@@ -6737,6 +6763,7 @@ impl DashboardView {
                 ),
             ))
             .child(tabs)
+            .child(crate::panels_v07::render_quality_and_spike_strip(p, lang, s))
             .child(body)
     }
 
@@ -7054,10 +7081,10 @@ impl DashboardView {
             div()
                 .child(
                     Button::new(("log-filter", idx))
-                        .outline()
                         .compact()
                         .label(label)
-                        .when(self.log_filter == f, |b| b.primary())
+                        .when(self.log_filter == f, |b| b.info().aria_selected(true))
+                        .when(self.log_filter != f, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.log_filter = f;
                             cx.notify();
@@ -7302,10 +7329,10 @@ impl DashboardView {
                 div()
                     .child(
                         Button::new(("layout-btn", idx))
-                            .outline()
                             .compact()
                             .label(layout_label(lang, lay))
-                            .when(st.widget.layout == lay, |b| b.primary())
+                            .when(st.widget.layout == lay, |b| b.info().aria_selected(true))
+                            .when(st.widget.layout != lay, |b| b.outline())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let state = this.state.clone();
                                 state.update(cx, |s, cx| {
@@ -7374,10 +7401,10 @@ impl DashboardView {
             div()
                 .child(
                     Button::new(("corner-btn", idx))
-                        .outline()
                         .compact()
                         .label(*label)
-                        .when(st.widget.corner == cv, |b| b.primary())
+                        .when(st.widget.corner == cv, |b| b.info().aria_selected(true))
+                        .when(st.widget.corner != cv, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let state = this.state.clone();
                             state.update(cx, |s, cx| {
@@ -7397,10 +7424,12 @@ impl DashboardView {
                 div()
                     .child(
                         Button::new(("op-btn", idx))
-                            .outline()
                             .compact()
                             .label(format!("{v}%"))
-                            .when(st.widget.opacity_percent == v, |b| b.primary())
+                            .when(st.widget.opacity_percent == v, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(st.widget.opacity_percent != v, |b| b.outline())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let state = this.state.clone();
                                 state.update(cx, |s, cx| {
@@ -7464,10 +7493,12 @@ impl DashboardView {
             div()
                 .child(
                     Button::new(("unit-btn", idx))
-                        .outline()
                         .compact()
                         .label(*label)
-                        .when(st.widget.speed_unit == u_val, |b| b.primary())
+                        .when(st.widget.speed_unit == u_val, |b| {
+                            b.info().aria_selected(true)
+                        })
+                        .when(st.widget.speed_unit != u_val, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let state = this.state.clone();
                             state.update(cx, |s, cx| {
@@ -7481,7 +7512,10 @@ impl DashboardView {
 
         let indicator_buttons: Vec<AnyElement> = [
             (IndicatorStyle::Arrows, "↓ ↑"),
-            (IndicatorStyle::BoldArrows, "⬇ ⬆"),
+            (
+                IndicatorStyle::BoldArrows,
+                t(lang, "Panah Tebal", "Bold Arrows"),
+            ),
             (IndicatorStyle::Chevrons, "▾ ▴"),
             (IndicatorStyle::Angles, "‹ ›"),
             (IndicatorStyle::Triangles, "▼ ▲"),
@@ -7496,10 +7530,10 @@ impl DashboardView {
             div()
                 .child(
                     Button::new(("ind-btn", idx))
-                        .outline()
                         .compact()
                         .label(*label)
-                        .when(st.widget.indicator == iv, |b| b.primary())
+                        .when(st.widget.indicator == iv, |b| b.info().aria_selected(true))
+                        .when(st.widget.indicator != iv, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let state = this.state.clone();
                             state.update(cx, |s, cx| {
@@ -7523,10 +7557,10 @@ impl DashboardView {
             div()
                 .child(
                     Button::new(("theme-btn", idx))
-                        .outline()
                         .compact()
                         .label(*label)
-                        .when(st.app_theme == m, |b| b.primary())
+                        .when(st.app_theme == m, |b| b.info().aria_selected(true))
+                        .when(st.app_theme != m, |b| b.outline())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.set_theme(m, window, cx);
                         })),
@@ -7551,10 +7585,12 @@ impl DashboardView {
             div()
                 .child(
                     Button::new(("refresh-btn", idx))
-                        .outline()
                         .compact()
                         .label(*label)
-                        .when(st.widget.refresh_interval_ms == m, |b| b.primary())
+                        .when(st.widget.refresh_interval_ms == m, |b| {
+                            b.info().aria_selected(true)
+                        })
+                        .when(st.widget.refresh_interval_ms != m, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let state = this.state.clone();
                             state.update(cx, |s, cx| {
@@ -7574,10 +7610,12 @@ impl DashboardView {
                 div()
                     .child(
                         Button::new(("fs-btn", idx))
-                            .outline()
                             .compact()
                             .label(format!("{f}"))
-                            .when(st.widget.font_size_pt == f, |b| b.primary())
+                            .when(st.widget.font_size_pt == f, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(st.widget.font_size_pt != f, |b| b.outline())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let state = this.state.clone();
                                 state.update(cx, |s, cx| {
@@ -7597,10 +7635,10 @@ impl DashboardView {
                 div()
                     .child(
                         Button::new(("dec-btn", idx))
-                            .outline()
                             .compact()
                             .label(d.to_string())
-                            .when(st.widget.decimals == d, |b| b.primary())
+                            .when(st.widget.decimals == d, |b| b.info().aria_selected(true))
+                            .when(st.widget.decimals != d, |b| b.outline())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let state = this.state.clone();
                                 state.update(cx, |s, cx| {
@@ -7626,10 +7664,10 @@ impl DashboardView {
             div()
                 .child(
                     Button::new(("scale-btn", idx))
-                        .outline()
                         .compact()
                         .label(lbl)
-                        .when(cur_scale == pct, |b| b.primary())
+                        .when(cur_scale == pct, |b| b.info().aria_selected(true))
+                        .when(cur_scale != pct, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.state.read(cx).send(UiCommand::SetWidgetScale(pct));
                         })),
@@ -7688,10 +7726,12 @@ impl DashboardView {
                 .into_iter()
                 .map(|(tab_id, lbl)| {
                     Button::new(("settings-tab", tab_id as usize))
-                        .outline()
                         .compact()
                         .label(lbl)
-                        .when(self.settings_tab == tab_id, |b| b.primary())
+                        .when(self.settings_tab == tab_id, |b| {
+                            b.info().aria_selected(true)
+                        })
+                        .when(self.settings_tab != tab_id, |b| b.outline())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.settings_tab = tab_id;
                             cx.notify();
@@ -7710,10 +7750,10 @@ impl DashboardView {
                 div()
                     .child(
                         Button::new(("custom-shape-btn", idx))
-                            .outline()
                             .compact()
                             .label(sh.name.clone())
-                            .when(active, |b| b.primary())
+                            .when(active, |b| b.info().aria_selected(true))
+                            .when(!active, |b| b.outline())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = sid.clone();
                                 let state = this.state.clone();
@@ -7804,10 +7844,10 @@ impl DashboardView {
                 div()
                     .child(
                         Button::new(("custom-theme-btn", idx))
-                            .outline()
                             .compact()
                             .label(th.name.clone())
-                            .when(active, |b| b.primary())
+                            .when(active, |b| b.info().aria_selected(true))
+                            .when(!active, |b| b.outline())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.set_skin(AppSkin::Custom, Some(tid.clone()), window, cx);
                             })),
@@ -7916,7 +7956,10 @@ impl DashboardView {
                                 }),
                         ),
                 )
-                .child(set_row(t(lang, "Bentuk (14)", "Shape (14)"), layout_buttons))
+                .child(set_row(
+                    t(lang, "Bentuk (33 + Kustom)", "Shapes (33 + Custom)"),
+                    layout_buttons,
+                ))
                 .child(set_row(
                     t(lang, "Bentuk Kustom", "Custom Shapes"),
                     if custom_shape_buttons.is_empty() {
@@ -8028,11 +8071,14 @@ impl DashboardView {
                 .gap_3()
                 .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
                     lang,
-                    "Tema Aplikasi, 13 Kulit & Warna Widget",
-                    "App Theme, 13 Skins & Widget Colors",
+                    "Tema Aplikasi, 32 Kulit & Warna Widget",
+                    "App Theme, 32 Skins & Widget Colors",
                 )))
                 .child(set_row(t(lang, "Mode dasar", "Base mode"), theme_buttons))
-                .child(set_row(t(lang, "Kulit (13)", "Skins (13)"), skin_swatches))
+                .child(set_row(
+                    t(lang, "Kulit (32 + Kustom)", "Skins (32 + Custom)"),
+                    skin_swatches,
+                ))
                 .child(set_row(
                     t(lang, "Tema Kustom", "Custom Themes"),
                     custom_theme_buttons
@@ -8081,25 +8127,34 @@ impl DashboardView {
                     preset_buttons,
                 ))
                 .into_any_element(),
-            2 => card_shell(p)
+            2 => div()
                 .w_full()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap_3()
-                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
-                    lang,
-                    "Bahasa, Satuan & Format Teks",
-                    "Language, Units & Text Format",
-                )))
+                .gap_4()
+                .child(
+                    card_shell(p)
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t(
+                            lang,
+                            "Bahasa, Satuan & Format Teks",
+                            "Language, Units & Text Format",
+                        )))
                 .child(set_row(
                     t(lang, "Bahasa", "Language"),
                     vec![
                         Button::new("lang-id")
-                            .outline()
                             .compact()
                             .label("Indonesia")
-                            .when(st.language == Language::Id, |b| b.primary())
+                            .when(st.language == Language::Id, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(st.language != Language::Id, |b| b.outline())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let state = this.state.clone();
                                 state.update(cx, |s, cx| {
@@ -8108,10 +8163,12 @@ impl DashboardView {
                             }))
                             .into_any_element(),
                         Button::new("lang-en")
-                            .outline()
                             .compact()
                             .label("English")
-                            .when(st.language == Language::En, |b| b.primary())
+                            .when(st.language == Language::En, |b| {
+                                b.info().aria_selected(true)
+                            })
+                            .when(st.language != Language::En, |b| b.outline())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let state = this.state.clone();
                                 state.update(cx, |s, cx| {
@@ -8173,15 +8230,26 @@ impl DashboardView {
                             "Mode Kapsul Mini gabungkan unduh + unggah",
                             "Mini Pill combines download + upload",
                         ))),
+                ),
                 )
+                .child(crate::panels_v07::render_font_icon_actions_card(
+                    p, lang, s, cx,
+                ))
                 .into_any_element(),
-            3 => card_shell(p)
+            3 => div()
                 .w_full()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap_3()
+                .gap_4()
                 .child(
+                    card_shell(p)
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
                     div()
                         .flex()
                         .flex_row()
@@ -8296,9 +8364,9 @@ impl DashboardView {
                                             let active = st.active_profile == Some(*prof);
                                             let pf = *prof;
                                             Button::new(("quick-profile", i))
-                                                .outline()
                                                 .compact()
-                                                .when(active, |b| b.primary())
+                                                .when(active, |b| b.info().aria_selected(true))
+                                                .when(!active, |b| b.outline())
                                                 .label(pf.label())
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.state
@@ -8342,112 +8410,100 @@ impl DashboardView {
                                     "Enable threshold & anomaly alerts (RAM/ping/speed)",
                                 ))),
                         )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    Button::new("import-geoip-btn")
-                                        .outline()
-                                        .compact()
-                                        .label(t(
-                                            lang,
-                                            "Impor GeoIP CSV Lokal...",
-                                            "Import Offline GeoIP CSV...",
-                                        ))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.state.read(cx).send(UiCommand::PickGeoIpFile);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("import-blocklist-btn")
-                                        .outline()
-                                        .compact()
-                                        .label(t(
-                                            lang,
-                                            "Impor Blocklist CSV...",
-                                            "Import Blocklist CSV...",
-                                        ))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.state.read(cx).send(UiCommand::PickBlocklistFile);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("paste-webhook-btn")
-                                        .outline()
-                                        .compact()
-                                        .label(t(
-                                            lang,
-                                            "Tempel URL Webhook",
-                                            "Paste Webhook URL",
-                                        ))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if let Some(txt) =
-                                                cx.read_from_clipboard().and_then(|c| c.text())
-                                            {
-                                                this.state
-                                                    .read(cx)
-                                                    .send(UiCommand::SetAlertWebhookUrl(txt));
-                                            }
-                                        })),
-                                )
-                                .when(st.alerts.webhook_enabled, |d| {
-                                    d.child(
-                                        Button::new("clear-webhook-btn")
-                                            .outline()
-                                            .compact()
-                                            .label(t(lang, "Hapus Webhook", "Clear Webhook"))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.state.read(cx).send(
-                                                    UiCommand::SetAlertWebhookUrl(String::new()),
-                                                );
-                                            })),
-                                    )
-                                })
-                                .when(s.blocklist_count > 0, |d| {
-                                    d.child(badge(
-                                        format!("Blocklist: {}", s.blocklist_count),
-                                        p.tag_warn,
-                                    ))
-                                })
-                                .child(
-                                    Button::new("clear-conn-history-btn")
-                                        .outline()
-                                        .compact()
-                                        .label(format!(
-                                            "{} ({})",
-                                            t(lang, "Hapus Riwayat 24 Jam", "Clear 24h History"),
-                                            s.connection_history_count
-                                        ))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.state
-                                                .read(cx)
-                                                .send(UiCommand::ClearConnectionHistory);
-                                        })),
-                                )
-                                .when(st.alerts.webhook_enabled, |d| {
-                                    d.child(
-                                        Button::new("test-webhook-btn")
-                                            .outline()
-                                            .compact()
-                                            .label(t(lang, "Uji Webhook", "Test Webhook"))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.state
-                                                    .read(cx)
-                                                    .send(UiCommand::TestAlertWebhook);
-                                            })),
-                                    )
-                                })
-                                .when(s.geoip_count > 0, |d| {
-                                    d.child(badge(
-                                        format!("GeoIP: {}", s.geoip_count),
-                                        p.tag_ok,
-                                    ))
-                                }),
-                        ),
+                .child(set_row(
+                    t(lang, "GeoIP & Blocklist", "GeoIP & Blocklist"),
+                    vec![
+                        Button::new("import-geoip-btn")
+                            .outline()
+                            .compact()
+                            .label(t(
+                                lang,
+                                "Impor GeoIP CSV Lokal...",
+                                "Import Offline GeoIP CSV...",
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.read(cx).send(UiCommand::PickGeoIpFile);
+                            }))
+                            .into_any_element(),
+                        Button::new("import-blocklist-btn")
+                            .outline()
+                            .compact()
+                            .label(t(
+                                lang,
+                                "Impor Blocklist CSV...",
+                                "Import Blocklist CSV...",
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.read(cx).send(UiCommand::PickBlocklistFile);
+                            }))
+                            .into_any_element(),
+                    ]
+                    .into_iter()
+                    .chain((s.geoip_count > 0).then(|| {
+                        badge(format!("GeoIP: {}", s.geoip_count), p.tag_ok).into_any_element()
+                    }))
+                    .chain((s.blocklist_count > 0).then(|| {
+                        badge(format!("Blocklist: {}", s.blocklist_count), p.tag_warn)
+                            .into_any_element()
+                    }))
+                    .collect(),
+                ))
+                .child(set_row(
+                    t(lang, "Webhook", "Webhook"),
+                    vec![Button::new("paste-webhook-btn")
+                        .outline()
+                        .compact()
+                        .label(t(lang, "Tempel URL Webhook", "Paste Webhook URL"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(txt) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                                this.state
+                                    .read(cx)
+                                    .send(UiCommand::SetAlertWebhookUrl(txt));
+                            }
+                        }))
+                        .into_any_element()]
+                    .into_iter()
+                    .chain(st.alerts.webhook_enabled.then(|| {
+                        Button::new("test-webhook-btn")
+                            .outline()
+                            .compact()
+                            .label(t(lang, "Uji Webhook", "Test Webhook"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.read(cx).send(UiCommand::TestAlertWebhook);
+                            }))
+                            .into_any_element()
+                    }))
+                    .chain(st.alerts.webhook_enabled.then(|| {
+                        Button::new("clear-webhook-btn")
+                            .outline()
+                            .compact()
+                            .label(t(lang, "Hapus Webhook", "Clear Webhook"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state
+                                    .read(cx)
+                                    .send(UiCommand::SetAlertWebhookUrl(String::new()));
+                            }))
+                            .into_any_element()
+                    }))
+                    .collect(),
+                ))
+                .child(set_row(
+                    t(lang, "Riwayat 24 Jam", "24h History"),
+                    vec![Button::new("clear-conn-history-btn")
+                        .outline()
+                        .compact()
+                        .label(format!(
+                            "{} ({})",
+                            t(lang, "Hapus Riwayat 24 Jam", "Clear 24h History"),
+                            s.connection_history_count
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state
+                                .read(cx)
+                                .send(UiCommand::ClearConnectionHistory);
+                        }))
+                        .into_any_element()],
+                ))
                 )
                 .child(
                     div().pt_2().flex().flex_row().flex_wrap().gap_2().child(
@@ -8464,7 +8520,11 @@ impl DashboardView {
                                 });
                             })),
                     ),
+                ),
                 )
+                .child(crate::panels_v07::render_scheduled_ping_card(
+                    p, lang, s, cx,
+                ))
                 .into_any_element(),
             _ => card_shell(p)
                 .w_full()
@@ -8562,12 +8622,6 @@ impl DashboardView {
             ))
             .child(tabs)
             .child(tab_body)
-            .child(crate::panels_v07::render_font_icon_actions_card(
-                p, lang, s, cx,
-            ))
-            .child(crate::panels_v07::render_scheduled_ping_card(
-                p, lang, s, cx,
-            ))
     }
 
     fn render_about(
@@ -8727,7 +8781,7 @@ impl DashboardView {
                     .w_full()
                     .min_w_0()
                     .p_5()
-                    .border_l_2()
+                    .border_1()
                     .border_color(rgb(p.accent))
                     .flex()
                     .flex_col()
@@ -9277,7 +9331,6 @@ impl DashboardView {
                             ),
                     ),
             )
-            .child(crate::panels_v07::render_quality_and_spike_strip(p, lang, s))
             .child(crate::panels_v07::render_crash_wizard_card(
                 p, lang, s, cx,
             ))

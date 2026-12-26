@@ -141,7 +141,7 @@ pub fn sparkline(p: &Palette, values: &[u64], color_hex: u32, height_px: f32) ->
 
 pub fn progress_bar(track_hex: u32, fill_hex: u32, pct: f64) -> Div {
     let pct = pct.clamp(0.0, 100.0) as f32;
-    let border_hex = if track_hex > 0x808080 {
+    let border_hex = if crate::theme::relative_luminance(track_hex) > 0.4 {
         0xCBD3DC
     } else {
         0x343E4B
@@ -156,10 +156,10 @@ pub fn progress_bar(track_hex: u32, fill_hex: u32, pct: f64) -> Div {
         .flex()
         .flex_row()
         .overflow_hidden()
-        .when(pct > 0.0, |d| {
+        .when(pct >= 0.5, |d| {
             d.child(
                 div()
-                    .w(gpui_kit::relative((pct / 100.0).max(0.015)))
+                    .w(gpui_kit::relative(pct / 100.0))
                     .h_full()
                     .rounded(px(4.))
                     .bg(rgb(fill_hex)),

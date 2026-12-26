@@ -29,9 +29,7 @@ pub fn format_speed(bytes_per_sec: u64, unit: SpeedUnit, decimals: u8) -> String
 
     match unit {
         SpeedUnit::Auto => {
-            if bits < 100_000.0 {
-                format!("{bytes_per_sec} B/s")
-            } else if bits < 1_000_000.0 {
+            if bits < 1_000_000.0 {
                 format_fixed_float(bits / 1e3, "Kbps", decimals)
             } else if bits < 1_000_000_000.0 {
                 format_fixed_float(bits / 1e6, "Mbps", decimals)
@@ -101,8 +99,8 @@ mod tests {
 
     #[test]
     fn auto_thresholds() {
-        // 1,000 B/s = 8,000 bit/s (< 100,000 bit/s) -> raw bytes
-        assert_eq!(format_speed(1_000, SpeedUnit::Auto, 1), "1000 B/s");
+        // 1,000 B/s = 8,000 bit/s -> stays in consistent Kbps family (no B/s jump)
+        assert_eq!(format_speed(1_000, SpeedUnit::Auto, 1), "8.0 Kbps");
         // 20,000 B/s = 160,000 bit/s -> Kbps
         assert_eq!(format_speed(20_000, SpeedUnit::Auto, 2), "160.00 Kbps");
         // 125,000 B/s = 1,000,000 bit/s -> Mbps

@@ -199,7 +199,7 @@ fn starter_theme() -> CustomAppTheme {
         icon_upload: "▲".to_owned(),
         icon_cpu: "◈".to_owned(),
         icon_ram: "▤".to_owned(),
-        icon_gpu: "✦".to_owned(),
+        icon_gpu: "◆".to_owned(),
         widget_rel_x: Some(0.94),
         widget_rel_y: Some(0.02),
         widget_scale_percent: Some(100),
@@ -216,17 +216,17 @@ impl DashboardView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tabs: Vec<AnyElement> = [
-            (0u8, "✦ Bentuk", "✦ Shape"),
-            (1, "◈ Tema", "◈ Theme"),
-            (2, "{} JSON", "{} JSON"),
+            (0u8, "Bentuk", "Shape"),
+            (1, "Tema", "Theme"),
+            (2, "JSON", "JSON"),
         ]
         .into_iter()
         .map(|(id, id_lbl, en_lbl)| {
             Button::new(("studio-tab", id as usize))
-                .outline()
                 .compact()
                 .label(t(lang, id_lbl, en_lbl))
-                .when(self.studio_tab == id, |b| b.primary())
+                .when(self.studio_tab == id, |b| b.info().aria_selected(true))
+                .when(self.studio_tab != id, |b| b.outline())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.studio_tab = id;
                     cx.notify();
@@ -460,10 +460,10 @@ impl DashboardView {
             .enumerate()
             .map(|(i, &bs)| {
                 Button::new(("studio-body-shape", i))
-                    .outline()
                     .compact()
                     .label(body_shape_label(bs))
-                    .when(sh.body_shape == bs, |b| b.primary())
+                    .when(sh.body_shape == bs, |b| b.info().aria_selected(true))
+                    .when(sh.body_shape != bs, |b| b.outline())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let st = this.state.clone();
                         st.update(cx, |s, cx| {
@@ -485,10 +485,10 @@ impl DashboardView {
         .enumerate()
         .map(|(i, (lbl, mode))| {
             Button::new(("studio-layout-mode", i))
-                .outline()
                 .compact()
                 .label(lbl)
-                .when(sh.layout_mode == mode, |b| b.primary())
+                .when(sh.layout_mode == mode, |b| b.info().aria_selected(true))
+                .when(sh.layout_mode != mode, |b| b.outline())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let st = this.state.clone();
                     st.update(cx, |s, cx| {
@@ -514,10 +514,10 @@ impl DashboardView {
         .enumerate()
         .map(|(i, &style)| {
             Button::new(("studio-icon-style", i))
-                .outline()
                 .compact()
                 .label(icon_style_label(style))
-                .when(sh.icon_style == style, |b| b.primary())
+                .when(sh.icon_style == style, |b| b.info().aria_selected(true))
+                .when(sh.icon_style != style, |b| b.outline())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let st = this.state.clone();
                     st.update(cx, |s, cx| {
@@ -536,10 +536,12 @@ impl DashboardView {
             .enumerate()
             .map(|(i, &font)| {
                 Button::new(("studio-shape-font", i))
-                    .outline()
                     .compact()
                     .label(font)
-                    .when(sh.font_family.eq_ignore_ascii_case(font), |b| b.primary())
+                    .when(sh.font_family.eq_ignore_ascii_case(font), |b| {
+                        b.info().aria_selected(true)
+                    })
+                    .when(!sh.font_family.eq_ignore_ascii_case(font), |b| b.outline())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let st = this.state.clone();
                         st.update(cx, |s, cx| {
@@ -626,9 +628,9 @@ impl DashboardView {
                     .border_color(rgb(p.border_soft))
                     .child(
                         Button::new(("studio-select-el", i))
-                            .outline()
                             .compact()
-                            .when(active, |b| b.primary())
+                            .when(active, |b| b.info().aria_selected(true))
+                            .when(!active, |b| b.outline())
                             .label(format!(
                                 "{:02} · {} · ({:.0},{:.0}) {:.0}×{:.0} · {}",
                                 i + 1,
@@ -651,7 +653,7 @@ impl DashboardView {
                         Button::new(("studio-remove-el", i))
                             .outline()
                             .compact()
-                            .label("✕")
+                            .label(t(lang, "Hapus", "Delete"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let st = this.state.clone();
                                 st.update(cx, |s, cx| {
@@ -763,10 +765,10 @@ impl DashboardView {
             .map(|(i, fmt)| {
                 let eid = eid.clone();
                 Button::new(("studio-el-format", i))
-                    .outline()
                     .compact()
                     .label(format_label(fmt))
-                    .when(el.format == fmt, |b| b.primary())
+                    .when(el.format == fmt, |b| b.info().aria_selected(true))
+                    .when(el.format != fmt, |b| b.outline())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let st = this.state.clone();
                         let eid = eid.clone();
@@ -793,10 +795,10 @@ impl DashboardView {
             .map(|(i, (lbl, align))| {
                 let eid = eid.clone();
                 Button::new(("studio-el-align", i))
-                    .outline()
                     .compact()
                     .label(lbl)
-                    .when(el.align == align, |b| b.primary())
+                    .when(el.align == align, |b| b.info().aria_selected(true))
+                    .when(el.align != align, |b| b.outline())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let st = this.state.clone();
                         let eid = eid.clone();
@@ -1261,7 +1263,7 @@ impl DashboardView {
                     )
                     .child(
                         Button::new("studio-save-shape-bottom")
-                        .primary()
+                        .outline()
                         .compact()
                         .label(t(lang, "Simpan & Aktifkan Bentuk", "Save & Activate Shape"))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1454,7 +1456,7 @@ impl DashboardView {
             .child(badge(
                 format!(
                     "WCAG AA {} · {contrast:.2}:1",
-                    if wcag_ok { "✓" } else { "!" }
+                    if wcag_ok { "OK" } else { "Low" }
                 ),
                 if wcag_ok { p.tag_ok } else { p.tag_warn },
             ));
@@ -1464,10 +1466,12 @@ impl DashboardView {
             .enumerate()
             .map(|(i, &font)| {
                 Button::new(("studio-theme-font", i))
-                    .outline()
                     .compact()
                     .label(font)
-                    .when(th.font_family.eq_ignore_ascii_case(font), |b| b.primary())
+                    .when(th.font_family.eq_ignore_ascii_case(font), |b| {
+                        b.info().aria_selected(true)
+                    })
+                    .when(!th.font_family.eq_ignore_ascii_case(font), |b| b.outline())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let st = this.state.clone();
                         let updated = st.update(cx, |s, cx| {
@@ -1491,11 +1495,13 @@ impl DashboardView {
                 .enumerate()
                 .map(|(i, &font)| {
                     Button::new(("studio-theme-numfont", i))
-                        .outline()
                         .compact()
                         .label(font)
                         .when(th.numeric_font_family.eq_ignore_ascii_case(font), |b| {
-                            b.primary()
+                            b.info().aria_selected(true)
+                        })
+                        .when(!th.numeric_font_family.eq_ignore_ascii_case(font), |b| {
+                            b.outline()
                         })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let st = this.state.clone();
@@ -2084,10 +2090,10 @@ impl DashboardView {
                             .children(AppSkin::ALL.iter().enumerate().map(|(i, &skin)| {
                                 let active = s.settings.app_skin == skin;
                                 Button::new(("studio-skin", i))
-                                    .outline()
                                     .compact()
                                     .label(skin_label(skin))
-                                    .when(active, |b| b.primary())
+                                    .when(active, |b| b.info().aria_selected(true))
+                                    .when(!active, |b| b.outline())
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let st = this.state.clone();
                                         st.update(cx, |s, cx| {

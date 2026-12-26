@@ -75,7 +75,7 @@ const THEME_STARTER_JSON: &str = r##"{
   "icon_upload": "▲",
   "icon_cpu": "◈",
   "icon_ram": "▤",
-  "icon_gpu": "✦",
+  "icon_gpu": "◆",
   "widget_rel_x": 0.94,
   "widget_rel_y": 0.02,
   "widget_scale_percent": 100
@@ -151,9 +151,12 @@ pub fn render_community(
     ];
 
     // ---- Market catalog browser (includes built-in Icon Packs strip) ----
-    let icon_pack_strip = card_shell(p)
+    let icon_pack_strip = div()
         .w_full()
         .min_w_0()
+        .pb_3()
+        .border_b_1()
+        .border_color(rgb(p.border_soft))
         .flex()
         .flex_col()
         .gap_2()
@@ -206,10 +209,12 @@ pub fn render_community(
         )))
         .child(
             Button::new("market-author-all")
-                .outline()
                 .compact()
                 .label(t(lang, "Semua", "All"))
-                .when(s.market_author_filter.is_none(), |b| b.primary())
+                .when(s.market_author_filter.is_none(), |b| {
+                    b.info().aria_selected(true)
+                })
+                .when(s.market_author_filter.is_some(), |b| b.outline())
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.state.update(cx, |s, cx| {
                         s.market_author_filter = None;
@@ -221,10 +226,10 @@ pub fn render_community(
             let active = s.market_author_filter.as_deref() == Some(auth.as_str());
             let lbl = format!("@{auth}");
             Button::new(("market-author-chip", ai))
-                .outline()
                 .compact()
                 .label(lbl)
-                .when(active, |b| b.primary())
+                .when(active, |b| b.info().aria_selected(true))
+                .when(!active, |b| b.outline())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let a = auth.clone();
                     this.state.update(cx, |s, cx| {
@@ -312,14 +317,23 @@ pub fn render_community(
                                 .flex_col()
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .truncate()
-                                        .child(format!(
-                                            "{}  {}",
-                                            entry.name,
-                                            if entry.featured { "★" } else { "" }
-                                        )),
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .truncate()
+                                                .child(entry.name.clone()),
+                                        )
+                                        .when(entry.featured, |d| {
+                                            d.child(badge(
+                                                t(lang, "Pilihan", "Featured"),
+                                                p.tag_warn,
+                                            ))
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -366,9 +380,9 @@ pub fn render_community(
                         .gap_2()
                         .child(
                             Button::new(("market-apply", i))
-                                .outline()
                                 .compact()
-                                .when(active, |b| b.primary())
+                                .when(active, |b| b.info().aria_selected(true))
+                                .when(!active, |b| b.outline())
                                 .label(if active {
                                     t(lang, "Terpasang", "Installed")
                                 } else {
@@ -516,8 +530,8 @@ pub fn render_community(
             p,
             t(
                 lang,
-                "1. Rancang di Studio atau builder web → Salin JSON Schema v2.",
-                "1. Design in the Studio or web builder → Copy the Schema v2 JSON.",
+                "1. Rancang di Studio atau builder web, lalu salin JSON Schema v2.",
+                "1. Design in the Studio or web builder, then copy the Schema v2 JSON.",
             ),
         ))
         .child(bullet_line(
@@ -630,14 +644,14 @@ pub fn render_community(
                         .gap_1()
                         .child(
                             Button::new(("comm-use-shape", i))
-                                .outline()
                                 .compact()
                                 .label(if active {
                                     t(lang, "Aktif", "Active")
                                 } else {
                                     t(lang, "Pakai", "Apply")
                                 })
-                                .when(active, |b| b.primary())
+                                .when(active, |b| b.info().aria_selected(true))
+                                .when(!active, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let s = this.state.clone();
                                     s.update(cx, |st, cx| {
@@ -654,7 +668,7 @@ pub fn render_community(
                             Button::new(("comm-del-shape", i))
                                 .outline()
                                 .compact()
-                                .label("✕")
+                                .label(t(lang, "Hapus", "Delete"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.state
                                         .read(cx)
@@ -738,14 +752,14 @@ pub fn render_community(
                         .gap_1()
                         .child(
                             Button::new(("comm-use-theme", i))
-                                .outline()
                                 .compact()
                                 .label(if active {
                                     t(lang, "Aktif", "Active")
                                 } else {
                                     t(lang, "Pakai", "Apply")
                                 })
-                                .when(active, |b| b.primary())
+                                .when(active, |b| b.info().aria_selected(true))
+                                .when(!active, |b| b.outline())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let id = tid.clone();
                                     let custom = th_clone.clone();
@@ -765,7 +779,7 @@ pub fn render_community(
                             Button::new(("comm-del-theme", i))
                                 .outline()
                                 .compact()
-                                .label("✕")
+                                .label(t(lang, "Hapus", "Delete"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.state
                                         .read(cx)
@@ -1053,12 +1067,23 @@ pub fn render_community(
 
 fn bullet_line(p: &Palette, text: &str) -> impl IntoElement {
     div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_row()
+        .items_start()
         .gap_2()
-        .child(div().text_xs().text_color(rgb(p.accent)).child("•"))
         .child(
             div()
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(rgb(p.accent))
+                .child("•"),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
                 .text_xs()
                 .text_color(rgb(p.text))
                 .child(text.to_owned()),

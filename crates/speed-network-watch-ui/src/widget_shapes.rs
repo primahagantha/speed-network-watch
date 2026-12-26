@@ -132,13 +132,14 @@ impl WidgetPaletteRefs {
         let w = &s.settings.widget;
         let bg = hex_u32(&w.colors.background, p.card_bg);
         let muted = readable_muted_for_bg(bg);
+        let is_light = crate::theme::relative_luminance(bg) > 0.4;
         Self {
             bg,
             muted,
             down: hex_u32(&w.colors.download_text, p.download),
             up: hex_u32(&w.colors.upload_text, p.upload),
-            track: if bg > 0x808080 { 0xDCE3EA } else { 0x2A3441 },
-            border: if bg > 0x808080 { 0xCBD3DC } else { 0x2D3748 },
+            track: if is_light { 0xDCE3EA } else { 0x2A3441 },
+            border: if is_light { 0xCBD3DC } else { 0x2D3748 },
             accent: p.accent,
             card_alt: p.card_alt,
         }
@@ -304,7 +305,7 @@ fn element_text(el: &ShapeElement, s: &AppState, cs: &CustomWidgetShape, peak_bp
             el.text.clone()
         }),
         "custom_icon" => Some(if el.text.trim().is_empty() {
-            "✦".to_owned()
+            "●".to_owned()
         } else {
             el.text.clone()
         }),
@@ -802,68 +803,6 @@ pub fn silhouette_canvas(
     .inset_0()
 }
 
-fn arc_gauge_canvas(
-    ratio: f64,
-    track_hex: u32,
-    fill_hex: u32,
-    accent_hex: u32,
-    start_frac: f64,
-    sweep_frac: f64,
-    thickness: f32,
-) -> impl IntoElement {
-    canvas(
-        move |_b: Bounds<Pixels>, _w: &mut Window, _cx: &mut App| (),
-        move |b: Bounds<Pixels>, _prep, window: &mut Window, _cx: &mut App| {
-            let w = b.size.width.as_f32();
-            let h = b.size.height.as_f32();
-            let ox = b.origin.x.as_f32();
-            let oy = b.origin.y.as_f32();
-            let cx = ox + w * 0.5;
-            let cy = oy + h * 0.78;
-            let radius = (w * 0.44).min(h * 0.72).max(10.0);
-            let start_angle = std::f32::consts::PI + std::f32::consts::PI * start_frac as f32;
-            let end_angle = start_angle + std::f32::consts::PI * sweep_frac as f32;
-            let ring_pts = |a0: f32, a1: f32| -> Vec<gpui_kit::Point<Pixels>> {
-                (0..=48)
-                    .map(|i| {
-                        let t = i as f32 / 48.0;
-                        let a = a0 + (a1 - a0) * t;
-                        point(px(cx + radius * a.cos()), px(cy + radius * a.sin()))
-                    })
-                    .collect()
-            };
-            let mut tb = PathBuilder::stroke(px(thickness));
-            tb.add_polygon(
-                &ring_pts(start_angle, start_angle + std::f32::consts::PI),
-                false,
-            );
-            if let Ok(tp) = tb.build() {
-                window.paint_path(tp, rgb(track_hex));
-            }
-            let frac_end = start_angle + (end_angle - start_angle) * ratio.clamp(0.0, 1.0) as f32;
-            if ratio > 0.005 {
-                let mut fb = PathBuilder::stroke(px(thickness));
-                fb.add_polygon(&ring_pts(start_angle, frac_end), false);
-                if let Ok(fp) = fb.build() {
-                    window.paint_path(fp, rgb(fill_hex));
-                }
-            }
-            // Needle at current ratio
-            let na = frac_end;
-            let nx = cx + (radius - thickness - 2.0) * na.cos();
-            let ny = cy + (radius - thickness - 2.0) * na.sin();
-            let mut nb = PathBuilder::stroke(px(2.5));
-            nb.move_to(point(px(cx), px(cy)));
-            nb.line_to(point(px(nx), px(ny)));
-            if let Ok(np) = nb.build() {
-                window.paint_path(np, rgb(accent_hex));
-            }
-        },
-    )
-    .w_full()
-    .h_full()
-}
-
 /// Renders the 20 new built-in `WidgetLayout` shapes. Returns `None` for legacy layouts.
 pub fn render_new_builtin_layout(
     layout: WidgetLayout,
@@ -888,7 +827,6 @@ pub fn render_new_builtin_layout(
     let num_sz = (12.5 * scale).clamp(9.0, 20.0);
     let big_sz = (17.0 * scale).clamp(12.0, 26.0);
     let lbl_sz = (8.5 * scale).clamp(6.5, 12.0);
-    let fsz = (w.font_size_pt as f32 * scale).clamp(9.0, 22.0);
     let ram_txt = match w.ram_display {
         MetricFormat::Percent => format!("RAM {:.0}%", s.hardware.ram_percent),
         MetricFormat::BytesUsed => format!(
@@ -919,26 +857,26 @@ pub fn render_new_builtin_layout(
         } else {
             full.split_whitespace().next().unwrap_or("0").to_owned()
         };
+        let show_custom = if is_down {
+            !w.download_icon_image.is_empty() || !w.download_icon_svg.is_empty()
+        } else {
+            !w.upload_icon_image.is_empty() || !w.upload_icon_svg.is_empty()
+        };
         div()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(3.5 * scale))
             .font_family(mono.to_owned())
-            .when(
-                !sym.is_empty()
-                    || !w.download_icon_image.is_empty()
-                    || !w.download_icon_svg.is_empty(),
-                |d| {
-                    d.child(dir_icon_element(
-                        is_down,
-                        w,
-                        (sz * 0.9).max(9.0),
-                        color,
-                        sym,
-                    ))
-                },
-            )
+            .when(!sym.is_empty() || show_custom, |d| {
+                d.child(dir_icon_element(
+                    is_down,
+                    w,
+                    (sz * 0.9).max(9.0),
+                    color,
+                    sym,
+                ))
+            })
             .child(
                 div()
                     .font_family(mono.to_owned())
@@ -954,15 +892,15 @@ pub fn render_new_builtin_layout(
             .w_full()
             .h_full()
             .rounded_full()
-            .border(px(1.5))
-            .border_color(rgb(r.accent))
+            .border(px(1.0))
+            .border_color(rgb(r.border))
             .px(px(14.0 * scale))
             .flex()
             .flex_row()
             .items_center()
             .justify_between()
             .child(speed_pair(dlsym, s.tick.download_bps, r.down, num_sz))
-            .child(div().w(px(1.0)).h(px(16.0 * scale)).bg(rgb(r.track)))
+            .child(div().w(px(1.0)).h(px(14.0 * scale)).bg(rgb(r.border)))
             .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz)),
 
         WidgetLayout::CapsuleStack => div()
@@ -973,129 +911,99 @@ pub fn render_new_builtin_layout(
             .flex()
             .flex_col()
             .justify_center()
-            .gap(px(5.0 * scale))
+            .items_center()
+            .gap(px(4.0 * scale))
             .child(
                 div()
                     .w_full()
                     .rounded_full()
-                    .bg(rgb(blend_dark(r.bg, r.down, 0.18)))
-                    .px(px(11.0 * scale))
+                    .bg(rgb(blend_dark(r.bg, r.down, 0.16)))
+                    .px(px(10.0 * scale))
                     .py(px(3.0 * scale))
-                    .child(speed_pair(
-                        dlsym,
-                        s.tick.download_bps,
-                        r.down,
-                        num_sz * 0.92,
-                    )),
+                    .flex()
+                    .justify_center()
+                    .child(speed_pair(dlsym, s.tick.download_bps, r.down, num_sz * 0.9)),
             )
             .child(
                 div()
                     .w_full()
                     .rounded_full()
-                    .bg(rgb(blend_dark(r.bg, r.up, 0.18)))
-                    .px(px(11.0 * scale))
+                    .bg(rgb(blend_dark(r.bg, r.up, 0.16)))
+                    .px(px(10.0 * scale))
                     .py(px(3.0 * scale))
-                    .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.92)),
+                    .flex()
+                    .justify_center()
+                    .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.9)),
             )
-            .child(
-                div()
-                    .px(px(6.0 * scale))
-                    .child(txt(&ram_txt, lbl_sz, r.muted, mono, false)),
-            ),
+            .child(txt(&ram_txt, lbl_sz, r.muted, mono, false)),
 
         WidgetLayout::ChamferHud => div()
             .w_full()
             .h_full()
-            .m(px(2.0 * scale))
-            .border(px(2.0))
-            .border_color(rgb(r.accent))
             .px(px(12.0 * scale))
-            .py(px(4.0 * scale))
+            .py(px(7.0 * scale))
             .flex()
             .flex_col()
-            .justify_center()
+            .justify_between()
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .justify_between()
                     .items_center()
-                    .child(txt(
-                        "▰ NET-TELEMETRY // LINK",
-                        lbl_sz * 0.92,
-                        r.accent,
-                        mono,
-                        true,
-                    ))
-                    .child(txt(
-                        &format!("GPU {}", gpu_pct_txt),
-                        lbl_sz * 0.92,
-                        r.muted,
-                        mono,
-                        false,
-                    )),
-            )
-            .child(div().mt(px(2.0 * scale)).child(speed_pair(
-                dlsym,
-                s.tick.download_bps,
-                r.down,
-                big_sz,
-            )))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .items_center()
-                    .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.95))
                     .child(txt(
                         &format!("CPU {:.0}%", s.hardware.cpu_percent),
                         lbl_sz,
                         r.muted,
                         mono,
                         false,
-                    )),
-            ),
-
-        WidgetLayout::HexBadge => div()
-            .w_full()
-            .h_full()
-            .px(px(10.0 * scale))
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .gap(px(10.0 * scale))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.0 * scale))
-                    .child(txt("▲ UL", lbl_sz, r.up, mono, true))
-                    .child(txt(
-                        &format_speed_short(s.tick.upload_bps, s),
-                        fsz * 0.95,
-                        r.up,
-                        mono,
-                        true,
                     ))
                     .child(txt(
-                        &format!("CPU {:.0}%", s.hardware.cpu_percent),
-                        lbl_sz * 0.9,
+                        &format!("GPU {gpu_pct_txt}"),
+                        lbl_sz,
                         r.muted,
                         mono,
                         false,
                     )),
             )
-            .child(div().w(px(1.0)).h(px(44.0 * scale)).bg(rgb(r.accent)))
+            .child(speed_pair(
+                dlsym,
+                s.tick.download_bps,
+                r.down,
+                big_sz * 0.92,
+            ))
+            .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.92)),
+
+        WidgetLayout::HexBadge => div()
+            .w_full()
+            .h_full()
+            .px(px(10.0 * scale))
+            .py(px(6.0 * scale))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(10.0 * scale))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap(px(2.0 * scale))
-                    .child(txt("DOWNLOAD", lbl_sz, r.muted, mono, true))
-                    .child(speed_pair(dlsym, s.tick.download_bps, r.down, big_sz))
-                    .child(meter_node(r.track, r.down, meter_dl_ratio(s), 4.0)),
+                    .child(txt("DL", lbl_sz, r.muted, mono, true))
+                    .child(speed_pair(dlsym, s.tick.download_bps, r.down, num_sz)),
+            )
+            .child(div().w(px(1.0)).h(px(36.0 * scale)).bg(rgb(r.border)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0 * scale))
+                    .child(txt("UL", lbl_sz, r.muted, mono, true))
+                    .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz)),
             ),
 
         WidgetLayout::OrbitalRing => {
@@ -1106,108 +1014,86 @@ pub fn render_new_builtin_layout(
                 .flex()
                 .flex_row()
                 .items_center()
-                .px(px(12.0 * scale))
-                .gap(px(10.0 * scale))
+                .px(px(10.0 * scale))
+                .gap(px(8.0 * scale))
                 .child(
                     div()
-                        .w(px(66.0 * scale))
-                        .h(px(72.0 * scale))
+                        .w(px(58.0 * scale))
+                        .h(px(58.0 * scale))
                         .flex_shrink_0()
-                        .relative()
-                        .child(arc_gauge_canvas(
-                            ratio.min(1.0),
-                            r.track,
-                            r.accent,
-                            r.up,
-                            0.0,
-                            1.0,
-                            5.0 * scale,
+                        .rounded_full()
+                        .border(px(3.5 * scale))
+                        .border_color(rgb(if ratio >= 0.65 { r.up } else { r.accent }))
+                        .bg(rgb(r.track))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .child(txt(
+                            &format!("{:.0}%", (ratio * 100.0).clamp(0.0, 99.0)),
+                            11.0 * scale,
+                            r.text(),
+                            mono,
+                            true,
                         ))
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .pb(px(12.0 * scale))
-                                .child(txt(
-                                    &speed_number_only(s.tick.download_bps, s),
-                                    12.0 * scale,
-                                    r.down,
-                                    mono,
-                                    true,
-                                )),
-                        ),
+                        .child(txt("LINK", 6.5 * scale, r.muted, mono, false)),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.0 * scale))
+                        .gap(px(3.0 * scale))
                         .flex_1()
+                        .min_w_0()
                         .child(speed_pair(dlsym, s.tick.download_bps, r.down, num_sz))
-                        .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.92))
+                        .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.9))
                         .child(txt(&ram_txt, lbl_sz, r.muted, mono, false)),
                 )
         }
 
         WidgetLayout::SpeedometerArc => {
-            let ratio = s.tick.download_bps as f64 / meter_dl_peak(s) as f64;
+            let ratio = (s.tick.download_bps as f64 / meter_dl_peak(s) as f64).clamp(0.0, 1.0);
             div()
                 .w_full()
                 .h_full()
+                .px(px(12.0 * scale))
+                .py(px(8.0 * scale))
                 .flex()
                 .flex_col()
-                .items_center()
-                .justify_center()
+                .justify_between()
                 .child(
                     div()
-                        .w(px(164.0 * scale))
-                        .h(px(62.0 * scale))
-                        .relative()
-                        .child(arc_gauge_canvas(
-                            ratio.min(1.0),
-                            r.track,
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .justify_between()
+                        .items_baseline()
+                        .child(txt("DL", lbl_sz * 0.9, r.muted, UI_FONT, true))
+                        .child(txt(
+                            &format_speed_short(s.tick.download_bps, s),
+                            big_sz * 0.92,
                             r.down,
-                            r.up,
-                            0.0,
-                            1.0,
-                            7.0 * scale,
-                        ))
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_end()
-                                .justify_center()
-                                .pb(px(2.0 * scale))
-                                .child(txt(
-                                    &speed_number_only(s.tick.download_bps, s),
-                                    big_sz * 0.95,
-                                    r.down,
-                                    mono,
-                                    true,
-                                )),
-                        ),
+                            mono,
+                            true,
+                        )),
                 )
+                .child(meter_node(r.track, r.down, ratio, 7.0 * scale))
                 .child(
                     div()
-                        .w(px(150.0 * scale))
+                        .w_full()
                         .flex()
                         .flex_row()
                         .justify_between()
                         .child(txt(
-                            &format!("UL {}", speed_number_only(s.tick.upload_bps, s)),
-                            lbl_sz,
+                            &format!("UL {}", format_speed_short(s.tick.upload_bps, s)),
+                            lbl_sz * 0.95,
                             r.up,
                             mono,
                             false,
                         ))
                         .child(txt(
-                            &format!("MAX {}", speed_number_only(meter_dl_peak(s), s)),
-                            lbl_sz,
+                            &format!("Max {}", format_speed_short(meter_dl_peak(s), s)),
+                            lbl_sz * 0.95,
                             r.muted,
                             mono,
                             false,
@@ -1218,44 +1104,42 @@ pub fn render_new_builtin_layout(
         WidgetLayout::DockShelf => div()
             .w_full()
             .h_full()
-            .rounded(px(14.0 * scale))
-            .bg(rgb(blend_dark(r.bg, r.card_alt, 0.5)))
-            .border(px(1.0))
-            .border_color(rgb(r.border))
             .px(px(10.0 * scale))
+            .py(px(6.0 * scale))
             .flex()
             .flex_row()
             .items_center()
             .justify_between()
-            .child(dock_icon_tile(
-                "↓",
-                &speed_number_only(s.tick.download_bps, s),
+            .gap(px(8.0 * scale))
+            .child(dock_speed_tile(
+                "DL",
+                &format_speed_short(s.tick.download_bps, s),
                 r.down,
                 scale,
                 r,
             ))
-            .child(dock_icon_tile(
-                "↑",
-                &speed_number_only(s.tick.upload_bps, s),
+            .child(dock_speed_tile(
+                "UL",
+                &format_speed_short(s.tick.upload_bps, s),
                 r.up,
                 scale,
                 r,
             ))
             .child(dock_icon_tile(
-                "C",
+                "CPU",
                 &format!("{:.0}%", s.hardware.cpu_percent),
-                r.muted,
+                r.text(),
                 scale,
                 r,
             ))
             .child(dock_icon_tile(
-                "M",
+                "RAM",
                 &format!("{:.0}%", s.hardware.ram_percent),
                 r.accent,
                 scale,
                 r,
             ))
-            .child(dock_icon_tile("G", &gpu_pct_txt, r.accent, scale, r)),
+            .child(dock_icon_tile("GPU", &gpu_pct_txt, r.muted, scale, r)),
 
         WidgetLayout::TelemetryDeck => div()
             .w_full()
@@ -1263,30 +1147,39 @@ pub fn render_new_builtin_layout(
             .p(px(8.0 * scale))
             .flex()
             .flex_row()
-            .gap(px(6.0 * scale))
+            .gap(px(8.0 * scale))
+            .child(
+                deck_column(
+                    "NETWORK",
+                    &format!("↓ {}", format_speed_short(s.tick.download_bps, s)),
+                    &format!("↑ {}", format_speed_short(s.tick.upload_bps, s)),
+                    "DL / UL",
+                    r.down,
+                    scale,
+                    r,
+                )
+                .min_w(px(108.0 * scale)),
+            )
             .child(deck_column(
-                "NETWORK",
-                &speed_number_only(s.tick.download_bps, s),
-                &speed_number_only(s.tick.upload_bps, s),
-                "DL / UL",
-                r.down,
-                scale,
-                r,
-            ))
-            .child(deck_column(
-                "PROCESSOR",
-                &format!("{:.0}%", s.hardware.cpu_percent),
-                &gpu_pct_txt,
-                "CPU / GPU",
+                "COMPUTE",
+                &format!("CPU {:.0}%", s.hardware.cpu_percent),
+                &format!("GPU {gpu_pct_txt}"),
+                "LOAD",
                 r.accent,
                 scale,
                 r,
             ))
             .child(deck_column(
                 "MEMORY",
-                &speed_network_watch_core::units::format_bytes_iec(s.hardware.ram_used_bytes),
-                &speed_network_watch_core::units::format_bytes_iec(s.hardware.ram_total_bytes),
-                "USED / TOTAL",
+                &format!(
+                    "{:.1} GiB",
+                    s.hardware.ram_used_bytes as f64 / 1_073_741_824.0
+                ),
+                &format!(
+                    "/ {:.0} GiB",
+                    s.hardware.ram_total_bytes as f64 / 1_073_741_824.0
+                ),
+                "RAM USED",
                 r.up,
                 scale,
                 r,
@@ -1297,64 +1190,61 @@ pub fn render_new_builtin_layout(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .rounded(px(6.0 * scale))
-                    .bg(rgb(r.card_alt))
                     .px(px(6.0 * scale))
                     .py(px(3.0 * scale))
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .child(txt(label, lbl_sz * 0.85, r.muted, mono, false))
-                    .child(txt(&val, num_sz * 0.9, col, mono, true))
+                    .gap(px(1.0 * scale))
+                    .child(txt(label, lbl_sz * 0.9, r.muted, UI_FONT, false))
+                    .child(txt(&val, num_sz * 0.86, col, mono, true))
             };
             div()
                 .w_full()
                 .h_full()
-                .p(px(7.0 * scale))
+                .p(px(8.0 * scale))
                 .flex()
                 .flex_col()
-                .gap(px(5.0 * scale))
+                .justify_center()
+                .gap(px(6.0 * scale))
                 .child(
                     div()
                         .flex()
                         .flex_row()
-                        .gap(px(5.0 * scale))
+                        .gap(px(6.0 * scale))
                         .child(tile(
-                            "DOWNLOAD",
-                            speed_number_only(s.tick.download_bps, s),
+                            "DL",
+                            format_speed_short(s.tick.download_bps, s),
                             r.down,
                         ))
-                        .child(tile(
-                            "UPLOAD",
-                            speed_number_only(s.tick.upload_bps, s),
-                            r.up,
-                        ))
+                        .child(tile("UL", format_speed_short(s.tick.upload_bps, s), r.up))
                         .child(tile(
                             "PING",
                             s.ping_result
                                 .as_ref()
                                 .and_then(|p| p.avg_ms)
-                                .map(|v| format!("{v:.0}ms"))
-                                .unwrap_or_else(|| "-".into()),
-                            r.muted,
+                                .map(|v| format!("{v:.0} ms"))
+                                .unwrap_or_else(|| "N/A".into()),
+                            r.text(),
                         )),
                 )
+                .child(div().w_full().h(px(1.0)).bg(rgb(r.border)))
                 .child(
                     div()
                         .flex()
                         .flex_row()
-                        .gap(px(5.0 * scale))
+                        .gap(px(6.0 * scale))
                         .child(tile(
                             "CPU",
                             format!("{:.0}%", s.hardware.cpu_percent),
-                            r.accent,
+                            r.text(),
                         ))
                         .child(tile(
                             "RAM",
                             format!("{:.0}%", s.hardware.ram_percent),
-                            r.muted,
+                            r.accent,
                         ))
-                        .child(tile("GPU", gpu_pct_txt, r.accent)),
+                        .child(tile("GPU", gpu_pct_txt, r.muted)),
                 )
         }
 
@@ -1391,115 +1281,109 @@ pub fn render_new_builtin_layout(
             .w_full()
             .h_full()
             .border_b(px(1.0))
-            .border_color(rgb(r.accent))
-            .px(px(10.0 * scale))
+            .border_color(rgb(r.border))
+            .px(px(12.0 * scale))
             .flex()
             .flex_row()
             .items_center()
-            .justify_between()
+            .gap(px(8.0 * scale))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(txt("DOWN", lbl_sz * 0.8, r.muted, UI_FONT, false))
+                    .child(txt("DOWN", lbl_sz * 0.85, r.muted, UI_FONT, false))
                     .child(txt(
-                        &speed_number_only(s.tick.download_bps, s),
-                        fsz,
+                        &format_speed_short(s.tick.download_bps, s),
+                        num_sz * 0.88,
                         r.down,
                         mono,
-                        false,
+                        true,
                     )),
             )
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(txt("UP", lbl_sz * 0.8, r.muted, UI_FONT, false))
+                    .child(txt("UP", lbl_sz * 0.85, r.muted, UI_FONT, false))
                     .child(txt(
-                        &speed_number_only(s.tick.upload_bps, s),
-                        fsz,
+                        &format_speed_short(s.tick.upload_bps, s),
+                        num_sz * 0.88,
                         r.up,
                         mono,
-                        false,
+                        true,
                     )),
             )
             .child(
                 div()
+                    .flex_shrink_0()
                     .flex()
                     .flex_col()
-                    .child(txt("MEM", lbl_sz * 0.8, r.muted, UI_FONT, false))
+                    .child(txt("RAM", lbl_sz * 0.85, r.muted, UI_FONT, false))
                     .child(txt(
                         &format!("{:.0}%", s.hardware.ram_percent),
-                        fsz,
-                        r.muted,
+                        num_sz * 0.88,
+                        r.text(),
                         mono,
-                        false,
+                        true,
                     )),
             ),
 
         WidgetLayout::RetroTerminal => div()
             .w_full()
             .h_full()
-            .px(px(10.0 * scale))
+            .px(px(12.0 * scale))
             .flex()
             .flex_row()
             .items_center()
             .justify_between()
             .font_family(mono)
             .child(txt(
-                &format!("> rx {}", speed_number_only(s.tick.download_bps, s)),
-                num_sz,
+                &format!("dl {}", format_speed_short(s.tick.download_bps, s)),
+                num_sz * 0.94,
                 r.down,
                 mono,
                 false,
             ))
             .child(txt(
-                &format!("> tx {}", speed_number_only(s.tick.upload_bps, s)),
-                num_sz,
+                &format!("ul {}", format_speed_short(s.tick.upload_bps, s)),
+                num_sz * 0.94,
                 r.up,
                 mono,
                 false,
-            ))
-            .child(txt("█", num_sz * 0.9, r.down, mono, false)),
+            )),
 
         WidgetLayout::NeonFrame => div()
             .w_full()
             .h_full()
-            .m(px(2.0 * scale))
-            .rounded(px(10.0 * scale))
-            .border(px(2.0))
-            .border_color(rgb(r.down))
-            .p(px(3.0 * scale))
-            .child(
-                div()
-                    .w_full()
-                    .h_full()
-                    .rounded(px(6.0 * scale))
-                    .border(px(1.0))
-                    .border_color(rgb(r.up))
-                    .px(px(10.0 * scale))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(speed_pair(dlsym, s.tick.download_bps, r.down, big_sz * 0.9))
-                    .child(speed_pair(ulsym, s.tick.upload_bps, r.up, big_sz * 0.78)),
-            ),
+            .px(px(12.0 * scale))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(speed_pair(dlsym, s.tick.download_bps, r.down, num_sz))
+            .child(div().w(px(1.0)).h(px(18.0 * scale)).bg(rgb(r.accent)))
+            .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz)),
 
         WidgetLayout::VerticalBars => {
-            let vbar = |label: &str, ratio: f64, col: u32| {
+            let vbar = |label: &str, val_txt: String, ratio: f64, col: u32| {
                 div()
                     .flex_1()
+                    .min_w_0()
                     .h_full()
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_end()
-                    .gap(px(3.0 * scale))
+                    .gap(px(2.0 * scale))
+                    .child(txt(&val_txt, 6.4 * scale, r.text(), mono, false))
                     .child(
                         div()
-                            .w(px(20.0 * scale))
-                            .h(px(64.0 * scale))
+                            .w(px(18.0 * scale))
+                            .h(px(56.0 * scale))
                             .rounded(px(4.0 * scale))
                             .bg(rgb(r.track))
                             .flex()
@@ -1509,38 +1393,47 @@ pub fn render_new_builtin_layout(
                             .child(
                                 div()
                                     .w_full()
-                                    .h(relative(ratio.clamp(0.02, 1.0) as f32))
+                                    .h(relative(ratio.clamp(0.03, 1.0) as f32))
                                     .bg(rgb(col)),
                             ),
                     )
-                    .child(txt(label, lbl_sz * 0.85, r.muted, mono, false))
+                    .child(txt(label, lbl_sz * 0.9, r.muted, UI_FONT, true))
             };
             div()
                 .w_full()
                 .h_full()
-                .px(px(12.0 * scale))
-                .py(px(6.0 * scale))
+                .px(px(10.0 * scale))
+                .py(px(8.0 * scale))
                 .flex()
                 .flex_row()
-                .gap(px(8.0 * scale))
-                .child(vbar("DL", meter_dl_ratio(s), r.down))
+                .gap(px(6.0 * scale))
+                .child(vbar(
+                    "DL",
+                    compact_rate_unit(s.tick.download_bps),
+                    meter_dl_ratio(s),
+                    r.down,
+                ))
                 .child(vbar(
                     "UL",
+                    compact_rate_unit(s.tick.upload_bps),
                     (s.tick.upload_bps as f64 / meter_dl_peak(s) as f64).min(1.0),
                     r.up,
                 ))
                 .child(vbar(
                     "CPU",
+                    format!("{:.0}%", s.hardware.cpu_percent),
                     f64::from(s.hardware.cpu_percent) / 100.0,
                     r.accent,
                 ))
                 .child(vbar(
                     "GPU",
+                    gpu_pct_txt.clone(),
                     f64::from(s.hardware.gpu_percent.unwrap_or(0.0)) / 100.0,
-                    r.up,
+                    r.border,
                 ))
                 .child(vbar(
                     "RAM",
+                    format!("{:.0}%", s.hardware.ram_percent),
                     f64::from(s.hardware.ram_percent) / 100.0,
                     r.muted,
                 ))
@@ -1552,53 +1445,50 @@ pub fn render_new_builtin_layout(
                 .as_ref()
                 .and_then(|p| p.avg_ms)
                 .or(s.widget_ping_ms);
+            let jitter_txt = s
+                .ping_result
+                .as_ref()
+                .and_then(|p| p.jitter_ms)
+                .map(|j| format!("±{j:.1} ms"))
+                .unwrap_or_else(|| "Idle".into());
             div()
                 .w_full()
                 .h_full()
-                .p(px(7.0 * scale))
+                .p(px(8.0 * scale))
                 .flex()
                 .flex_row()
                 .gap(px(8.0 * scale))
                 .child(
                     div()
-                        .w(px(76.0 * scale))
-                        .rounded(px(8.0 * scale))
+                        .w(px(74.0 * scale))
+                        .rounded(px(6.0 * scale))
                         .bg(rgb(r.card_alt))
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
-                        .child(txt("PING", lbl_sz * 0.85, r.muted, mono, true))
+                        .child(txt("PING", lbl_sz * 0.88, r.muted, UI_FONT, true))
                         .child(txt(
                             &ping_ms
-                                .map(|v| format!("{v:.0}ms"))
-                                .unwrap_or_else(|| "-".into()),
+                                .map(|v| format!("{v:.0} ms"))
+                                .unwrap_or_else(|| "N/A".into()),
                             num_sz,
-                            r.accent,
+                            r.text(),
                             mono,
                             true,
                         ))
-                        .child(txt(
-                            &s.ping_result
-                                .as_ref()
-                                .and_then(|p| p.jitter_ms)
-                                .map(|j| format!("±{j:.1}"))
-                                .unwrap_or_else(|| "±-".into()),
-                            lbl_sz * 0.85,
-                            r.muted,
-                            mono,
-                            false,
-                        )),
+                        .child(txt(&jitter_txt, lbl_sz * 0.82, r.muted, mono, false)),
                 )
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .justify_center()
                         .gap(px(4.0 * scale))
                         .child(speed_pair(dlsym, s.tick.download_bps, r.down, num_sz))
-                        .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.95)),
+                        .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.92)),
                 )
         }
 
@@ -1606,19 +1496,18 @@ pub fn render_new_builtin_layout(
             .w_full()
             .h_full()
             .px(px(12.0 * scale))
-            .py(px(6.0 * scale))
+            .py(px(8.0 * scale))
             .flex()
             .flex_col()
-            .justify_center()
-            .gap(px(4.0 * scale))
+            .justify_between()
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .justify_between()
                     .items_center()
-                    .child(txt("GPU TELEMETRY", lbl_sz, r.accent, mono, true))
-                    .child(txt(&gpu_pct_txt, big_sz * 0.9, r.accent, mono, true)),
+                    .child(txt("GPU", lbl_sz, r.muted, UI_FONT, true))
+                    .child(txt(&gpu_pct_txt, big_sz * 0.86, r.accent, mono, true)),
             )
             .child(meter_node(
                 r.track,
@@ -1632,31 +1521,18 @@ pub fn render_new_builtin_layout(
                     .flex_row()
                     .justify_between()
                     .items_center()
+                    .gap(px(6.0 * scale))
                     .child(txt(
-                        &speed_network_watch_core::hardware::format_metric_value(
-                            "gpu_vram",
-                            MetricFormat::Auto,
-                            &s.hardware,
-                            0,
-                            0,
-                            0,
-                            w.speed_unit,
-                            w.decimals,
-                            w.show_units,
-                        ),
-                        lbl_sz,
-                        r.muted,
+                        &format!("{dlsym} {}", format_speed_short(s.tick.download_bps, s)),
+                        lbl_sz * 0.95,
+                        r.down,
                         mono,
-                        false,
+                        true,
                     ))
                     .child(txt(
-                        &format!(
-                            "↓{}  ↑{}",
-                            speed_number_only(s.tick.download_bps, s),
-                            speed_number_only(s.tick.upload_bps, s)
-                        ),
-                        lbl_sz,
-                        r.down,
+                        &format!("{ulsym} {}", format_speed_short(s.tick.upload_bps, s)),
+                        lbl_sz * 0.95,
+                        r.up,
                         mono,
                         true,
                     )),
@@ -1767,18 +1643,19 @@ pub fn render_new_builtin_layout(
             .w_full()
             .h_full()
             .relative()
-            .p(px(10.0 * scale))
+            .px(px(12.0 * scale))
+            .py(px(10.0 * scale))
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .px(px(6.0 * scale))
-                    .py(px(8.0 * scale))
-                    .opacity(0.35)
+                    .px(px(10.0 * scale))
+                    .py(px(10.0 * scale))
+                    .opacity(0.28)
                     .child(bar_trace_node(
                         &s.download_history,
                         32,
-                        52.0 * scale,
+                        48.0 * scale,
                         r.down,
                         r.track,
                     )),
@@ -1790,64 +1667,56 @@ pub fn render_new_builtin_layout(
                     .h_full()
                     .flex()
                     .flex_row()
-                    .items_end()
+                    .items_center()
                     .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(txt(
-                                "THROUGHPUT WAVEFORM",
-                                lbl_sz * 0.9,
-                                r.muted,
-                                mono,
-                                true,
-                            ))
-                            .child(txt(
-                                &format_speed_full(s.tick.download_bps, s),
-                                big_sz,
-                                r.down,
-                                mono,
-                                true,
-                            )),
-                    )
-                    .child(txt(
-                        &format!("↑ {}", format_speed_short(s.tick.upload_bps, s)),
-                        num_sz * 0.9,
-                        r.up,
-                        mono,
-                        true,
-                    )),
+                    .child(speed_pair(dlsym, s.tick.download_bps, r.down, big_sz * 0.9))
+                    .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.92)),
             ),
 
         WidgetLayout::CornerRibbon => div()
             .w_full()
             .h_full()
-            .relative()
-            .overflow_hidden()
             .px(px(12.0 * scale))
+            .py(px(6.0 * scale))
             .flex()
-            .flex_col()
-            .justify_center()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0 * scale))
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .px(px(8.0 * scale))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0 * scale))
+                    .child(speed_pair(
+                        dlsym,
+                        s.tick.download_bps,
+                        r.down,
+                        num_sz * 0.95,
+                    ))
+                    .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.85)),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(7.0 * scale))
                     .py(px(2.0 * scale))
                     .bg(rgb(r.accent))
-                    .rounded_bl(px(6.0 * scale))
+                    .rounded(px(6.0 * scale))
                     .child(txt(
                         &format!("{:.0}% RAM", s.hardware.ram_percent),
-                        lbl_sz * 0.85,
-                        r.bg,
+                        lbl_sz * 0.92,
+                        if crate::theme::contrast_ratio(0x0A0F14, r.accent)
+                            >= crate::theme::contrast_ratio(0xFFFFFF, r.accent)
+                        {
+                            0x0A0F14
+                        } else {
+                            0xFFFFFF
+                        },
                         mono,
                         true,
                     )),
-            )
-            .child(speed_pair(dlsym, s.tick.download_bps, r.down, num_sz))
-            .child(speed_pair(ulsym, s.tick.upload_bps, r.up, num_sz * 0.85)),
+            ),
 
         _ => return None,
     };
@@ -1856,12 +1725,6 @@ pub fn render_new_builtin_layout(
 
 fn blend_dark(bg: u32, accent: u32, alpha: f32) -> u32 {
     crate::theme::blend_rgb(bg, accent, alpha)
-}
-
-fn speed_number_only(bps: u64, s: &AppState) -> String {
-    let w = &s.settings.widget;
-    let full = speed_network_watch_core::units::format_speed(bps, w.speed_unit, w.decimals);
-    full.split_whitespace().next().unwrap_or("0").to_owned()
 }
 
 fn format_speed_short(bps: u64, s: &AppState) -> String {
@@ -1888,26 +1751,43 @@ fn meter_dl_ratio(s: &AppState) -> f64 {
     (s.tick.download_bps as f64 / meter_dl_peak(s) as f64).clamp(0.0, 1.0)
 }
 
-fn dock_icon_tile(icon: &str, val: &str, col: u32, scale: f32, r: &WidgetPaletteRefs) -> Div {
+fn compact_rate_unit(bps: u64) -> String {
+    let bits = u128::from(bps).saturating_mul(8) as f64;
+    if bits < 1_000_000.0 {
+        format!("{:.0} Kb", bits / 1e3)
+    } else if bits < 1_000_000_000.0 {
+        format!("{:.1} Mb", bits / 1e6)
+    } else {
+        format!("{:.1} Gb", bits / 1e9)
+    }
+}
+
+fn dock_speed_tile(icon: &str, val: &str, col: u32, scale: f32, r: &WidgetPaletteRefs) -> Div {
     div()
-        .w(px(38.0 * scale))
-        .h(px(40.0 * scale))
-        .rounded(px(9.0 * scale))
-        .bg(rgb(r.bg))
-        .border(px(1.0))
-        .border_color(rgb(r.border))
+        .min_w(px(74.0 * scale))
+        .flex_shrink_0()
+        .py(px(2.0 * scale))
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
-        .child(txt(icon, (12.0 * scale).max(9.0), col, UI_FONT, true))
-        .child(txt(
-            val,
-            (7.5 * scale).max(6.5),
-            r.muted,
-            NUMERIC_FONT,
-            false,
-        ))
+        .gap(px(1.5 * scale))
+        .child(txt(val, (9.5 * scale).max(7.5), col, NUMERIC_FONT, true))
+        .child(txt(icon, (7.5 * scale).max(6.5), r.muted, UI_FONT, false))
+}
+
+fn dock_icon_tile(icon: &str, val: &str, col: u32, scale: f32, r: &WidgetPaletteRefs) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .py(px(2.0 * scale))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(1.5 * scale))
+        .child(txt(val, (10.0 * scale).max(8.0), col, NUMERIC_FONT, true))
+        .child(txt(icon, (7.5 * scale).max(6.5), r.muted, UI_FONT, false))
 }
 
 fn deck_column(
@@ -1922,41 +1802,27 @@ fn deck_column(
     div()
         .flex_1()
         .min_w_0()
-        .rounded(px(8.0 * scale))
-        .border_t(px(2.0))
-        .border_color(rgb(col))
+        .rounded(px(6.0 * scale))
         .bg(rgb(r.card_alt))
         .p(px(7.0 * scale))
         .flex()
         .flex_col()
         .justify_between()
-        .child(txt(
-            title,
-            (7.5 * scale).max(6.5),
-            r.muted,
-            NUMERIC_FONT,
-            true,
-        ))
-        .child(txt(v1, (14.0 * scale).max(10.0), col, NUMERIC_FONT, true))
+        .child(txt(title, (7.2 * scale).max(6.2), r.muted, UI_FONT, true))
+        .child(txt(v1, (10.5 * scale).max(8.0), col, NUMERIC_FONT, true))
         .child(txt(
             v2,
-            (11.0 * scale).max(8.0),
+            (9.5 * scale).max(7.5),
             r.text(),
             NUMERIC_FONT,
             true,
         ))
-        .child(txt(
-            foot,
-            (6.8 * scale).max(6.0),
-            r.muted,
-            NUMERIC_FONT,
-            false,
-        ))
+        .child(txt(foot, (6.5 * scale).max(5.8), r.muted, UI_FONT, false))
 }
 
 impl WidgetPaletteRefs {
     fn text(&self) -> u32 {
-        if self.bg > 0x808080 {
+        if crate::theme::relative_luminance(self.bg) > 0.4 {
             0x1E293B
         } else {
             0xE2E8F0

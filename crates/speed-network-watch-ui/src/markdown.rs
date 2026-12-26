@@ -335,8 +335,8 @@ pub fn render_markdown(p: &Palette, md: &str, state: &AppState) -> AnyElement {
                         .py_2()
                         .rounded_sm()
                         .bg(rgb(p.card_bg))
-                        .border_l_2()
-                        .border_color(rgb(p.accent))
+                        .border_1()
+                        .border_color(rgb(p.border_soft))
                         .child(render_inline(p, &q, p.text_muted, false, state)),
                 );
             }
