@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'self'; form-action 'none';" />
-  <title>Technical Documentation | Speed Network Watch v0.7.0</title>
-  <meta name="description" content="Complete engineering documentation for Speed Network Watch: 5-crate Rust architecture, v0.1.0 to v0.7.0 bug postmortem, full file-by-file code index, JSON schemas, custom PNG/WebP/SVG icon spec, contributor git handbook, CI/CD, and troubleshooting." />
+  <title>Technical Documentation | Speed Network Watch v0.7.1</title>
+  <meta name="description" content="Complete engineering documentation for Speed Network Watch: 5-crate Rust architecture, v0.1.0 to v0.7.1 bug postmortem, full file-by-file code index, JSON schemas, custom PNG/WebP/SVG icon spec, contributor git handbook, CI/CD, and troubleshooting." />
   <meta name="theme-color" content="#0F1216" media="(prefers-color-scheme: dark)" />
   <meta name="theme-color" content="#F1F4F7" media="(prefers-color-scheme: light)" />
   <link rel="canonical" href="https://primahagantha.github.io/speed-network-watch/docs.html" />
@@ -18,7 +18,7 @@
   <meta property="og:site_name" content="Speed Network Watch" />
   <meta property="og:type" content="article" />
   <meta property="og:title" content="Technical Documentation | Speed Network Watch" />
-  <meta property="og:description" content="5-crate Rust DAG architecture, v0.1.0-v0.7.0 postmortem, file index, schemas, custom icons, Git handbook, and CI/CD." />
+  <meta property="og:description" content="5-crate Rust DAG architecture, v0.1.0-v0.7.1 postmortem, file index, schemas, custom icons, Git handbook, and CI/CD." />
   <meta property="og:url" content="https://primahagantha.github.io/speed-network-watch/docs.html" />
   <meta property="og:image" content="https://primahagantha.github.io/speed-network-watch/assets/dashboard-dark.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -30,7 +30,7 @@
     "headline": "Speed Network Watch Technical Documentation",
     "url": "https://primahagantha.github.io/speed-network-watch/docs.html",
     "author": { "@type": "Person", "name": "primahagantha", "url": "https://github.com/primahagantha" },
-    "dateModified": "2026-12-25",
+    "dateModified": "2026-12-26",
     "about": "Rust + GPUI network speed monitor architecture, schemas, bug history, and contributor workflows."
   }
   </script>
@@ -70,7 +70,7 @@
     <section class="doc-hero">
       <div class="container">
         <h1>Technical documentation</h1>
-        <p class="hero-copy" style="margin-bottom:.75rem">Engineering handbook (baseline v0.7.0): architecture decisions, complete bug history from v0.1.0 through v0.7.0, every source file mapped to its responsibility, JSON schemas, custom icon rules, CLI flags (including <code>--status-json</code>), contributor Git workflows, and CI/CD operations.</p>
+        <p class="hero-copy" style="margin-bottom:.75rem">Engineering handbook (baseline v0.7.1): architecture decisions, complete bug history from v0.1.0 through v0.7.1, every source file mapped to its responsibility, JSON schemas, custom icon rules, CLI flags (including <code>--status-json</code>), contributor Git workflows, and CI/CD operations.</p>
         <div class="doc-meta-strip">
           <span class="doc-pill">Rust 1.85+ &middot; GPUI Kit 1.1</span>
           <span class="doc-pill">Windows x64 &amp; Linux x64</span>
@@ -90,7 +90,7 @@
             <a href="#doc-invariants">2. Safety &amp; privacy invariants</a>
             <a href="#doc-platform">3. Windows &amp; Linux backends</a>
             <a href="#doc-dataflow">4. Runtime data flow</a>
-            <a href="#doc-postmortem">5. Bug history (v0.1.0 to v0.7.0)</a>
+            <a href="#doc-postmortem">5. Bug history (v0.1.0 to v0.7.1)</a>
             <a href="#doc-index">6. File-by-file code index</a>
             <a href="#doc-schemas">7. Application JSON schemas</a>
             <a href="#doc-kinds">8. Element kinds &amp; formats</a>
@@ -216,8 +216,8 @@ GPUI main thread (AppState + Render) -> UiCommand -> app::runtime workers
             </article>
 
             <article id="doc-postmortem" class="doc-block">
-              <h2>5. Engineering history &amp; bug postmortem (v0.1.0 to v0.7.0)</h2>
-              <p>Every problem below was hit during real builds, runtime logs, or CI runs across commits <code>fe3d8bb</code> through <code>8d166bd</code>. Recording them prevents repeat regressions.</p>
+              <h2>5. Engineering history &amp; bug postmortem (v0.1.0 to v0.7.1)</h2>
+              <p>Every problem below was hit during real builds, runtime logs, visual QA screenshots, or CI runs from v0.1.0 through v0.7.1. Recording them prevents repeat regressions.</p>
               <div class="table-wrap"><table>
                 <thead><tr><th>Version</th><th>Symptom / bug</th><th>Root cause</th><th>Fix shipped</th></tr></thead>
                 <tbody>
@@ -250,6 +250,10 @@ GPUI main thread (AppState + Render) -> UiCommand -> app::runtime workers
                   <tr><td>v0.7.0</td><td>Widget buried behind newly opened apps or taskbar</td><td>480 ms polling alone, <code>SWP_NOZORDER</code> on drag/resize, and false-positive <code>QUNS_BUSY</code> fullscreen check</td><td>Added <code>SetWinEventHook(EVENT_SYSTEM_FOREGROUND)</code> + 120 ms timer, async <code>HWND_TOPMOST</code>, <code>WS_EX_TOOLWINDOW</code>, and stricter fullscreen detection</td></tr>
                   <tr><td>v0.7.0</td><td>Cards and button rows glued together with 0 px gaps</td><td>131 <code>.flex_col()</code> calls across UI lacked explicit <code>.flex()</code> (required by GPUI for <code>gap_*</code>)</td><td>Added <code>.flex()</code> to all affected containers and reserved bottom-right margin for the widget resize grip</td></tr>
                   <tr><td>v0.7.0</td><td>Sidebar/About logos showed placeholder or blank SVG</td><td>Sidebar used a hardcoded orange arrow box; GPUI renders SVG as a monochrome alpha mask</td><td>Switched sidebar, About hero, and <code>brand_logo_any</code> fallback to full-color <code>assets/icon.png</code> via <code>active_brand_logo</code></td></tr>
+                  <tr><td>v0.7.1</td><td>Low contrast on light/neon skins &amp; wrong button ink</td><td>Luminance threshold <code>&gt; 0.35</code> picked unreadable ink on mid-tone accents; 10 skins missed AA ratios on muted/border/rate tokens</td><td>Switched primary ink to direct contrast comparison, mapped <code>c.info</code> to <code>active_bg/active_fg</code>, darkened failing skin tokens, and expanded <code>all_builtin_skins_pass_wcag_aa</code></td></tr>
+                  <tr><td>v0.7.1</td><td><code>SpeedUnit::Auto</code> mixed raw <code>B/s</code> with <code>Mbps</code></td><td>Sub-100 kbps branch returned integer bytes/sec instead of decimal bits/sec</td><td>Kept <code>SpeedUnit::Auto</code> in the decimal bit family (<code>Kbps</code>, <code>Mbps</code>, <code>Gbps</code>) and updated <code>auto_thresholds</code></td></tr>
+                  <tr><td>v0.7.1</td><td>Competing primary buttons, clipped sidebar &amp; misplaced cards</td><td>Selected chips used <code>.primary()</code>; tall sidebar spacing pushed <code>About</code> below 820 px; extra cards sat inside <code>About</code> and wrong Settings tabs</td><td>Switched active chips to <code>.info().aria_selected(true)</code>, tightened sidebar spacing, gave unique glyphs, removed decorative stripes, and relocated misplaced cards</td></tr>
+                  <tr><td>v0.7.1</td><td>Widget shapes clipped or truncated speed labels</td><td>Arc needle collided with text in <code>SpeedometerArc</code>; <code>DockShelf</code>, <code>VerticalBars</code>, and <code>TelemetryDeck</code> lacked horizontal room</td><td>Replaced colliding arc needle with bar gauge, widened <code>DockShelf</code>/<code>VerticalBars</code>/<code>TelemetryDeck</code>, and added column min-width + compact rate units</td></tr>
                 </tbody>
               </table></div>
             </article>
@@ -550,10 +554,10 @@ node --check website/marketplace.js</pre>
               </ul>
               <pre class="doc-code"># Windows NSIS installer
 cargo build --release -p speed-network-watch-app --bin speed-network-watch
-makensis /DAPP_VERSION=0.7.0 scripts/installer.nsi
+makensis /DAPP_VERSION=0.7.1 scripts/installer.nsi
 
 # Linux packages (AppImage + .deb + .tar.gz)
-bash scripts/package-linux.sh v0.7.0 target/release/speed-network-watch</pre>
+bash scripts/package-linux.sh v0.7.1 target/release/speed-network-watch</pre>
             </article>
 
             <article id="doc-troubleshoot" class="doc-block">
@@ -574,7 +578,7 @@ bash scripts/package-linux.sh v0.7.0 target/release/speed-network-watch</pre>
 
   <footer class="site-footer">
     <div class="container footer-row">
-      <span>Speed Network Watch v0.7.0 &middot; Maintained by <a href="https://github.com/primahagantha">@primahagantha</a> &middot; MIT OR Apache-2.0</span>
+      <span>Speed Network Watch v0.7.1 &middot; Maintained by <a href="https://github.com/primahagantha">@primahagantha</a> &middot; MIT OR Apache-2.0</span>
       <div class="footer-links">
         <a href="index.html">Home</a>
         <a href="index.html#builder">Studio</a>

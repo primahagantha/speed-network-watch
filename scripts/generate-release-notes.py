@@ -363,7 +363,7 @@ def update_changelog(markdown: str, version: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate Speed Network Watch release notes")
-    parser.add_argument("version", help="Release tag, e.g. v0.7.0")
+    parser.add_argument("version", help="Release tag, e.g. v0.7.1")
     parser.add_argument("output", nargs="?", default="release-notes.md")
     parser.add_argument("--update-changelog", action="store_true", help="Also prepend section to CHANGELOG.md")
     args = parser.parse_args()

@@ -1,6 +1,6 @@
 # Competitive Landscape, SEO Strategy, and Roadmap (v0.6.0 to v1.0.0)
 
-Last updated: 2026-12-25 (baseline: Speed Network Watch `v0.7.0`).
+Last updated: 2026-12-26 (baseline: Speed Network Watch `v0.7.1`).
 
 This document maps competing desktop network monitors and status-bar tools, defines our SEO and GEO (Generative Engine Optimization) positioning, and plans concrete releases from `v0.6.0` through `v1.0.0` without breaking our core rules: single native Rust binary, zero telemetry, zero paywalls, and no mandatory Administrator privileges.
 
@@ -60,16 +60,34 @@ Theme: match PingPlotter, Sniffnet, NetWorx, TrafficMonitor, Little Snitch, and 
 
 - **Shipped:** Offline GeoIP `CC` & local IP/CIDR blocklist CSV, copy-only firewall rule generator, continuous 15 s traceroute loop + ISP CSV/MD export, full `AlertEvaluator`, multi-monitor widget anchors, Wi-Fi roaming & signal history log, opt-in scheduled background ping, 3-step Crash & Log Wizard, Studio v3 (`Snap to Guides`, `Copy/Paste JSON`, `Auto Fix Contrast` AA), Market v2 (`Author Filter`, 5 Icon Packs, `validate-catalog.py`), pure-GPUI Markdown release notes, unified system fonts + custom PNG/WebP/SVG icons across all 34 shapes and app chrome, double/middle-click widget actions, event-driven Win32 topmost protection (`SetWinEventHook`), 131 `.flex_col()` gap fixes, full-color sidebar/About app icon, connection protocol/country/host summary bar, `id`/`en` port & process glossary, Download ETA Calculator, and Voice/Gaming `MOS` grade + spike markers.
 
-### v0.8.0: Trust, Distribution & Enterprise-Friendly Portability
+### v0.8.0 (Big Update): Deep Diagnostics, Time-Machine, Trust & Portability
 
-Theme: eliminate install friction across Windows and Linux package ecosystems.
+Theme: close the remaining practical gaps against GlassWire, Sniffnet 1.5/2.0, Portmaster, PingPlotter, NetWorx, and TrafficMonitor while eliminating install friction, keeping zero telemetry, zero kernel drivers, and zero mandatory Admin prompts.
+
+#### Diagnostics & Network Insight (Competitor-Backed)
+
+- **Traffic Time-Machine Timeline (GlassWire + NetWorx inspired):** zoomable 24h / 7d / 30d scrubber overlaying hourly usage, recorded outages, roaming events, and speed-test markers with click-to-inspect peak intervals.
+- **Per-Interface Live Sparkline Matrix (btop + TrafficMonitor inspired):** side-by-side live DL/UL sparklines for all active physical, Wi-Fi, Ethernet, and VPN interfaces simultaneously without switching monitoring mode.
+- **App-Grouped Connection Rollup & LAN/WAN Split (Sniffnet 1.5 + GlassWire inspired):** collapse Active Connections by executable/PID to show socket count, LAN vs WAN destinations, offline GeoIP country codes, and flagged IPs, plus offline service taxonomy tags (`Web`, `Media`, `Gaming`, `DNS`, `Local`, `Messaging`) and cleanup helpers for exported firewall rules.
+- **DNS Privacy & Leak Readiness Check (Portmaster inspired):** read-only probe inspecting active OS resolvers, testing DoH (TCP 443) and DoT (TCP 853) reachability, and warning about potential DNS leaks when a VPN interface is active (never mutates system DNS).
+- **Path MTU & Black-Hole Discovery (PMTUD / PingPlotter inspired):** bounded, rate-limited probe to find the safe path MTU across Ethernet (`1500`), PPPoE (`1492`), and VPN tunnels (`1420`/`1280`) and flag ICMP Packet-Too-Big black holes.
+- **Continuous Multi-Target Latency Overlay & Dispute Bundle (PingPlotter inspired):** overlay Router, Gateway, and public DNS latency/loss on one timeline, exporting a clean Markdown + CSV ISP evidence bundle (no PDF runtime dependency).
+- **Extended `--status-json` Templates (Sniffnet 2.0 + Waybar inspired):** optional fields for per-adapter rates, `MOS` grade, outage flag, and quota percentage, plus copy-ready Waybar, Polybar, and `tmux` snippets.
+
+#### Trust, Distribution & Portability
 
 - **SignPath Foundation Authenticode Signing:** remove Windows SmartScreen unknown-publisher warnings on installer and standalone executables.
 - **WinGet & Scoop Publishing:** activate and auto-bump manifests in `packaging/` after signed builds ship.
 - **Linux Flatpak, AUR, & Nix Flake Packaging:** complement `.deb`, `AppImage`, and `.tar.gz` with reproducible community package recipes.
 - **Reproducible Release Builds & SBOM:** attach CycloneDX/SPDX SBOM alongside `SHA256SUMS.txt` and `cargo-deny` report on every gated release.
+- **Portable Migration Wizard & Local Backup:** one-click migrate/backup/restore between installed config directories and portable `speed-network-watch-data/` mode (settings, history, custom shapes/themes).
+
+#### Accessibility, Localization & Code Health
+
 - **Expanded Localization & RTL Checks:** keep `id` and `en` 100% synced and open contributor translation tables for community languages (`ja`, `es`, `de`, `pt-BR`).
 - **Accessibility & High-Contrast Mode:** Windows High Contrast / Linux forced-colors integration, full keyboard widget nudge (`Ctrl+Alt+Arrows`), and screen-reader labels on dashboard controls.
+- **Dashboard Modularization & Visual Regression CI:** split `dashboard.rs` (~9.5k lines) into focused page modules under `crates/speed-network-watch-ui/src/pages/` backed by `DESIGN.md` tokens and automated screenshot checks across Dark, Light, and High-Contrast skins.
+- **Anti-Slop Visual Baseline (`v0.7.1` foundation carried forward):** preserve single-CTA hierarchy (`.primary()` reserved for the one action per context, `.info()` for active chips/tabs), strict WCAG AA across all built-in skins (including `active_fg/sidebar_bg`, `text_muted/active_bg`, and primary button contrast), and zero decorative side stripes or emoji clutter.
 
 ### v0.9.0: Performance Tuning, Animated Assets & Hardening
 

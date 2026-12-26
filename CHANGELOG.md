@@ -8,6 +8,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
+> **"Meter, no matter."** Anti-slop, Impeccable, and HCI audit release across all dashboard views, all 32 built-in app skins, and all 33 built-in widget shapes: stricter WCAG AA contrast enforcement, single-CTA button hierarchy, clean Settings tab placement, consistent bit-unit formatting, and rebuilt widget layouts with zero clipping or ellipsis truncation.
+
+### Download
+
+| Platform | Download | Signing / Notes |
+| :--- | :--- | :--- |
+| Windows x64 - Installer | [Setup EXE](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.1/SpeedNetworkWatch-Setup-0.7.1-windows-x64.exe) | Unsigned: SmartScreen may warn, choose **More info -> Run anyway** |
+| Windows x64 - Portable | [ZIP](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.1/SpeedNetworkWatch-v0.7.1-windows-x64.zip) | Unsigned, no install, no Admin |
+| Windows x64 - Standalone | [EXE](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.1/SpeedNetworkWatch-v0.7.1-windows-x64-standalone.exe) | Unsigned, single binary |
+| Linux x64 - AppImage | [AppImage](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.1/SpeedNetworkWatch-v0.7.1-linux-x64.AppImage) | Not code-signed |
+| Linux x64 - Debian/Ubuntu | [deb](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.1/SpeedNetworkWatch-v0.7.1-linux-x64.deb) | Not code-signed |
+| Linux x64 - Portable | [tar.gz](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.1/SpeedNetworkWatch-v0.7.1-linux-x64.tar.gz) | Extract and run |
+| Linux x64 - Standalone | [binary](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.1/speed-network-watch-linux-x64) | Single executable |
+| Integrity | [SHA256SUMS.txt](https://github.com/primahagantha/speed-network-watch/releases/download/v0.7.1/SHA256SUMS.txt) | Verify checksums before running unsigned builds |
+
+### Fixed
+- **Strict WCAG AA contrast across all 32 built-in skins + custom default (`ui/theme`, `ui/lib`, `core/custom_assets`)**: fixed `active_fg`/`sidebar_bg` and `text_muted`/`active_bg` failures on light skins (`OneLight`, `SakuraBloom`, `GruvboxLight`, `CatppuccinLatte`, `RosePineDawn`) plus `Kanagawa`/`OneDark`, lifted faint card borders (`Graphite`, `AyuDark`, `MaterialPalenight`, `Custom`), softened harsh neon/retro glare (`CyberpunkNeon`, `Synthwave`, `MatrixTerminal`), widened DL/UL hue separation (`AmberTerminal`, `ObsidianGold`, `CopperForge`, `CyberEmerald`, `Nebula`, `Sunset`, `SakuraBloom`), switched `sync_theme_tokens` primary foreground selection to exact contrast comparison, and expanded `all_builtin_skins_pass_wcag_aa`.
+- **Single-CTA visual hierarchy & misplaced cards (`ui/dashboard`, `ui/panels_v07`, `ui/studio`, `ui/community`)**: moved 62 mutually exclusive tab/chip buttons from competing `.primary()` to calm tinted `.info()` with `aria_selected(true)`, moved `render_font_icon_actions_card` to Settings Tab 2, moved `render_scheduled_ping_card` to Settings Tab 3, moved `render_quality_and_spike_strip` out of `About` into `Network Tools`, split the crowded Alerts row into 3 labelled groups, fixed stale `"13 Skins"`/`"14 Shapes"` labels, removed decorative left-edge borders and emoji/sparkle glyphs, and flattened the nested icon-pack box in Community.
+- **Consistent units, Home clarity, and sidebar visibility (`core/units`, `ui/dashboard`, `ui/components`)**: kept `SpeedUnit::Auto` inside the decimal bit family (`Kbps`/`Mbps`/`Gbps`) with zero raw `B/s` jumps, tightened sidebar row spacing so `About` stays visible at 1280x820, assigned unique sidebar glyphs, moved the `Usage & Quota` progress bar below `Month / limit`, removed the tiny misleading dot below 0.5%, added `↓ / ↑` labels to `Today`, and replaced bare `-` placeholders with plain-language states.
+- **33 built-in widget shapes polish (`ui/widget`, `ui/widget_shapes`, `core/settings`)**: replaced hex-integer `> 0x808080` checks with perceptual `relative_luminance`, fixed `speed_pair` custom upload icon display, eliminated overlap in `SpeedometerArc` (removed colliding needle canvas), eliminated ellipsis truncation in `DockShelf` and `TelemetryDeck`, added units to `VerticalBars`/`MatrixGrid`/`MinimalHairline`/`RetroTerminal`/`GpuMonitorBar`, aligned `BarMeter` to shared `combined_peak`, dropped sci-fi copy (`LIVE LINK`, `GPU TELEMETRY`, `THROUGHPUT WAVEFORM`), fixed `CornerRibbon` contrast/inset, and normalized `TelemetryDeck` `GiB` memory with `↓`/`↑` speed cues.
+
+### Docs
+- Expanded `docs/roadmap.md` for the `v0.8.0` big update using 2025/2026 competitor analysis (Time-Machine timeline, per-interface live sparkline matrix, app-grouped connection rollup, DNS privacy/leak check, Path MTU discovery, multi-target latency overlay, portable migration wizard, and modular `dashboard.rs` split).
+
 ## [0.7.0] - 2026-12-25
 
 > **"Meter, no matter."** This release completes the v0.7.0 KISS diagnostics wave, unifies custom fonts and PNG/WebP/SVG icons across all 34 widget shapes and app chrome, adds event-driven Win32 topmost z-order protection, fixes 131 missing flex-column spacing rules, and adds six competitor-inspired everyday tools with zero drivers and zero Admin.

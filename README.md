@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml"><img src="https://github.com/primahagantha/speed-network-watch/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
-  <a href="https://github.com/primahagantha/speed-network-watch/releases/tag/v0.7.0"><img src="https://img.shields.io/badge/release-v0.7.0-0F766E.svg" alt="Release v0.7.0" /></a>
+  <a href="https://github.com/primahagantha/speed-network-watch/releases/tag/v0.7.1"><img src="https://img.shields.io/badge/release-v0.7.1-0F766E.svg" alt="Release v0.7.1" /></a>
   <a href="https://primahagantha.github.io/speed-network-watch/marketplace.html"><img src="https://img.shields.io/badge/market-32%20themes%20%26%20shapes-115E59.svg" alt="32 community themes and shapes" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-334155.svg" alt="MIT or Apache-2.0 license" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64%20%2B%20Linux%20x64-1E293B.svg" alt="Windows and Linux" />
@@ -42,16 +42,16 @@ Bandwidth meters often hide widget layouts behind subscriptions, ship an embedde
 
 ## Install
 
-Download `v0.7.0` from [GitHub Releases](https://github.com/primahagantha/speed-network-watch/releases/tag/v0.7.0) and verify hashes with `SHA256SUMS.txt` (pre-1.0 builds ship unsigned until SignPath Foundation approval).
+Download `v0.7.1` from [GitHub Releases](https://github.com/primahagantha/speed-network-watch/releases/tag/v0.7.1) and verify hashes with `SHA256SUMS.txt` (pre-1.0 builds ship unsigned until SignPath Foundation approval).
 
 | Platform | Package | Notes |
 | :--- | :--- | :--- |
-| Windows 10/11 x64 | `SpeedNetworkWatch-Setup-0.7.0-windows-x64.exe` | Per-user NSIS installer, no Admin UAC |
-| Windows 10/11 x64 | `SpeedNetworkWatch-v0.7.0-windows-x64.zip` | Portable mode (`speed-network-watch-data\` beside exe) |
-| Windows 10/11 x64 | `SpeedNetworkWatch-v0.7.0-windows-x64-standalone.exe` | Single executable |
-| Linux x64 | `SpeedNetworkWatch-v0.7.0-linux-x64.AppImage` | Portable desktop bundle |
-| Linux x64 | `SpeedNetworkWatch-v0.7.0-linux-x64.deb` | Debian / Ubuntu package |
-| Linux x64 | `SpeedNetworkWatch-v0.7.0-linux-x64.tar.gz` | Portable archive |
+| Windows 10/11 x64 | `SpeedNetworkWatch-Setup-0.7.1-windows-x64.exe` | Per-user NSIS installer, no Admin UAC |
+| Windows 10/11 x64 | `SpeedNetworkWatch-v0.7.1-windows-x64.zip` | Portable mode (`speed-network-watch-data\` beside exe) |
+| Windows 10/11 x64 | `SpeedNetworkWatch-v0.7.1-windows-x64-standalone.exe` | Single executable |
+| Linux x64 | `SpeedNetworkWatch-v0.7.1-linux-x64.AppImage` | Portable desktop bundle |
+| Linux x64 | `SpeedNetworkWatch-v0.7.1-linux-x64.deb` | Debian / Ubuntu package |
+| Linux x64 | `SpeedNetworkWatch-v0.7.1-linux-x64.tar.gz` | Portable archive |
 | Linux x64 | `speed-network-watch-linux-x64` | Single executable |
 
 ### Build from source
@@ -79,7 +79,7 @@ CLI flags: `--config-dir <PATH>`, `--minimized`, `--no-widget`, `--console`, `--
 - **Usage, alerts, offline GeoIP & Waybar pipe:** hourly/daily totals, Download/Upload split, Data Plan burn-rate forecast & interactive threshold toggles, Stopwatch average speed summary, formula-safe RFC 4180 CSV export, threshold alerts (opt-in webhook), offline GeoIP CSV importer, 24h connection history, `--status-json` NDJSON pipe, redacted logs/collapsible crash reports, and opt-in GitHub Releases updates.
 - **Bilingual UI:** every label is translated in English (`en`) and Indonesian (`id`).
 
-See what is planned next in the competitor-based [roadmap](docs/roadmap.md) (`v0.7.0` continuous hop latency graphs, roaming history, firewall rule export, and Market v2).
+See what is planned next in the competitor-based [roadmap](docs/roadmap.md) (`v0.8.0` big update: Traffic Time-Machine timeline, per-interface sparkline matrix, app-grouped connection rollup, DNS privacy/leak check, Path MTU probe, SignPath signing, and `dashboard.rs` modularization).
 
 ## Architecture
 
@@ -102,7 +102,7 @@ flowchart BT
   ui --> core
 ```
 
-Full file-by-file indexing, bug postmortem (`v0.1.0` to `v0.7.0`), schemas, and custom icon rules live in the [Technical Docs portal](https://primahagantha.github.io/speed-network-watch/docs.html) and under [`docs/`](docs/architecture.md).
+Full file-by-file indexing, bug postmortem (`v0.1.0` to `v0.7.1`), schemas, and custom icon rules live in the [Technical Docs portal](https://primahagantha.github.io/speed-network-watch/docs.html) and under [`docs/`](docs/architecture.md).
 
 ## Documentation index
 
